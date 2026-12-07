@@ -96,9 +96,6 @@ private struct EnginesSection: View {
                 }
             }
             .glassCard()
-            SectionFooter("Each engine is kept on its own, with its own Python and its own copy of the model, so a "
-                + "new one sits beside the old: turn on those to choose from on the Live page, set each up in its "
-                + "tab, and switch while the stage is stopped. Turning one off keeps its files.")
         }
     }
 }

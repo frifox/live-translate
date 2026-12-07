@@ -110,7 +110,9 @@ private struct EngineRow: View {
                     Text(package.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 6)
-                if usable || status == .settingUp {
+                if LoadButton.shows(package, engines) {
+                    LoadButton(package: package, chooses: true)
+                } else if usable || status == .settingUp {
                     StatusBadge(package: package)
                 } else {
                     Button("Set Up…", action: setUp).glassButton(prominent: true)
@@ -189,7 +191,8 @@ private struct ActivityStrip: View {
     }
 }
 
-/// Load or Unload, for a package that is set up.
+/// Unload, for a package in memory (Load is LoadButton, where the package's
+/// state is shown).
 struct MemoryButton: View {
     @Environment(Session.self) private var session
     let package: EnginePackage
@@ -206,15 +209,38 @@ struct MemoryButton: View {
                 .glassButton()
                 .disabled(true)
                 .help("Stop the stage to unload it")
-        case .loading:
-            Button("Loading…") {}.glassButton().disabled(true)
         default:
-            Button("Load") { Task { await engines.load(package) } }
-                .glassButton(prominent: true)
-                .disabled(!engines.isSetUp(package))
-                .help(engines.isSetUp(package) ? "Load \(package.name) into memory, ready to start"
-                      : "Set up \(package.name) first")
+            EmptyView()
         }
+    }
+}
+
+/// Load, in place of a package's Ready state, when it can be loaded: set up,
+/// not in memory, nothing running on it (a failed load can be tried again).
+struct LoadButton: View {
+    @Environment(Session.self) private var session
+    let package: EnginePackage
+    /// From the engine list: loading one makes it the stage's engine.
+    var chooses = false
+
+    static func shows(_ package: EnginePackage, _ engines: EngineCenter) -> Bool {
+        guard engines.isSetUp(package) else { return false }
+        switch engines.status(package) {
+        case .ready, .failed: return true
+        default: return false
+        }
+    }
+
+    var body: some View {
+        let engines = session.engines
+        Button("Load") {
+            if chooses { engines.choose(package) }
+            Task { await engines.load(package) }
+        }
+        .glassButton(prominent: true)
+        .disabled(chooses && !engines.canChoose(package.model))
+        .help(chooses && !engines.canChoose(package.model) ? "Stop the stage to switch engines"
+              : "Load \(package.name) into memory, ready to start")
     }
 }
 

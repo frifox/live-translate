@@ -258,7 +258,11 @@ private struct PackageCard: View {
                 Spacer(minLength: 4)
                 if setUp {
                     if engines.chosen(package.model) == package {
-                        Badge(text: "In use for \(stage.rawValue)", tint: .green)
+                        if LoadButton.shows(package, engines) {
+                            LoadButton(package: package)
+                        } else {
+                            Badge(text: "In use for \(stage.rawValue)", tint: .green)
+                        }
                     } else {
                         Button("Use for \(stage.rawValue)") { engines.choose(package) }
                             .glassButton(prominent: true)
@@ -312,7 +316,7 @@ private struct PackageCard: View {
                             MemoryButton(package: package)
                             Text(status == .inUse ? "Running for \(stage.rawValue)"
                                  : status == .loaded ? "In memory: Start begins at once"
-                                 : "Set up. Start loads it, or load it now")
+                                 : "Set up: Start loads it")
                                 .font(.callout).foregroundStyle(.secondary)
                         } else {
                             Button(status == .stale ? "Set Up Again" : "Set Up") { engines.setUp(package) }

@@ -39,25 +39,13 @@ struct StageView: View {
 
 // MARK: General
 
-/// The stage, its engines to turn on or off, and the options that don't
-/// depend on the engine.
+/// The stage's engines to turn on or off, and the options that don't depend
+/// on the engine. Starting and stopping is on the Live page only.
 private struct StageGeneral: View {
-    @Environment(Session.self) private var session
     let stage: Stage
 
     var body: some View {
         CardPage {
-            CardList {
-                VStack(alignment: .leading, spacing: 0) {
-                    CardTitle(symbol: stage.symbol, title: stage.rawValue, state: session.state(stage),
-                              subtitle: EngineMenu(model: stage.model, stage: stage)) {
-                        StageButton(stage: stage)
-                    }
-                }
-                .padding(16)
-                .glassCard()
-            }
-
             EnginesSection(stage: stage)
 
             switch stage {

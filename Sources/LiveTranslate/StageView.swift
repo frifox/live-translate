@@ -22,17 +22,16 @@ struct StageView: View {
             }
         }
         .toolbar {
-            // One tab needs no tab bar.
-            if tabs.count > 1 {
-                ToolbarItem(placement: .principal) {
-                    Picker("Tab", selection: Binding(get: { shown }, set: { tab.wrappedValue = $0 })) {
-                        ForEach(tabs) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                    .handCursor()
+            // Always shown, with General alone when no engine is on, so turning
+            // engines on and off doesn't make the page jump.
+            ToolbarItem(placement: .principal) {
+                Picker("Tab", selection: Binding(get: { shown }, set: { tab.wrappedValue = $0 })) {
+                    ForEach(tabs) { Text($0.title).tag($0) }
                 }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .handCursor()
             }
         }
     }

@@ -101,10 +101,18 @@ Everything uv and the worker write is kept (the last 400 lines) under
 versions, the engine, each step with its time, the error and the output on
 the clipboard for a bug report, with the home folder written as `~`.
 
+**Hugging Face token.** Optional: models download without one, more slowly
+and with lower limits. General → Hugging Face walks through getting one (a
+free account, a "Read" token) and saves it in the Keychain; Check asks Hugging
+Face whose it is. It is passed only to the model download. An engine's tab
+suggests adding one before its first setup.
+
 **Set Up** needs nothing on the Mac: uv, in the app, downloads a standalone
 Python (into `python/`) and the package's requirements (into its environment;
 prebuilt wheels or pure-Python archives, never git or a compiler), then the
-package's worker downloads its weights from Hugging Face. After that a worker
+package's worker downloads its weights from Hugging Face (plain downloads,
+not Xet, whose files appear only when complete: a plain download grows on
+disk, which is how its progress and speed are shown). After that a worker
 runs offline. Moving the folder (General) makes each package need a quick Set
 Up again: its environment points at the old place, its weights moved with it.
 

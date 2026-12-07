@@ -197,6 +197,30 @@ struct SectionTitle: View {
 
 // MARK: An engine
 
+/// Before a model download without a Hugging Face token: why one helps, and
+/// the way to General to add it. Setting up without one still works.
+private struct TokenPrompt: View {
+    @Environment(Navigation.self) private var navigation
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "key").foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Add a Hugging Face token first, for a faster download").fontWeight(.semibold)
+                Text("Without one, Hugging Face limits how fast and how much you can download. A token is free: "
+                     + "Settings, General, Hugging Face shows how to get one in about two minutes. Or set up "
+                     + "without one.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Button("Add a Token…") { navigation.page = .general }
+                .glassButton(prominent: true)
+        }
+        .padding(12)
+        .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
 /// One engine package: setting it up, memory, removing it, then its patches.
 private struct EngineTab: View {
     let stage: Stage
@@ -279,6 +303,7 @@ private struct PackageCard: View {
             }
             if engines.activity(package)?.running != true {
                 VStack(alignment: .leading, spacing: 10) {
+                    if !setUp, package.weightsBytes > 0, engines.tokenHint == nil { TokenPrompt() }
                     if let error = engines.error(package), engines.activity(package)?.failed != true {
                         ErrorLabel(error)
                     }

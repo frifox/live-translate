@@ -111,10 +111,17 @@ public struct Activity: Identifiable, Equatable, Sendable {
         }
     }
 
+    /// A line of output. One starting with "\r" (LineBuffer) redraws the
+    /// line before it, as a progress bar does.
     public mutating func log(_ text: String, at now: Date = Date()) {
+        let redraw = text.hasPrefix("\r")
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        output.append(ActivityLine(time: now, text: trimmed))
+        if redraw, !output.isEmpty {
+            output[output.count - 1] = ActivityLine(time: now, text: trimmed)
+        } else {
+            output.append(ActivityLine(time: now, text: trimmed))
+        }
         if output.count > Self.keptLines { output.removeFirst(output.count - Self.keptLines) }
         // The running step shows what is happening, unless it is measured.
         if let index = steps.firstIndex(where: { $0.state == .running }), !steps[index].measured {
@@ -299,5 +306,41 @@ public struct TransferRate: Sendable {
         formatter.countStyle = .file
         formatter.allowsNonnumericFormatting = false
         return formatter.string(fromByteCount: Int64(bytesPerSecond)) + "/s"
+    }
+}
+
+/// Turns a tool's output, which arrives in pieces cut anywhere, into whole
+/// lines. A line ended by a carriage return (a progress bar drawing over
+/// itself) comes out with a leading "\r": it replaces the line before it.
+public struct LineBuffer: Sendable {
+    private var pending = ""
+    private var overwriting = false
+
+    public init() {}
+
+    public mutating func feed(_ text: String) -> [String] {
+        var lines: [String] = []
+        for character in text {
+            switch character {
+            case "\n", "\r\n":
+                lines.append((overwriting ? "\r" : "") + pending)
+                pending = ""
+                overwriting = false
+            case "\r":
+                // A bar redraw: what follows replaces this line.
+                if !pending.isEmpty { lines.append((overwriting ? "\r" : "") + pending) }
+                pending = ""
+                overwriting = true
+            default:
+                pending.append(character)
+            }
+        }
+        return lines
+    }
+
+    /// Whatever is left when the tool ends.
+    public mutating func flush() -> [String] {
+        defer { pending = "" }
+        return pending.isEmpty ? [] : [(overwriting ? "\r" : "") + pending]
     }
 }

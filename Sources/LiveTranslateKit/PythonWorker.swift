@@ -47,6 +47,7 @@ public final class PythonWorker: @unchecked Sendable {
     private var open: [UInt64: AsyncThrowingStream<WorkerFrame, Error>.Continuation] = [:]
     /// The last lines the worker wrote to stderr, for saying why it stopped.
     private var lastLines: [String] = []
+    private var outputLines = LineBuffer()
 
     /// Each line the worker writes to stderr, as it comes, for the activity
     /// the user sees. Set before the first request.
@@ -173,7 +174,7 @@ public final class PythonWorker: @unchecked Sendable {
         let text = String(decoding: data, as: UTF8.self)
         let lines = text.split(whereSeparator: \.isNewline).map(String.init)
         for line in lines { log.notice("\(line, privacy: .public)") }
-        if let output { for line in lines { output(line) } }
+        if let output { for line in lock.withLock({ outputLines.feed(text) }) { output(line) } }
         lock.withLock { lastLines = Array((lastLines + lines).suffix(12)) }
     }
 

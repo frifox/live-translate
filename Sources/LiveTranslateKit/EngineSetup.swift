@@ -61,11 +61,14 @@ public struct EngineSetup: Sendable {
     public let store: EngineStore
     public let uv: URL
     public let worker: URL
+    /// The user's Hugging Face token, for the model download.
+    public let token: String?
 
-    public init(store: EngineStore, uv: URL, worker: URL) {
+    public init(store: EngineStore, uv: URL, worker: URL, token: String? = nil) {
         self.store = store
         self.uv = uv
         self.worker = worker
+        self.token = token
     }
 
     /// The steps it takes for `package`, in order.
@@ -116,7 +119,7 @@ public struct EngineSetup: Sendable {
                        progress: @escaping @Sendable (Progress) -> Void,
                        output: @escaping @Sendable (String) -> Void) async throws {
         let worker = PythonWorker(.init(python: store.python(package), script: worker, arguments: [package.runtime!.worker],
-                                        environment: store.environment(package, offline: false)),
+                                        environment: store.environment(package, offline: false, token: token)),
                                   name: "setup.\(package.id)")
         worker.output = output
         defer { worker.stop() }
@@ -177,7 +180,7 @@ public struct EngineSetup: Sendable {
             guard !data.isEmpty else { return }
             let text = String(decoding: data, as: UTF8.self)
             lines.add(text)
-            for line in text.split(whereSeparator: \.isNewline) { output(String(line)) }
+            for line in lines.whole(text) { output(line) }
         }
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
@@ -191,6 +194,7 @@ public struct EngineSetup: Sendable {
             if process.isRunning { process.terminate() }
         }
         errors.fileHandleForReading.readabilityHandler = nil
+        for line in lines.rest() { output(line) }
         try Task.checkCancellation()
         guard process.terminationStatus == 0 else {
             throw SetupError.failed(step, lines.last ?? "exit \(process.terminationStatus)")
@@ -202,6 +206,10 @@ public struct EngineSetup: Sendable {
 private final class LockedLines: @unchecked Sendable {
     private let lock = NSLock()
     private var text = ""
+    private var buffer = LineBuffer()
+
+    func whole(_ piece: String) -> [String] { lock.withLock { buffer.feed(piece) } }
+    func rest() -> [String] { lock.withLock { buffer.flush() } }
 
     func add(_ piece: String) {
         lock.withLock {

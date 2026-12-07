@@ -193,14 +193,23 @@ public struct EngineStore: Sendable {
     public func size(_ package: EnginePackage) -> Int64 { Self.size(of: folder(package)) }
 
     /// What a worker runs with. Offline once set up: the weights are here, and
-    /// nothing is fetched while the app runs.
-    public func environment(_ package: EnginePackage, offline: Bool) -> [String: String] {
-        [
+    /// nothing is fetched while the app runs. Downloading (setup), Hugging
+    /// Face's Xet transfer is off: it assembles each file only at the end,
+    /// where a plain download grows on disk as it arrives, which is how its
+    /// progress and speed are measured. `token` is the user's Hugging Face
+    /// token, if they gave one: higher limits, faster downloads.
+    public func environment(_ package: EnginePackage, offline: Bool, token: String? = nil) -> [String: String] {
+        var environment = [
             "HF_HOME": weights(package).path,
             "HF_HUB_OFFLINE": offline ? "1" : "0",
             "HF_HUB_DISABLE_TELEMETRY": "1",
             "PYTHONNOUSERSITE": "1",
         ]
+        if !offline {
+            environment["HF_HUB_DISABLE_XET"] = "1"
+            if let token, !token.isEmpty { environment["HF_TOKEN"] = token }
+        }
+        return environment
     }
 
     /// For uv: its Pythons and cache here, no user config read.

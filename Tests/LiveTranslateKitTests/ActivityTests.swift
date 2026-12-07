@@ -159,3 +159,51 @@ final class TransferRateTests: XCTestCase {
         XCTAssertEqual(activity.steps[0].detail, "230 MB of 476 MB · 12.3 MB/s")
     }
 }
+
+final class LineBufferTests: XCTestCase {
+    func testPiecesCutAnywhereComeOutAsWholeLines() {
+        // As uv's output arrived in the app: "typing-extensions==4", ".", "16.0".
+        var buffer = LineBuffer()
+        var lines: [String] = []
+        for piece in [" + truststore==0.10.5\n + typing-extensions==4", ".", "16.0\n", "Done"] {
+            lines += buffer.feed(piece)
+        }
+        lines += buffer.flush()
+        XCTAssertEqual(lines, [" + truststore==0.10.5", " + typing-extensions==4.16.0", "Done"])
+    }
+
+    func testABarRedrawReplacesItsLine() {
+        var buffer = LineBuffer()
+        let lines = buffer.feed("Fetching 5 files:   0%|\rFetching 5 files:  20%|\rFetching 5 files: 100%|\nnext\n")
+        XCTAssertEqual(lines, ["Fetching 5 files:   0%|", "\rFetching 5 files:  20%|",
+                               "\rFetching 5 files: 100%|", "next"])
+        var activity = Activity(.setup, package: EngineCatalog.gigaamV4, steps: [])
+        for line in lines { activity.log(line) }
+        XCTAssertEqual(activity.output.map(\.text), ["Fetching 5 files: 100%|", "next"])
+    }
+
+    func testWindowsLineEnds() {
+        var buffer = LineBuffer()
+        XCTAssertEqual(buffer.feed("a\r\nb\r\n"), ["a", "b"])
+    }
+}
+
+final class HuggingFaceTests: XCTestCase {
+    func testAPastedTokenIsCleanedOrRefused() {
+        XCTAssertEqual(HuggingFace.cleaned("  hf_abcdefghijklmnopqrstuvwx\n"), "hf_abcdefghijklmnopqrstuvwx")
+        XCTAssertNil(HuggingFace.cleaned("abcdefghijklmnopqrstuvwxyz"))
+        XCTAssertNil(HuggingFace.cleaned("hf_short"))
+        XCTAssertNil(HuggingFace.cleaned("hf_abcdefghij klmnopqrstuvwx"))
+        XCTAssertEqual(HuggingFace.hint("hf_abcdefghijklmnopqrstuvwx"), "hf_…uvwx")
+    }
+
+    func testTheTokenGoesOnlyToTheDownload() {
+        let store = EngineStore(root: URL(fileURLWithPath: "/tmp/lt"))
+        let download = store.environment(EngineCatalog.gigaamV4, offline: false, token: "hf_x")
+        XCTAssertEqual(download["HF_TOKEN"], "hf_x")
+        XCTAssertEqual(download["HF_HUB_DISABLE_XET"], "1", "Xet assembles files at the end: no progress")
+        let running = store.environment(EngineCatalog.gigaamV4, offline: true, token: "hf_x")
+        XCTAssertNil(running["HF_TOKEN"])
+        XCTAssertEqual(running["HF_HUB_OFFLINE"], "1")
+    }
+}

@@ -10,6 +10,7 @@ struct SettingsView: View {
         CardPage {
             LanguageSettings()
             CaptionSettings()
+            HuggingFaceSettings()
             StorageSettings()
             DevelopmentSettings()
         }
@@ -114,6 +115,106 @@ private struct CaptionSettings: View {
                     .frame(width: 48, alignment: .trailing)
             }
         }
+    }
+}
+
+/// The user's Hugging Face token: optional, for faster model downloads.
+private struct HuggingFaceSettings: View {
+    @Environment(Session.self) private var session
+    @State private var pasted = ""
+    @State private var problem: String?
+    @State private var owner: String?
+    @State private var checking = false
+
+    var body: some View {
+        let engines = session.engines
+        VStack(alignment: .leading, spacing: 10) {
+            SettingsSection(symbol: "key", title: "Hugging Face",
+                            footer: "Optional. Models download without a token, but more slowly and with lower "
+                                + "limits. It is kept in your Mac's Keychain and sent only to Hugging Face.") {
+                if let hint = engines.tokenHint {
+                    SettingRow(name: "Token", detail: owner.map { "Belongs to \($0)" } ?? "Saved in the Keychain") {
+                        Text(hint).monospaced().foregroundStyle(.secondary)
+                        if checking { ProgressView().controlSize(.small) }
+                        Button("Check") { check() }.glassButton().disabled(checking)
+                            .help("Ask Hugging Face whether it accepts the token")
+                        Button("Remove", role: .destructive) {
+                            engines.removeToken()
+                            owner = nil
+                            problem = nil
+                        }
+                        .glassButton()
+                    }
+                } else {
+                    TokenSteps()
+                    RowDivider()
+                    SettingRow(name: "Token", detail: "Paste it here: it starts with hf_") {
+                        SecureField("hf_…", text: $pasted)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 220)
+                            .onSubmit { save() }
+                        Button("Save") { save() }
+                            .glassButton(prominent: true)
+                            .disabled(pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+            }
+            if let problem { ErrorLabel(problem) }
+        }
+    }
+
+    private func save() {
+        problem = nil
+        guard let token = HuggingFace.cleaned(pasted) else {
+            problem = "That doesn't look like a Hugging Face token: it starts with hf_ and has no spaces"
+            return
+        }
+        do {
+            try session.engines.saveToken(token)
+            pasted = ""
+            check()
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+
+    private func check() {
+        guard let token = HuggingFace.token else { return }
+        checking = true
+        problem = nil
+        Task {
+            do { owner = try await HuggingFace.owner(of: token) } catch { problem = error.localizedDescription }
+            checking = false
+        }
+    }
+}
+
+/// How to get a token, for someone who has never used Hugging Face.
+struct TokenSteps: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("To get a token (free, about two minutes):")
+            step(1, "Make a free Hugging Face account, or sign in to yours.",
+                 button: "Open Hugging Face", url: HuggingFace.joinPage)
+            step(2, "Create a token: give it any name, keep the type \"Read\", and click Create token.",
+                 button: "Open the Token Page", url: HuggingFace.newTokenPage)
+            step(3, "Copy the token (it starts with hf_) and paste it below.", button: nil, url: nil)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func step(_ number: Int, _ text: String, button: String?, url: URL?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("\(number).").monospacedDigit().foregroundStyle(.secondary)
+            Text(text).foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            if let button, let url {
+                Link(button, destination: url).handCursor()
+            }
+        }
+        .font(.callout)
     }
 }
 

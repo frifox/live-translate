@@ -66,6 +66,8 @@ final class EngineCenter {
 
     private(set) var store: EngineStore
     private(set) var moving = false
+    /// The saved Hugging Face token, as a hint ("hf_…k3Qz"), or nil.
+    private(set) var tokenHint: String? = HuggingFace.token.map(HuggingFace.hint)
     /// What the session is running: switched only when stopped.
     var inUse: Set<String> = []
 
@@ -267,7 +269,7 @@ final class EngineCenter {
         let activity = Activity(.setup, package: package, steps: steps)
         activities[package.id] = activity
         let sink = channel(for: activity.id, package)
-        let setup = EngineSetup(store: store, uv: tools.uv, worker: tools.worker)
+        let setup = EngineSetup(store: store, uv: tools.uv, worker: tools.worker, token: HuggingFace.token)
         setups[package.id] = Task {
             var failure: Error?
             do {
@@ -367,6 +369,18 @@ final class EngineCenter {
     func lost(_ package: EnginePackage, _ why: String) {
         loaded[package.id] = nil
         errors[package.id] = why
+    }
+
+    // MARK: Hugging Face
+
+    func saveToken(_ token: String) throws {
+        try HuggingFace.save(token)
+        tokenHint = HuggingFace.hint(token)
+    }
+
+    func removeToken() {
+        HuggingFace.remove()
+        tokenHint = nil
     }
 
     // MARK: Where the files are

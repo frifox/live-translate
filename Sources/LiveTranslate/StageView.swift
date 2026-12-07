@@ -59,7 +59,6 @@ private struct StageGeneral: View {
 
 private struct EnginesSection: View {
     @Environment(Session.self) private var session
-    @Environment(Navigation.self) private var navigation
     let stage: Stage
 
     var body: some View {
@@ -69,34 +68,55 @@ private struct EnginesSection: View {
             VStack(spacing: 0) {
                 ForEach(Array(engines.packages(stage.model).enumerated()), id: \.element.id) { index, package in
                     if index > 0 { Divider().padding(.leading, 16) }
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 8) {
-                                Text(package.name)
-                                StatusBadge(package: package)
-                            }
-                            Text(package.detail).font(.callout).foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 8)
-                        if engines.isEnabled(package) {
-                            Button("Configure") { navigation.show(stage, .engine(package.id)) }
-                                .glassButton()
-                                .help("\(package.name)'s setup and settings")
-                        }
-                        Toggle(package.name, isOn: Binding(get: { engines.isEnabled(package) },
-                                                           set: { engines.setEnabled(package, $0) }))
-                            .labelsHidden()
-                            .toggleStyle(GreenSwitch())
-                            .disabled(!package.available || (engines.isEnabled(package) && !engines.canDisable(package)))
-                            .help(!package.available ? "Comes with a later version of the app"
-                                  : "Offer \(package.name) on the Live page, with its own tab here")
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 11)
+                    EngineSwitchRow(stage: stage, package: package)
                 }
             }
+            // The rows' hover wash keeps to the card's corners.
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .glassCard()
         }
+    }
+}
+
+/// An engine to turn on or off; a click on the row (when on) opens its tab.
+private struct EngineSwitchRow: View {
+    @Environment(Session.self) private var session
+    @Environment(Navigation.self) private var navigation
+    @State private var hovering = false
+    let stage: Stage
+    let package: EnginePackage
+
+    var body: some View {
+        let engines = session.engines
+        let opens = engines.isEnabled(package)
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 8) {
+                    Text(package.name)
+                    StatusBadge(package: package)
+                }
+                Text(package.detail).font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Toggle(package.name, isOn: Binding(get: { engines.isEnabled(package) },
+                                               set: { engines.setEnabled(package, $0) }))
+                .labelsHidden()
+                .toggleStyle(GreenSwitch())
+                .disabled(!package.available || (engines.isEnabled(package) && !engines.canDisable(package)))
+                .help(!package.available ? "Comes with a later version of the app"
+                      : "Offer \(package.name) on the Live page, with its own tab here")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 11)
+        .background(opens && hovering ? Color.neutral.opacity(0.14) : .clear)
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onTapGesture { if opens { navigation.show(stage, .engine(package.id)) } }
+        .handCursor(enabled: opens)
+        .help(opens ? "\(package.name)'s setup and settings" : "")
+        .accessibilityAddTraits(opens ? .isButton : [])
+        .accessibilityAction(named: "Configure") { if opens { navigation.show(stage, .engine(package.id)) } }
+        .animation(.easeOut(duration: 0.12), value: hovering)
     }
 }
 

@@ -89,8 +89,10 @@ from its tab, switches on the Live page, and removes the old one when done.
 The catalog is in `EnginePackages.swift`; bumping a package's `setup` number
 asks for it to be set up again.
 
-**Progress.** Setting up and loading each show as a list of steps on the
-Live page (under the stage cards) and in the engine's tab: each step pending,
+**Progress.** Setting up and loading show in the stage's engine list on the
+Live page (the step, percentage and bar on the engine's row), and as a list of
+steps in the engine's tab; only a failure also shows on the Live page, under
+the stage cards. Each step is pending,
 running (with its own bar and what it is doing: megabytes downloaded, or the
 last line of output), done with its time, not needed, or failed. Loading
 times are kept per engine (the last 3 loads), so the next load's bar moves

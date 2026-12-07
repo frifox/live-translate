@@ -171,9 +171,9 @@ final class EngineCenter {
     /// Its last setup or load, to show: running, failed, or ended a moment ago.
     func activity(_ package: EnginePackage) -> Activity? { activities[package.id] }
 
-    /// For the Live page: running, failed and not dismissed, or finished a
-    /// moment ago.
-    var shownActivities: [Activity] { EngineCatalog.all.compactMap { activities[$0.id] } }
+    /// For the Live page: those that failed and aren't dismissed. Progress
+    /// itself shows only in the engine list and the engine's tab.
+    var failedActivities: [Activity] { EngineCatalog.all.compactMap { activities[$0.id] }.filter(\.failed) }
 
     func dismiss(_ activity: Activity) {
         if activities[activity.package.id]?.id == activity.id, !activity.running {

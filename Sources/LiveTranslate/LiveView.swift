@@ -16,7 +16,7 @@ struct LiveView: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             if let problem = session.problem { ErrorLabel(problem) }
-            ForEach(session.engines.shownActivities) { ActivityCard(activity: $0) }
+            ForEach(session.engines.failedActivities) { ActivityCard(activity: $0) }
             HStack(spacing: 16) {
                 CaptionPane(stage: .caption, language: "Russian", texts: session.lines.map(\.source),
                             pending: session.pending)

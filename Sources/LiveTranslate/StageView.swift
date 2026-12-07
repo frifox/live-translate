@@ -26,7 +26,7 @@ struct StageView: View {
             // engines on and off doesn't make the page jump.
             ToolbarItem(placement: .principal) {
                 Picker("Tab", selection: Binding(get: { shown }, set: { tab.wrappedValue = $0 })) {
-                    ForEach(tabs) { Text($0.title).tag($0) }
+                    ForEach(tabs) { Text($0 == .general ? stage.rawValue : $0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()

@@ -127,7 +127,7 @@ its own, like a container:
 - On the Live page, a click on a stage's engine name lists its enabled
   packages with their state; another can be chosen while the stage is stopped,
   and the one before is unloaded. Start loads the chosen one if it isn't.
-- In Settings, each stage's page has a General tab (Start / Stop, the engine,
+- In Settings, each stage's page has a tab named for the stage (Start / Stop, the engine,
   the packages to turn on or off, options that hold whatever the engine) and a
   tab per package turned on (Set Up, Load / Unload, Use, Remove, its patches and
   its tweaks).

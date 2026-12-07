@@ -69,7 +69,7 @@ on a second display. No network.
   `~/Library/Application Support/LiveTranslate`; Show in Finder, move it), and
   Development (Demo mode, Show test engines).
 - **Caption**, **Translate**, **Voice** (⌃⌘1–3): a page for each stage, in tabs:
-  - **General**: the stage's Start / Stop and engine, its **Engines** (every
+  - **The stage's own tab** (named Caption, Translate or Voice): its Start / Stop and engine, its **Engines** (every
     one this version knows, each turned on or off; one turned on is offered on
     the Live page and gets a tab), and options that hold whatever the engine:
     for Caption, when a sentence is final; for Voice, the voice library.

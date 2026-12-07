@@ -105,11 +105,31 @@ struct FilledButtonStyle: ButtonStyle {
             .padding(.horizontal, height == nil ? 14 : 18)
             .padding(.vertical, height == nil ? 5 : 0)
             .frame(height: height)
-            .background(color, in: shape)
+            .background { raised }
             .brightness(configuration.isPressed ? -0.15 : 0)
             .opacity(enabled ? 1 : 0.4)
             .contentShape(shape)
             .handCursor()
+    }
+
+    /// Lightly raised, as a Mac push button: a touch lighter at the top and
+    /// darker at the bottom, a faint light top edge, a fine dark rim and a
+    /// small shadow under it.
+    private var raised: some View {
+        shape
+            .fill(color)
+            .overlay {
+                shape.fill(LinearGradient(colors: [.white.opacity(0.05), .clear, .black.opacity(0.05)],
+                                          startPoint: .top, endPoint: .bottom))
+            }
+            .overlay {
+                // Stroked twice as wide and clipped: a 1 pt inner edge.
+                shape.stroke(LinearGradient(colors: [.white.opacity(0.2), .clear],
+                                            startPoint: .top, endPoint: .center), lineWidth: 2)
+                    .clipShape(shape)
+            }
+            .background(shape.fill(.black.opacity(0.25)).padding(-0.5))
+            .shadow(color: .black.opacity(0.32), radius: 0.5, y: 1)
     }
 
     /// Beside a tile, its rounded corners (IconTile); else a capsule.

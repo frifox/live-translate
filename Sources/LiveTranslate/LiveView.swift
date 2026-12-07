@@ -91,7 +91,9 @@ private struct StageCard: View {
             }
         }
         .padding(16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // No minimum from the content: the three cards always split the row
+        // evenly, whatever the device or engine names (those truncate).
+        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .glassCard()
     }
 }

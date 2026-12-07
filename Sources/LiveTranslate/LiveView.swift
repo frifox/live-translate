@@ -14,7 +14,6 @@ struct LiveView: View {
             HStack(alignment: .top, spacing: 16) {
                 ForEach(Stage.allCases) { StageCard(stage: $0) }
             }
-            .fixedSize(horizontal: false, vertical: true)
             if let problem = session.problem { ErrorLabel(problem) }
             ForEach(session.engines.failedActivities) { ActivityCard(activity: $0) }
             HStack(spacing: 16) {
@@ -186,7 +185,18 @@ private struct DeviceMenu: View {
 
     var body: some View {
         Button { open.toggle() } label: {
-            Image(systemName: symbol)
+            HStack(spacing: 5) {
+                // Long names are cut, so they don't crowd the card's title.
+                Text(shortName)
+                    .font(.callout)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: 150, alignment: .trailing)
+                    .layoutPriority(-1)
+                Image(systemName: symbol)
+            }
+            .foregroundStyle(.secondary)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
         .handCursor()
@@ -239,6 +249,14 @@ private struct DeviceMenu: View {
     /// The device in use, by name.
     private var current: String {
         if selection.isEmpty { return defaultName }
+        return choices.first { $0.uid == selection }?.name ?? "Not connected"
+    }
+
+    /// Beside the icon: just the device (the system default's own name).
+    private var shortName: String {
+        if selection.isEmpty {
+            return choices.first { $0.uid == systemDefault }?.name ?? "System Default"
+        }
         return choices.first { $0.uid == selection }?.name ?? "Not connected"
     }
 

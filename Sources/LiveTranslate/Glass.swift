@@ -8,6 +8,17 @@ extension Color {
     static let neutral = Color.gray
 }
 
+/// The state colours, muted to sit with the grey glass: the system's own
+/// green, red and orange are too loud beside it.
+extension ShapeStyle where Self == Color {
+    /// Running, ready, done, Start.
+    static var appGreen: Color { Color(red: 0.30, green: 0.62, blue: 0.42) }
+    /// Failed, Stop.
+    static var appRed: Color { Color(red: 0.78, green: 0.36, blue: 0.34) }
+    /// Working on it: loading, setting up, starting.
+    static var appAmber: Color { Color(red: 0.82, green: 0.60, blue: 0.30) }
+}
+
 extension View {
     @ViewBuilder
     func glassCard(radius: CGFloat = 20) -> some View {

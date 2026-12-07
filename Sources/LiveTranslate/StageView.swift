@@ -204,7 +204,7 @@ private struct TokenPrompt: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "key").foregroundStyle(.orange)
+            Image(systemName: "key").foregroundStyle(.appAmber)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Add a Hugging Face token first, for a faster download").fontWeight(.semibold)
                 Text("Without one, Hugging Face limits how fast and how much you can download. A token is free: "
@@ -217,7 +217,7 @@ private struct TokenPrompt: View {
                 .glassButton(prominent: true)
         }
         .padding(12)
-        .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+        .background(Color.appAmber.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
     }
 }
 
@@ -250,7 +250,7 @@ private struct PackageCard: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(package.name).font(.headline)
-                        Badge(text: "\(package.engine.name) engine", tint: package.engine == .swift ? .orange : .blue)
+                        Badge(text: "\(package.engine.name) engine", tint: package.engine == .swift ? .appAmber : .blue)
                         StatusBadge(package: package)
                     }
                     Text(package.detail).font(.callout).foregroundStyle(.secondary)
@@ -261,7 +261,7 @@ private struct PackageCard: View {
                         if LoadButton.shows(package, engines) {
                             LoadButton(package: package)
                         } else {
-                            Badge(text: "In use for \(stage.rawValue)", tint: .green)
+                            Badge(text: "In use for \(stage.rawValue)", tint: .appGreen)
                         }
                     } else {
                         Button("Use for \(stage.rawValue)") { engines.choose(package) }

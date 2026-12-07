@@ -146,7 +146,7 @@ private struct ActivityStrip: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     if activity.failed || activity.cancelled {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.appRed)
                         Text(activity.cancelled ? "Cancelled"
                              : "Failed at \(activity.steps.first { $0.state == .failed }?.title ?? "a step")")
                             .lineLimit(1)
@@ -160,7 +160,7 @@ private struct ActivityStrip: View {
                         Spacer(minLength: 4)
                         Text("\(Int(activity.progress(at: now) * 100))%").monospacedDigit()
                     } else {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.appGreen)
                         Text("\(activity.kind == .load ? "Loaded" : "Set up") in "
                              + ActivityCard.seconds(activity.ended!.timeIntervalSince(activity.started)))
                     }

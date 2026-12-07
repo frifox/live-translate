@@ -41,10 +41,10 @@ final class EngineCenter {
         var color: Color {
             switch self {
             case .unavailable, .notSetUp: .gray
-            case .stale, .settingUp, .loading: .orange
+            case .stale, .settingUp, .loading: .appAmber
             case .ready: .blue
-            case .loaded, .inUse: .green
-            case .failed: .red
+            case .loaded, .inUse: .appGreen
+            case .failed: .appRed
             }
         }
 

@@ -53,9 +53,9 @@ struct LiveView: View {
 extension Session {
     func state(_ stage: Stage) -> (color: Color, words: String) {
         if isOn(stage), !demo, let package = engines.chosen(stage.model), engines.status(package).busy {
-            return (.orange, "Loading")
+            return (.appAmber, "Loading")
         }
-        return isOn(stage) ? (.green, "Running") : (.gray, "Stopped")
+        return isOn(stage) ? (.appGreen, "Running") : (.gray, "Stopped")
     }
 }
 
@@ -444,19 +444,19 @@ struct StageButton: View {
                     }
                     .frame(minWidth: 34)
                 }
-                .buttonStyle(FilledButtonStyle(color: .orange, height: 38))
+                .buttonStyle(FilledButtonStyle(color: .appAmber, height: 38))
                 .accessibilityLabel("Starting, stop")
             }
             .help(loading.map { "Loading \($0.package.name): \($0.current?.title ?? "starting"). Click to stop." }
                   ?? "Starting: waiting for the microphone. Click to stop.")
         } else if session.isOn(stage) {
             Button { session.set(stage, on: false) } label: { Text("Stop").frame(minWidth: 34) }
-                .buttonStyle(FilledButtonStyle(color: .red, height: 38))
+                .buttonStyle(FilledButtonStyle(color: .appRed, height: 38))
                 .help(stage == .voice ? "Stop \(stage.rawValue) (\(key))"
                       : "Stop \(stage.rawValue) and the stages after it (\(key))")
         } else {
             Button { session.set(stage, on: true) } label: { Text("Start").frame(minWidth: 34) }
-                .buttonStyle(FilledButtonStyle(color: .green, height: 38))
+                .buttonStyle(FilledButtonStyle(color: .appGreen, height: 38))
                 .disabled(!session.canStart(stage))
                 .help(!session.canStart(stage) ? session.whyNot(stage) ?? ""
                       : stage == .caption ? "\(stage.does) (\(key))"

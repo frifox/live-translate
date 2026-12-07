@@ -170,9 +170,9 @@ private struct StateIcon: View {
             switch state {
             case .pending: Image(systemName: "circle").foregroundStyle(.secondary)
             case .running: ProgressView().controlSize(.small)
-            case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.appGreen)
             case .skipped: Image(systemName: "minus.circle").foregroundStyle(.secondary)
-            case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+            case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(.appRed)
             }
         }
         .frame(width: 16, height: 16)

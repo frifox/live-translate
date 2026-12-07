@@ -19,7 +19,7 @@ struct IconTile: View {
                 ZStack(alignment: .bottom) {
                     shape.fill(Color.neutral.opacity(0.18))
                     if let level {
-                        LinearGradient(colors: [.green, .green, .yellow, .red], startPoint: .bottom, endPoint: .top)
+                        LinearGradient(colors: [.appGreen, .appGreen, .appAmber, .appRed], startPoint: .bottom, endPoint: .top)
                             .opacity(0.55)
                             .mask(alignment: .bottom) {
                                 Rectangle().frame(height: 38 * CGFloat(min(max(level, 0), 1)))
@@ -164,7 +164,7 @@ struct ErrorLabel: View {
         Label {
             Text(message).textSelection(.enabled)
         } icon: {
-            Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
+            Image(systemName: "xmark.octagon.fill").foregroundStyle(.appRed)
         }
     }
 }
@@ -193,7 +193,7 @@ struct GreenSwitch: ToggleStyle {
                 withAnimation(.snappy(duration: 0.2)) { configuration.isOn.toggle() }
             } label: {
                 Capsule()
-                    .fill(configuration.isOn ? AnyShapeStyle(Color.green) : AnyShapeStyle(.quaternary))
+                    .fill(configuration.isOn ? AnyShapeStyle(Color.appGreen) : AnyShapeStyle(.quaternary))
                     .frame(width: 36, height: 16)
                     .overlay(alignment: configuration.isOn ? .trailing : .leading) {
                         Capsule()

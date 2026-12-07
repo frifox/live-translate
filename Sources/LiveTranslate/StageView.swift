@@ -54,8 +54,8 @@ private struct StageOverview: View {
 
             }
             SectionFooter("A model runs on a Swift engine (MLX Swift, in the app) or a Python engine (MLX in a "
-                + "worker process), used until a Swift one gives the same output. Engines arrive with the engine "
-                + "spikes, step 2 of the plan.")
+                + "worker process), used until a Swift one gives the same output. GigaAM-v4 runs on its Python "
+                + "engine; translation and the voice have none yet.")
 
             FixesSection(model: stage.model)
         }
@@ -90,10 +90,17 @@ private struct StageCard: View {
                 }
                 Spacer()
                 Stat(symbol: "circle.dotted", value: status.state.words, name: "Engine")
-                Button("Load") {}
-                    .glassButton(prominent: true)
-                    .disabled(status == .missing)
-                    .help(status == .missing ? "There is no engine for \(model.name) yet" : "Load \(model.name)")
+                if status == .ready {
+                    Button("Unload") { Task { await session.unload(model) } }
+                        .glassButton()
+                        .help("Free \(model.name)'s memory; Start loads it again")
+                } else {
+                    Button("Load") { Task { await session.load(model) } }
+                        .glassButton(prominent: true)
+                        .disabled(status == .missing || status.isLoading)
+                        .help(status == .missing ? session.whyNot(stage) ?? ""
+                              : "Load \(model.name), downloading it first if it isn't on this Mac")
+                }
             }
             if case .loading(let fraction) = status {
                 ProgressView(value: fraction).progressViewStyle(.linear)

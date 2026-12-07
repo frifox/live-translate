@@ -8,8 +8,10 @@
 # stapled to it. That needs APPLE_IDENTITY and NOTARY_PROFILE, from the
 # environment or signing.env beside this script (see signing.env.example).
 #
-# Later this also bundles the Python engines (python-build-standalone with MLX
-# only), while any model still runs on one.
+# GigaAM-v4 runs on its Python engine: the app carries python/worker.py and
+# runs it with the project's .venv (see the README), recorded as LTPython.
+# Later the app bundles its own Python (python-build-standalone with MLX only),
+# while any model still runs on one.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)   # build
 pkg=$(dirname "$here")                # package root
@@ -57,6 +59,13 @@ cp "$bin/LiveTranslate" "$app/Contents/MacOS/LiveTranslate"
 strip "$app/Contents/MacOS/LiveTranslate"
 cp "$here/Info.plist" "$app/Contents/"
 cp "$here/AppIcon.icns" "$app/Contents/Resources/"
+mkdir -p "$app/Contents/Resources/python"
+cp "$pkg/python/worker.py" "$app/Contents/Resources/python/"
+if [ -x "$pkg/.venv/bin/python" ]; then
+    plutil -insert LTPython -string "$pkg/.venv/bin/python" "$app/Contents/Info.plist"
+else
+    echo "note: no $pkg/.venv: the app will have no engine for GigaAM (see the README)" >&2
+fi
 xattr -cr "$app"
 
 if [ -z "$notarize" ]; then

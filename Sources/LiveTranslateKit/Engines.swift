@@ -74,8 +74,9 @@ public struct LoadProgress: Equatable, Sendable, Codable {
 
 public protocol Engine: AnyObject, Sendable {
     var kind: EngineKind { get }
-    /// Loads the model from `directory`, already downloaded by the app.
-    func load(from directory: URL, progress: @escaping @Sendable (LoadProgress) -> Void) async throws
+    /// Loads the model, downloading its weights first if they are not on this
+    /// Mac yet.
+    func load(progress: @escaping @Sendable (LoadProgress) -> Void) async throws
     func unload() async
 }
 

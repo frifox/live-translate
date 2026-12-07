@@ -15,6 +15,7 @@ struct LiveView: View {
                 ForEach(Stage.allCases) { StageCard(stage: $0) }
             }
             .fixedSize(horizontal: false, vertical: true)
+            if let problem = session.problem { ErrorLabel(problem) }
             HStack(spacing: 16) {
                 CaptionPane(stage: .caption, language: "Russian", texts: session.lines.map(\.source),
                             pending: session.pending)
@@ -48,7 +49,8 @@ struct LiveView: View {
 /// A stage running, as a colour and as words.
 extension Session {
     func state(_ stage: Stage) -> (color: Color, words: String) {
-        isOn(stage) ? (.green, "Running") : (.gray, "Stopped")
+        if isOn(stage) && !demo && engines[stage.model]?.isLoading == true { return (.orange, "Loading") }
+        return isOn(stage) ? (.green, "Running") : (.gray, "Stopped")
     }
 }
 
@@ -295,7 +297,7 @@ struct StageButton: View {
             Button("Start") { session.set(stage, on: true) }
                 .buttonStyle(FilledButtonStyle(color: .green))
                 .disabled(!session.canStart(stage))
-                .help(!session.canStart(stage) ? session.whyNot
+                .help(!session.canStart(stage) ? session.whyNot(stage) ?? ""
                       : stage == .caption ? "\(stage.does) (\(key))"
                       : "\(stage.does), with the stages before it (\(key))")
         }

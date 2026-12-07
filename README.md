@@ -5,6 +5,8 @@ Swift and SwiftUI. Ported from the Python app (`~/projects/sts`), which stays
 the specification. The plan is [docs/hybrid-swift-python.md](docs/hybrid-swift-python.md).
 
 ```bash
+uv venv --python 3.12 .venv       # once: GigaAM's Python engine
+uv pip install --python .venv/bin/python -r python/requirements.txt
 build/make-app.sh                 # dist/Live Translate.app, ad-hoc signed
 build/make-app.sh --notarize      # signed with a Developer ID and notarized
 open "dist/Live Translate.app" --args --demo
@@ -20,7 +22,8 @@ Glass. The script records the real SDK. `--notarize` needs `build/signing.env`
 
 | Target | Holds |
 |---|---|
-| `LiveTranslateKit` | The engine interfaces (`Engines.swift`), each model's fixes (`Fixes.swift`), the Python worker protocol (`WorkerProtocol.swift`), Core Audio devices |
+| `LiveTranslateKit` | The engine interfaces (`Engines.swift`), each model's fixes (`Fixes.swift`), the Python worker protocol (`WorkerProtocol.swift`) and its client (`PythonWorker.swift`), GigaAM's engine and adapter (`GigaAM.swift`), caption assembly (`Transcript.swift`, `TextClean.swift`), audio capture and Core Audio devices |
+| `python/worker.py` | A Python engine's worker: GigaAM-v4 on MLX (`gigaam`), or canned words (`stand-in`) |
 | `LiveTranslate` | The app: SwiftUI pages, the session, the menus |
 
 The three layers of the plan: the **app** calls a model only through its
@@ -61,5 +64,21 @@ on a second display. No network.
     Qwen3-TTS engine runs.
 - **General**: target language, captions, audience display, Demo mode.
 
-There are no engines yet, so Start needs **Demo mode** (General, or `--demo`),
-which plays sample captions to try the window with.
+## Captions
+
+Caption runs GigaAM-v4 (RNN-T, the MLX port `gigaam-mlx`, MIT) on its Python
+engine: a worker process the app starts with the project's `.venv`, which
+`make-app.sh` records in the app (`LTPython`). The first Load downloads the
+weights, about 476 MB, from `aystream/GigaAM-v4-e2e-rnnt-mlx`. Start loads the
+model if it isn't, asks for the microphone, and listens to the chosen input at
+16 kHz. Every half second the audio not yet final is recognized again, and a
+sentence is locked once it ends with a mark and hasn't changed for 3 s, or
+after 7 s of nothing new (as in the Python app's `sts/transcript.py`). Stop
+locks whatever is still open.
+
+To run against another Python or script, or without the model:
+`LT_PYTHON`, `LT_WORKER`, and `LT_RECOGNIZER=stand-in` (one Russian word per
+second, no packages needed).
+
+Translate and Voice have no engines yet. **Demo mode** (General, or `--demo`)
+plays sample captions and translations to try the window with.

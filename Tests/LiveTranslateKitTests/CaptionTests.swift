@@ -1,0 +1,194 @@
+import XCTest
+@testable import LiveTranslateKit
+
+/// Ports of the Python app's test_textclean.py and test_transcript.py.
+final class TextCleanTests: XCTestCase {
+    func testShortWordStutterCollapses() {
+        XCTAssertEqual(TextClean.clean("Я я я думаю, что это так."), "я думаю, что это так.")
+        XCTAssertEqual(TextClean.clean("Мы в в церкви."), "Мы в церкви.")
+    }
+
+    func testPhraseRestartCollapses() {
+        XCTAssertEqual(TextClean.clean("Я думаю я думаю что надо идти."), "я думаю что надо идти.")
+    }
+
+    func testDeliberateEmphasisKept() {
+        XCTAssertEqual(TextClean.clean("Истинно, истинно говорю вам."), "Истинно, истинно говорю вам.")
+        XCTAssertEqual(TextClean.clean("Свят, свят, свят Господь."), "Свят, свят, свят Господь.")
+    }
+
+    func testRunawayLoopCapped() {
+        XCTAssertEqual(TextClean.collapseRepeats(Array(repeating: "once", count: 100).joined(separator: " ")),
+                       "once once")
+        XCTAssertEqual(TextClean.collapseRepeats("Тогда " + Array(repeating: "снова,", count: 50).joined(separator: " ")
+                                                   + " всё."), "Тогда снова, снова, всё.")
+    }
+
+    func testFragmentsRemoved() {
+        XCTAssertEqual(TextClean.clean("Христос гово- говорит нам."), "Христос говорит нам.")
+        XCTAssertEqual(TextClean.clean("Нужно по-по-покаяние."), "Нужно покаяние.")
+        XCTAssertEqual(TextClean.clean("Он пре... преступил закон."), "Он преступил закон.")
+    }
+
+    func testRealHyphenatedWordsKept() {
+        XCTAssertEqual(TextClean.clean("Он сказал по-русски, кто-то слышал."), "Он сказал по-русски, кто-то слышал.")
+    }
+
+    func testFillersRemoved() {
+        XCTAssertEqual(TextClean.clean("Ну, э-э, вот мы э пришли, ммм сюда."), "Ну, вот мы пришли, сюда.")
+    }
+
+    func testNormalTextUntouched() {
+        let text = "Иисус серьезно предупреждает. Нет, здесь Христос говорит: всякую ветвь."
+        XCTAssertEqual(TextClean.clean(text), text)
+    }
+}
+
+final class SentenceTests: XCTestCase {
+    func testSentencesSplitAtEndMarksAndDropStrayLeadingPunctuation() {
+        let words = [TimedWord(".Братья", start: 0, end: 0.5), TimedWord("и", start: 0.6, end: 0.7),
+                     TimedWord("сёстры.", start: 0.8, end: 1.2), TimedWord("Аминь", start: 1.5, end: 2)]
+        XCTAssertEqual(Sentences.from(words), [Sentence("Братья и сёстры.", start: 0, end: 1.2, complete: true),
+                                               Sentence("Аминь", start: 1.5, end: 2, complete: false)])
+    }
+
+    func testLowercaseContinuationJoinsThePreviousSentence() {
+        let joined = Sentences.joinContinuations([Sentence("Какие здесь плоды.", start: 0, end: 1, complete: true),
+                                                  Sentence("и будете думать.", start: 1.5, end: 3, complete: true)])
+        XCTAssertEqual(joined, [Sentence("Какие здесь плоды и будете думать.", start: 0, end: 3, complete: true)])
+    }
+
+    func testEndMarkStrippedButClosingQuoteKept() {
+        XCTAssertEqual(Sentences.stripEndMark("ветви.»"), "ветви»")
+        XCTAssertEqual(Sentences.stripEndMark("Так ли?! "), "Так ли")
+    }
+}
+
+/// Hears the words of a script (absolute times) inside the audio it is given;
+/// the fake samples carry their own absolute index.
+private final class FakeRecognizer: @unchecked Sendable {
+    static let rate = 16_000.0
+    var script: [(String, Double, Double)]
+    var during: (() -> Void)?
+    var heard: [(Double, Double)] = []
+
+    init(_ script: [(String, Double, Double)] = []) { self.script = script }
+
+    func recognize(_ audio: [Float]) -> [TimedWord] {
+        let begin = Double(audio[0]) / Self.rate, end = Double(audio[audio.count - 1] + 1) / Self.rate
+        heard.append((begin, end))
+        during?()
+        return script.filter { $0.1 >= begin && $0.2 <= end }
+            .map { TimedWord($0.0, start: $0.1 - begin, end: $0.2 - begin) }
+    }
+
+    var closure: Transcript.Recognize { { [self] in self.recognize($0) } }
+}
+
+private func samples(_ from: Double, _ to: Double) -> [Float] {
+    (Int(from * FakeRecognizer.rate) ..< Int(to * FakeRecognizer.rate)).map(Float.init)
+}
+
+final class TranscriptTests: XCTestCase {
+    func testSilenceDoesNotPileUpInTheBuffer() async throws {
+        let asr = FakeRecognizer()
+        let t = Transcript(afterUnchanged: 5, afterSilence: 10)
+        for second in 0 ..< 120 {
+            t.add(samples(Double(second), Double(second + 1)))
+            _ = try await t.step(asr.closure)
+        }
+        let (begin, end) = asr.heard.last!
+        XCTAssertEqual(end, 120, accuracy: 1e-6)
+        XCTAssertLessThanOrEqual(end - begin, 1 + Transcript.context + 1e-6)
+    }
+
+    func testOpenSpeechIsKeptFromItsFirstWord() async throws {
+        let asr = FakeRecognizer([("Братья", 30, 30.5), ("и", 30.6, 30.7)])
+        let t = Transcript(afterUnchanged: 5, afterSilence: 10)
+        t.add(samples(0, 31))
+        let open = try await t.step(asr.closure).open
+        XCTAssertEqual(open, ["Братья и"])
+        t.add(samples(31, 32))
+        _ = try await t.step(asr.closure)
+        XCTAssertEqual(asr.heard.last!.0, 30 - Transcript.context, accuracy: 1e-4)
+    }
+
+    func testAudioArrivingDuringAStepIsKeptForTheNext() async throws {
+        let t = Transcript(afterUnchanged: 5, afterSilence: 10)
+        let asr = FakeRecognizer()
+        asr.during = { t.add(samples(2, 3)) } // capture goes on while this recognizes
+        t.add(samples(0, 2))
+        _ = try await t.step(asr.closure)
+        asr.during = nil
+        _ = try await t.step(asr.closure)
+        XCTAssertEqual(asr.heard.last!.0, 2 - Transcript.context, accuracy: 1e-4)
+        XCTAssertEqual(asr.heard.last!.1, 3, accuracy: 1e-4)
+    }
+
+    func testAStepAcrossClearReturnsNothingOfTheOldSpeaker() async throws {
+        let t = Transcript(afterUnchanged: 5, afterSilence: 10)
+        let asr = FakeRecognizer([("Старое.", 0.1, 0.9)])
+        asr.during = { t.clear() }
+        t.add(samples(0, 1))
+        let result = try await t.step(asr.closure)
+        XCTAssertEqual(result.final, [])
+        XCTAssertEqual(result.open, [])
+    }
+
+    func testFlushReturnsWhatIsStillOpenAsFinal() async throws {
+        let asr = FakeRecognizer([("Первое.", 0.1, 0.9), ("Второе", 1, 1.5)])
+        let t = Transcript(afterUnchanged: 5, afterSilence: 10)
+        t.add(samples(0, 2))
+        _ = try await t.step(asr.closure)
+        XCTAssertEqual(t.flush().map(\.text), ["Первое.", "Второе"])
+        XCTAssertEqual(t.flush(), [])
+    }
+
+    func testUnchangedCompleteSentenceBecomesFinal() async throws {
+        let asr = FakeRecognizer([("Второе.", 1, 2)])
+        let t = Transcript(afterUnchanged: 5, afterSilence: 10)
+        t.add(samples(0, 3))
+        _ = try await t.step(asr.closure) // first seen at 3 s
+        t.add(samples(3, 6))
+        let early = try await t.step(asr.closure)
+        XCTAssertEqual(early.final, [])
+        t.add(samples(6, 8))
+        let late = try await t.step(asr.closure)
+        XCTAssertEqual(late.final.map(\.text), ["Второе."])
+    }
+
+    func testSilenceFinalizesAnUnfinishedSentence() async throws {
+        let asr = FakeRecognizer([("Аминь", 1, 1.5)])
+        let t = Transcript(afterUnchanged: 3, afterSilence: 7)
+        t.add(samples(0, 2))
+        _ = try await t.step(asr.closure)
+        t.add(samples(2, 9))
+        let result = try await t.step(asr.closure)
+        XCTAssertEqual(result.final.map(\.text), ["Аминь"])
+        XCTAssertEqual(result.open, [])
+    }
+
+    func testTimeRulesCanBeTurnedOff() async throws {
+        let asr = FakeRecognizer([("Второе", 1, 1.5)])
+        let t = Transcript(afterUnchanged: 0, forceAfter: 0, afterSilence: 0)
+        t.add(samples(0, 60))
+        _ = try await t.step(asr.closure)
+        t.add(samples(60, 120))
+        let result = try await t.step(asr.closure)
+        XCTAssertEqual(result.final, [])
+        XCTAssertEqual(result.open, ["Второе"])
+    }
+
+    func testAFailedStepKeepsItsAudio() async throws {
+        let t = Transcript()
+        t.add(samples(0, 1))
+        struct Boom: Error {}
+        do {
+            _ = try await t.step { _ in throw Boom() }
+            XCTFail("should throw")
+        } catch is Boom {}
+        let asr = FakeRecognizer()
+        _ = try await t.step(asr.closure)
+        XCTAssertEqual(asr.heard.last!.0, 0, accuracy: 1e-6)
+    }
+}

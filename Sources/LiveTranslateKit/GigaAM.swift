@@ -1,0 +1,77 @@
+import Foundation
+
+/// GigaAM-v4 on its Python engine: MLX in a worker process (python/worker.py,
+/// on the gigaam-mlx package), until a Swift engine gives the same words.
+public final class PythonRecognitionEngine: RecognitionEngine, @unchecked Sendable {
+    public static let sampleRate = 16_000
+    public let kind = EngineKind.python
+    private let worker: PythonWorker
+    private let weights: String
+
+    /// The MLX conversion of GigaAM-v4's RNN-T (MIT), about 476 MB.
+    public static let repository = "aystream/GigaAM-v4-e2e-rnnt-mlx"
+
+    /// `engine` is the worker's: "gigaam", or "stand-in" for tests. `weights`
+    /// is a Hugging Face repository, downloaded once, or a folder.
+    public init(python: URL, script: URL, engine: String = "gigaam", weights: String = repository) {
+        worker = PythonWorker(.init(python: python, script: script, arguments: [engine]), name: "recognition")
+        self.weights = weights
+    }
+
+    public func load(progress: @escaping @Sendable (LoadProgress) -> Void) async throws {
+        for try await frame in worker.request(.load, text: weights) {
+            if let value = frame.header.progress { progress(value) }
+        }
+        progress(LoadProgress(phase: .ready, fraction: 1))
+    }
+
+    public func unload() async { worker.stop() }
+
+    /// Whether the worker is up: if it died, the model has to be loaded again.
+    public var alive: Bool { worker.running }
+
+    public func recognize(_ audio: [Float]) -> AsyncThrowingStream<TimedWord, Error> {
+        let replies = worker.request(.transcribe, audio: audio)
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    for try await frame in replies where frame.header.type == .word {
+                        let header = frame.header
+                        continuation.yield(TimedWord(header.text ?? "", start: header.start ?? 0, end: header.end ?? 0))
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+}
+
+/// GigaAM-v4's adapter: what the app calls instead of the engine, with the
+/// model's fixes, each one on or off.
+public struct GigaAMAdapter: Sendable {
+    public let engine: any RecognitionEngine
+    /// recognition.clean: disfluencies removed from what it hears.
+    public var cleans: Bool
+
+    public init(engine: any RecognitionEngine, cleans: Bool = true) {
+        self.engine = engine
+        self.cleans = cleans
+    }
+
+    /// Words with times, for a Transcript's step.
+    public func words(_ audio: [Float]) async throws -> [TimedWord] {
+        var words: [TimedWord] = []
+        for try await word in engine.recognize(audio) { words.append(word) }
+        // A cancelled stream just ends: its words are only some of them.
+        try Task.checkCancellation()
+        return words
+    }
+
+    public var clean: @Sendable (String) -> String {
+        if cleans { return { TextClean.clean($0) } }
+        return { $0.trimmingCharacters(in: .whitespaces) }
+    }
+}

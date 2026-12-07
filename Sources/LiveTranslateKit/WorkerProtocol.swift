@@ -8,9 +8,10 @@ import Foundation
 //   UInt32 big-endian  payload length (0 for none)
 //   payload bytes      float32 little-endian samples
 //
-// The worker writes frames on a pipe of its own (file descriptor 3), not on
-// stdout: a print, warning or progress bar from any Python library would break
-// the framing there. Its stdout and stderr go to the app's log.
+// Frames go both ways over the worker's stdin and stdout. Before importing
+// anything, the worker keeps a duplicate of its stdout for frames and points
+// file descriptor 1 at stderr, so a print, warning or progress bar from any
+// Python library cannot break the framing. Its stderr goes to the app's log.
 
 public enum WorkerMessage: String, Sendable, Codable {
     // app → worker

@@ -1,0 +1,240 @@
+import Foundation
+
+// Turns a stream of audio into sentences, locking each one once it has
+// settled. Ported from the Python app's sts/transcript.py.
+//
+// The audio that isn't final yet is re-transcribed every step, so the model
+// keeps hearing more context and can revise what it heard. A sentence is
+// final (its audio dropped, never re-transcribed or reworded again) as soon as
+// any of these holds:
+//
+// - it ends with a sentence-ending mark and its text hasn't changed for
+//   `afterUnchanged` seconds. The wait starts once the mark is there; a change
+//   only in capitalization doesn't restart it;
+// - `forceAfter` seconds have passed since its first word;
+// - nothing new has been heard for `afterSilence` seconds: everything open is
+//   final, end mark or not.
+//
+// A "sentence" the model starts with a lowercase letter is the rest of the
+// previous one, split by a pause, and is joined back onto it while both are
+// open.
+
+/// A sentence, or the unfinished tail of one, timed in seconds since
+/// listening started.
+public struct Sentence: Equatable, Sendable {
+    public var text: String
+    public var start: Double
+    public var end: Double
+    /// Ends with a sentence-ending mark.
+    public var complete: Bool
+
+    public init(_ text: String, start: Double, end: Double, complete: Bool) {
+        self.text = text
+        self.start = start
+        self.end = end
+        self.complete = complete
+    }
+}
+
+public enum Sentences {
+    /// A word that ends a sentence: ., ?, ! or … last, perhaps followed by a
+    /// closing quote or bracket ("ветви»." / "ветви.»").
+    private static let endsSentence = try! NSRegularExpression(pattern: #"[.?!…]["»”)]*$"#)
+    private static let endMark = try! NSRegularExpression(pattern: #"[.?!…]+(["»”)]*)$"#)
+    private static let wordPattern = try! NSRegularExpression(pattern: #"\w+"#)
+
+    public static func from(_ words: [TimedWord]) -> [Sentence] {
+        var sentences: [Sentence] = []
+        var current: [TimedWord] = []
+        for var word in words {
+            if current.isEmpty {
+                // A sentence can't start with punctuation: GigaAM sometimes puts
+                // a stray "." on the first word it hears (".способны").
+                word.text = String(word.text.drop { ".,;:!?… ".contains($0) })
+                if word.text.isEmpty { continue }
+            }
+            current.append(word)
+            if matches(endsSentence, word.text) {
+                sentences.append(Sentence(current.map(\.text).joined(separator: " "),
+                                          start: current[0].start, end: current[current.count - 1].end, complete: true))
+                current = []
+            }
+        }
+        if let first = current.first, let last = current.last {
+            sentences.append(Sentence(current.map(\.text).joined(separator: " "),
+                                      start: first.start, end: last.end, complete: false))
+        }
+        return sentences
+    }
+
+    /// A "sentence" whose first letter is lowercase is joined onto the one
+    /// before, whose end mark is dropped: the model ended a sentence where the
+    /// speaker only paused.
+    public static func joinContinuations(_ sentences: [Sentence]) -> [Sentence] {
+        var joined: [Sentence] = []
+        for sentence in sentences {
+            if let previous = joined.last, startsLowercase(sentence.text) {
+                joined[joined.count - 1] = Sentence("\(stripEndMark(previous.text)) \(sentence.text)",
+                                                    start: previous.start, end: sentence.end,
+                                                    complete: sentence.complete)
+            } else {
+                joined.append(sentence)
+            }
+        }
+        return joined
+    }
+
+    /// `text` without its sentence-ending mark; a closing quote after it stays.
+    public static func stripEndMark(_ text: String) -> String {
+        let trimmed = String(text.reversed().drop(while: \.isWhitespace).reversed())
+        return TextClean.replace(endMark, in: trimmed, with: "$1")
+    }
+
+    /// How many of the leading `sentences` are final: complete ones unchanged
+    /// since `unchangedSince[i]` for `afterUnchanged` seconds, and any begun
+    /// `forceAfter` or more seconds before `now` (0 turns a rule off). Only a
+    /// leading run can be final.
+    public static func countFinal(_ sentences: [Sentence], now: Double, unchangedSince: [Double],
+                                  afterUnchanged: Double, forceAfter: Double) -> Int {
+        var count = 0
+        for (i, sentence) in sentences.enumerated() {
+            let settled = afterUnchanged > 0 && sentence.complete && now - unchangedSince[i] >= afterUnchanged
+            let forced = forceAfter > 0 && now - sentence.start >= forceAfter
+            if !(settled || forced) { break }
+            count = i + 1
+        }
+        return count
+    }
+
+    static func startsLowercase(_ text: String) -> Bool {
+        text.first(where: \.isLetter)?.isLowercase ?? false
+    }
+
+    /// Two versions of a sentence say the same thing: a change only in
+    /// capitalization ("Бог" / "бог") isn't a new sentence.
+    static func sameText(_ a: String, _ b: String) -> Bool { a.lowercased() == b.lowercased() }
+
+    private static func matches(_ regex: NSRegularExpression, _ text: String) -> Bool {
+        regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+    }
+}
+
+/// The audio heard so far and what has been made of it. Each `step` re-
+/// transcribes the audio not locked yet, locks the sentences that have become
+/// final, and drops their audio.
+///
+/// A little of the locked audio (`context`) is kept in front of what is still
+/// open, so the model hears how the next sentence begins in context; words
+/// from it (centred before the cut) are discarded.
+public final class Transcript: @unchecked Sendable {
+    public typealias Recognize = @Sendable ([Float]) async throws -> [TimedWord]
+
+    public static let context = 1.5
+
+    public var afterUnchanged: Double
+    public var forceAfter: Double
+    public var afterSilence: Double
+    public let sampleRate: Int
+    /// The recognizer's text cleaning, applied to every sentence it gives.
+    public var clean: @Sendable (String) -> String
+
+    // `add` is called from the audio thread while `step` runs elsewhere; the
+    // lock covers the buffer, not the (slow) recognition.
+    private let lock = NSLock()
+    private var frames: [[Float]] = []
+    /// When the first buffered sample was heard.
+    private var offset = 0.0
+    /// Words centred before this are already locked.
+    private var cut = 0.0
+    /// (text, unchanged since) of each still-open sentence, as of the last step.
+    private var openSeen: [(String, Double)] = []
+    private var lastOpen: [Sentence] = []
+    private var generation = 0
+
+    public init(afterUnchanged: Double = 3, forceAfter: Double = 0, afterSilence: Double = 7,
+                sampleRate: Int = 16_000, clean: @escaping @Sendable (String) -> String = { TextClean.clean($0) }) {
+        self.afterUnchanged = afterUnchanged
+        self.forceAfter = forceAfter
+        self.afterSilence = afterSilence
+        self.sampleRate = sampleRate
+        self.clean = clean
+    }
+
+    public func add(_ samples: [Float]) {
+        lock.withLock { frames.append(samples) }
+    }
+
+    public func clear() {
+        lock.withLock {
+            frames = []
+            offset = 0
+            cut = 0
+            openSeen = []
+            lastOpen = []
+            generation += 1 // a step running across this drops its result
+        }
+    }
+
+    /// (sentences that just became final, the text of those still open).
+    public func step(_ recognize: Recognize) async throws -> (final: [Sentence], open: [String]) {
+        let taken: (audio: [Float], generation: Int, offset: Double, cut: Double)? = lock.withLock {
+            guard !frames.isEmpty else { return nil }
+            let audio = frames.flatMap { $0 }
+            frames = []
+            return (audio, generation, offset, cut)
+        }
+        guard let taken else { return ([], lastOpen.map(\.text)) }
+        let heard: [TimedWord]
+        do {
+            heard = try await recognize(taken.audio)
+        } catch {
+            // Put the audio back, so nothing heard is lost to one failed step.
+            lock.withLock { if generation == taken.generation { frames.insert(taken.audio, at: 0) } }
+            throw error
+        }
+        return lock.withLock {
+            guard generation == taken.generation else { return ([], []) }
+            let words = heard
+                .map { TimedWord($0.text, start: $0.start + taken.offset, end: $0.end + taken.offset) }
+                .filter { ($0.start + $0.end) / 2 >= taken.cut }
+            let sentences = Sentences.joinContinuations(Sentences.from(words))
+            let now = taken.offset + Double(taken.audio.count) / Double(sampleRate)
+            let unchangedSince = sentences.enumerated().map { i, sentence in
+                i < openSeen.count && Sentences.sameText(openSeen[i].0, sentence.text) ? openSeen[i].1 : now
+            }
+            var locked = Sentences.countFinal(sentences, now: now, unchangedSince: unchangedSince,
+                                              afterUnchanged: afterUnchanged, forceAfter: forceAfter)
+            if afterSilence > 0, let last = sentences.last, now - last.end >= afterSilence {
+                locked = sentences.count // nothing new for a while: the speaker has stopped
+            }
+            let final = Array(sentences[..<locked])
+            let stillOpen = Array(sentences[locked...])
+            openSeen = zip(stillOpen, unchangedSince[locked...]).map { ($0.text, $1) }
+            if let last = final.last { cut = last.end }
+            // Audio before the first still-open word (less the context) is done
+            // with: locked, or silence nobody said anything in.
+            let keepFrom = (stillOpen.first?.start ?? now) - Self.context
+            let seconds = min(max(0, keepFrom - taken.offset), Double(taken.audio.count) / Double(sampleRate))
+            let drop = Int(seconds * Double(sampleRate))
+            frames.insert(Array(taken.audio[drop...]), at: 0)
+            offset = taken.offset + Double(drop) / Double(sampleRate)
+            lastOpen = cleaned(stillOpen)
+            return (cleaned(final), lastOpen.map(\.text))
+        }
+    }
+
+    /// Whatever was open at the last step, as final sentences, and a clear
+    /// buffer: for when listening stops, so nothing heard is lost.
+    public func flush() -> [Sentence] {
+        let open = lock.withLock { lastOpen }
+        clear()
+        return open
+    }
+
+    private func cleaned(_ sentences: [Sentence]) -> [Sentence] {
+        sentences.compactMap { sentence in
+            let text = clean(sentence.text)
+            return text.isEmpty ? nil : Sentence(text, start: sentence.start, end: sentence.end, complete: sentence.complete)
+        }
+    }
+}

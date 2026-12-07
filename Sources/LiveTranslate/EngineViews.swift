@@ -233,8 +233,7 @@ struct LoadButton: View {
 
     var body: some View {
         let engines = session.engines
-        // Short in the engine list; where it says so in Settings.
-        Button(chooses ? "Load" : "Load to VRAM") {
+        Button("Load") {
             if chooses { engines.choose(package) }
             Task { await engines.load(package) }
         }

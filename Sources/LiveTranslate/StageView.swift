@@ -250,7 +250,8 @@ private struct PackageCard: View {
         let status = engines.status(package)
         let setUp = engines.isSetUp(package)
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
+            // Centred: Load, or what stands in its place, sits level with the name.
+            HStack(alignment: .center, spacing: 12) {
                 IconTile(symbol: package.model.symbol)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {

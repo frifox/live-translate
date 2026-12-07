@@ -39,13 +39,12 @@ final class EngineCenter {
         }
 
         /// Amber: not set up yet (or needing it again, or failed); green: in
-        /// memory; red: running. Set up and idle, or loading, is grey.
+        /// memory, running or not. Set up and idle, or loading, is grey.
         var color: Color {
             switch self {
             case .unavailable, .ready, .loading: .gray
             case .notSetUp, .stale, .settingUp, .failed: .appAmber
-            case .loaded: .appGreen
-            case .inUse: .appRed
+            case .loaded, .inUse: .appGreen
             }
         }
 

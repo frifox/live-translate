@@ -130,3 +130,32 @@ final class ActivityTests: XCTestCase {
         XCTAssertEqual(activity.steps[0].state, .failed)
     }
 }
+
+final class TransferRateTests: XCTestCase {
+    func testSpeedOverTheLastSeconds() {
+        let t0 = Date(timeIntervalSinceReferenceDate: 0)
+        var rate = TransferRate(window: 3)
+        rate.add(0, at: t0)
+        XCTAssertNil(rate.bytesPerSecond, "one sample says nothing")
+        rate.add(5_000_000, at: t0 + 1)
+        XCTAssertEqual(rate.bytesPerSecond, 5_000_000)
+        rate.add(10_000_000, at: t0 + 2)
+        rate.add(10_000_000, at: t0 + 5) // stalled: the first samples age out
+        XCTAssertEqual(rate.bytesPerSecond!, 0, accuracy: 1)
+    }
+
+    func testFormatting() {
+        XCTAssertEqual(TransferRate.format(12_300_000), "12.3 MB/s")
+        XCTAssertEqual(TransferRate.format(850_000), "850 KB/s")
+        XCTAssertEqual(TransferRate.format(10), "0 KB/s")
+    }
+
+    func testAMeasuredDetailIsNotReplacedByOutput() {
+        var activity = Activity(.setup, package: EngineCatalog.gigaamV4,
+                                steps: [ActivityStep(id: "weights", title: "Download the model")])
+        activity.begin("weights")
+        activity.update("weights", fraction: nil, detail: "230 MB of 476 MB · 12.3 MB/s")
+        activity.log("Fetching 4 files")
+        XCTAssertEqual(activity.steps[0].detail, "230 MB of 476 MB · 12.3 MB/s")
+    }
+}

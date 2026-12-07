@@ -18,6 +18,9 @@ public struct ActivityStep: Identifiable, Equatable, Sendable {
     public var fraction: Double?
     /// What it is doing now: "230 MB of 476 MB", or the last line of output.
     public var detail: String?
+    /// The detail is measured (a download's size and speed): output lines
+    /// don't replace it.
+    public var measured = false
     /// How long it took the last few times (StepTimings), to run its bar
     /// forward smoothly while it can't be measured.
     public var expected: Double?
@@ -102,7 +105,10 @@ public struct Activity: Identifiable, Equatable, Sendable {
     public mutating func update(_ id: String, fraction: Double?, detail: String?) {
         guard let index = steps.firstIndex(where: { $0.id == id }), steps[index].state == .running else { return }
         if let fraction { steps[index].fraction = min(max(fraction, 0), 1) }
-        if let detail { steps[index].detail = detail }
+        if let detail {
+            steps[index].detail = detail
+            steps[index].measured = true
+        }
     }
 
     public mutating func log(_ text: String, at now: Date = Date()) {
@@ -111,7 +117,7 @@ public struct Activity: Identifiable, Equatable, Sendable {
         output.append(ActivityLine(time: now, text: trimmed))
         if output.count > Self.keptLines { output.removeFirst(output.count - Self.keptLines) }
         // The running step shows what is happening, unless it is measured.
-        if let index = steps.firstIndex(where: { $0.state == .running }), steps[index].fraction == nil {
+        if let index = steps.firstIndex(where: { $0.state == .running }), !steps[index].measured {
             steps[index].detail = String(trimmed.prefix(160))
         }
     }
@@ -262,5 +268,36 @@ public struct StepTimings: Codable, Equatable, Sendable {
         let expected = activity.steps.map { expected($0.id) }
         guard expected.allSatisfy({ $0 != nil }) else { return }
         for i in activity.steps.indices { activity.steps[i].expected = expected[i] }
+    }
+}
+
+/// How fast something is arriving, over the last few seconds: a download
+/// measured by how much is on disk.
+public struct TransferRate: Sendable {
+    public let window: TimeInterval
+    private var samples: [(time: Date, bytes: Int64)] = []
+
+    public init(window: TimeInterval = 3) { self.window = window }
+
+    public mutating func add(_ bytes: Int64, at time: Date) {
+        samples.append((time, bytes))
+        samples.removeAll { time.timeIntervalSince($0.time) > window }
+    }
+
+    /// Bytes a second, once there is a second or so to go on.
+    public var bytesPerSecond: Double? {
+        guard let first = samples.first, let last = samples.last else { return nil }
+        let seconds = last.time.timeIntervalSince(first.time)
+        guard seconds >= 0.9 else { return nil }
+        return max(0, Double(last.bytes - first.bytes) / seconds)
+    }
+
+    /// "12.3 MB/s", "850 KB/s", "0 KB/s".
+    public static func format(_ bytesPerSecond: Double) -> String {
+        guard bytesPerSecond >= 1000 else { return "0 KB/s" }
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        formatter.allowsNonnumericFormatting = false
+        return formatter.string(fromByteCount: Int64(bytesPerSecond)) + "/s"
     }
 }

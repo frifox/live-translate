@@ -84,12 +84,20 @@ public struct EngineSetup: Sendable {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 
         progress(Progress(step: .python))
+        let pythons = Self.watch([store.root.appendingPathComponent("python")], total: nil, step: .python,
+                                 progress: progress)
+        defer { pythons.cancel() }
         try await Self.run(uv, ["venv", "--clear", "--python", runtime.python, "--no-project",
                                 folder.appendingPathComponent("venv").path],
                            environment: store.uvEnvironment, step: .python, output: output)
+        pythons.cancel()
 
         progress(Progress(step: .packages))
         if !runtime.requirements.isEmpty {
+            // uv downloads into its cache, then links from there.
+            let packages = Self.watch([store.root.appendingPathComponent("cache")], total: nil, step: .packages,
+                                      progress: progress)
+            defer { packages.cancel() }
             let file = folder.appendingPathComponent("requirements.txt")
             try (runtime.requirements.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
             try await Self.run(uv, ["pip", "install", "--python", store.python(package).path, "-r", file.path],
@@ -112,16 +120,8 @@ public struct EngineSetup: Sendable {
                                   name: "setup.\(package.id)")
         worker.output = output
         defer { worker.stop() }
-        let folder = store.weights(package)
-        let total = max(package.weightsBytes, 1)
-        let watch = Task {
-            while !Task.isCancelled {
-                let have = EngineStore.size(of: folder)
-                progress(Progress(step: .weights, fraction: min(Double(have) / Double(total), 0.99),
-                                  detail: "\(Self.bytes(have)) of \(Self.bytes(total))"))
-                try? await Task.sleep(for: .milliseconds(500))
-            }
-        }
+        let watch = Self.watch([store.weights(package)], total: max(package.weightsBytes, 1), step: .weights,
+                               progress: progress)
         defer { watch.cancel() }
         do {
             for try await _ in worker.request(.fetch, text: repository) {}
@@ -134,6 +134,31 @@ public struct EngineSetup: Sendable {
     }
 
     private static func bytes(_ count: Int64) -> String { ByteCountFormatter.string(fromByteCount: count, countStyle: .file) }
+
+    /// Reports how much has arrived in `folders`, and how fast, every half
+    /// second until cancelled: "230 MB of 476 MB · 12.3 MB/s" with a known
+    /// total (and the fraction), "45 MB downloaded · 8.1 MB/s" without one,
+    /// nothing while nothing arrives (already there).
+    static func watch(_ folders: [URL], total: Int64?, step: Step,
+                      progress: @escaping @Sendable (Progress) -> Void) -> Task<Void, Never> {
+        Task.detached {
+            let size = { folders.reduce(Int64(0)) { $0 + EngineStore.size(of: $1) } }
+            let baseline = size()
+            var rate = TransferRate()
+            while !Task.isCancelled {
+                let have = size()
+                rate.add(have, at: Date())
+                let speed = rate.bytesPerSecond.map { " · \(TransferRate.format($0))" } ?? ""
+                if let total {
+                    progress(Progress(step: step, fraction: min(Double(have) / Double(total), 0.99),
+                                      detail: "\(bytes(have)) of \(bytes(total))\(speed)"))
+                } else if have > baseline {
+                    progress(Progress(step: step, detail: "\(bytes(have - baseline)) downloaded\(speed)"))
+                }
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+        }
+    }
 
     /// Runs a tool to its end; cancelling the task stops it.
     static func run(_ tool: URL, _ arguments: [String], environment: [String: String], step: Step,

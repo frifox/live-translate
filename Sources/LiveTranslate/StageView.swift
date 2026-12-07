@@ -266,8 +266,12 @@ private struct PackageCard: View {
                     if engines.chosen(package.model) == package {
                         if LoadButton.shows(package, engines) {
                             LoadButton(package: package)
-                        } else {
-                            Badge(text: "In use for \(stage.rawValue)", tint: .appGreen)
+                        } else if status == .loaded {
+                            MemoryButton(package: package)
+                        } else if status == .inUse {
+                            Button("Stop & Unload") { Task { await session.stopAndUnload(stage, package) } }
+                                .glassButton()
+                                .help("Stop \(stage.rawValue) and free \(package.name)'s memory")
                         }
                     } else {
                         Button("Use for \(stage.rawValue)") { engines.choose(package) }
@@ -319,7 +323,6 @@ private struct PackageCard: View {
                     }
                     HStack(spacing: 10) {
                         if setUp {
-                            MemoryButton(package: package)
                             Text(status == .inUse ? "Running for \(stage.rawValue)"
                                  : status == .loaded ? "In memory: Start begins at once"
                                  : "Set up: Start loads it")

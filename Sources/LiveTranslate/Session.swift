@@ -153,6 +153,15 @@ final class Session {
 
     func stopAll() { set(.caption, on: false) }
 
+    /// Stops `stage` (and those after it), lets its run finish with the
+    /// engine, then unloads the engine.
+    func stopAndUnload(_ stage: Stage, _ package: EnginePackage) async {
+        let run = feeding
+        set(stage, on: false)
+        if !listening { await run?.value }
+        await engines.unload(package)
+    }
+
     private func begin() {
         problem = nil
         starting = !demo

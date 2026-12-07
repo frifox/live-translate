@@ -99,20 +99,26 @@ private struct EngineRow: View {
         let engines = session.engines
         let status = engines.status(package)
         let usable = engines.isSetUp(package)
-        HStack(spacing: 10) {
-            Image(systemName: "checkmark")
-                .font(.callout.weight(.semibold))
-                .opacity(chosen ? 1 : 0)
-                .frame(width: 14)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(package.name)
-                Text(package.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Image(systemName: "checkmark")
+                    .font(.callout.weight(.semibold))
+                    .opacity(chosen ? 1 : 0)
+                    .frame(width: 14)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(package.name)
+                    Text(package.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                if usable || status == .settingUp {
+                    StatusBadge(package: package)
+                } else {
+                    Button("Set Up…", action: setUp).glassButton(prominent: true)
+                }
             }
-            Spacer(minLength: 6)
-            if usable || status == .settingUp {
-                StatusBadge(package: package)
-            } else {
-                Button("Set Up…", action: setUp).glassButton(prominent: true)
+            if let activity = engines.activity(package) {
+                ActivityStrip(activity: activity, details: setUp)
+                    .padding(.leading, 24)
             }
         }
         .padding(.horizontal, 8)
@@ -123,6 +129,63 @@ private struct EngineRow: View {
         .handCursor(enabled: usable && switchable && !chosen)
         .opacity(usable || !switchable ? 1 : 0.85)
         .help(usable ? (switchable ? "Use \(package.name)" : "") : "Set up \(package.name) first")
+    }
+}
+
+/// A setup or load in a line: the step it is on, how far, and a bar; when it
+/// has failed, where, with a way to its details in Settings.
+private struct ActivityStrip: View {
+    let activity: Activity
+    let details: () -> Void
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { context in
+            let now = context.date
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    if activity.failed || activity.cancelled {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+                        Text(activity.cancelled ? "Cancelled"
+                             : "Failed at \(activity.steps.first { $0.state == .failed }?.title ?? "a step")")
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Button("Details…", action: details)
+                            .buttonStyle(.link)
+                            .handCursor()
+                            .help("The steps, the output and Copy Report, in Settings")
+                    } else if activity.running {
+                        Text(stepLine).lineLimit(1).truncationMode(.tail)
+                        Spacer(minLength: 4)
+                        Text("\(Int(activity.progress(at: now) * 100))%").monospacedDigit()
+                    } else {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                        Text("\(activity.kind == .load ? "Loaded" : "Set up") in "
+                             + ActivityCard.seconds(activity.ended!.timeIntervalSince(activity.started)))
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                if activity.running {
+                    ProgressView(value: activity.progress(at: now))
+                        .progressViewStyle(.linear)
+                        .controlSize(.small)
+                    if let detail = activity.current?.detail {
+                        Text(detail)
+                            .font(.caption2.monospaced()).foregroundStyle(.tertiary)
+                            .lineLimit(1).truncationMode(.middle)
+                    }
+                }
+            }
+        }
+    }
+
+    /// "Step 2 of 4: Reading the model into memory".
+    private var stepLine: String {
+        let counted = activity.steps.filter { $0.state != .skipped }
+        guard let current = activity.current, let index = counted.firstIndex(where: { $0.id == current.id }) else {
+            return activity.title
+        }
+        return "Step \(index + 1) of \(counted.count): \(current.title)"
     }
 }
 

@@ -47,7 +47,8 @@ The main window is the **Live** page:
   starts those before it, stopping one stops those after it, and the app listens
   while any runs. Every launch starts with all stopped. **Stop All** is ⌘.
 - Under each card's name, its **engine**: a click lists the stage's engines,
-  each marked Not set up, Ready (set up), Loaded or Running. Choose another
+  each marked Not set up, Ready (set up), Loaded or Running; one setting up
+  or loading shows its step, percentage and bar there too. Choose another
   while the stage is stopped; the one before is unloaded. The list also has
   Load / Unload for the chosen engine, Set Up… for one that isn't, and Manage
   Engines….

@@ -46,26 +46,26 @@ is removed. When the last one is gone, the app stops carrying Python.
 ## Where the logic lives: three layers
 
 Most of what makes today's voice and translation good isn't the model. It's
-the fixes built around it: the stall and ramble cut-offs, pacing, level and
-tone matching, and so on. Those fixes either make a particular model work
-better or work around its bugs. Another model may need different fixes, or
-none. So they belong to the model they fix, not to the pipeline. And they're
+the patches built around it: the stall and ramble cut-offs, pacing, level and
+tone matching, and so on. Those patches either make a particular model work
+better or work around its bugs. Another model may need different patches, or
+none. So they belong to the model they patch, not to the pipeline. And they're
 written in Swift, so they survive when a model's engine moves from Python to
 Swift.
 
 | Layer | What it holds | Language |
 |---|---|---|
 | **App** | Everything that's true whatever the model: UI, audio devices, input and output, catch-up speed, the caption, translation and voice pipelines and their queues, backlog skipping, voice states, caption timing and finalizing, Bible verses, the glossary's terms, the voice library's storage, settings, model versions and downloads | Swift |
-| **Model adapter**, one per model | That model's fixes and improvements: how its input is prepared, how its output is checked and corrected, and when it is stopped. Each fix is a named, separate piece that can be switched on or off and tested | Swift |
+| **Model adapter**, one per model | That model's patches and improvements: how its input is prepared, how its output is checked and corrected, and when it is stopped. Each patch is a named, separate piece that can be switched on or off and tested | Swift |
 | **Engine**, one per model | Runs the model, nothing else: audio → tokens with times, text → text, text + voice prompt → streamed audio, plus cancel | Swift (MLX Swift) or Python (a worker) |
 
-Today's fixes, by the model they belong to (all from `src/sts`):
+Today's patches, by the model they belong to (all from `src/sts`):
 
-| Model adapter | Fixes it starts with |
+| Model adapter | Patches it starts with |
 |---|---|
 | Qwen3-TTS | Hold and release of streamed audio; stall and ramble cut-offs; pace history; level and tone matching; the English-reference bridge and accent donor for Russian voices; how the voice-cloning prompt is built; number spelling |
 | MADLAD-400-10B | Glossary placeholders (how terms are protected so MADLAD keeps them); the repetition guard and mangled-placeholder check; sentence splitting before translation (it drops or invents text in long input); fixed translations for short replies it would otherwise turn into an invented sentence |
-| GigaAM-v4 | Turning tokens into words with times; text cleaning that is specific to its output. Today's v3 fixes are checked against v4 on the reference set; a fix v4 doesn't need is not carried over |
+| GigaAM-v4 | Turning tokens into words with times; text cleaning that is specific to its output. Today's v3 patches are checked against v4 on the reference set; a patch v4 doesn't need is not carried over |
 
 How the layers work together:
 
@@ -74,11 +74,11 @@ How the layers work together:
 - To make its checks, an adapter needs to see the model's output as it's
   produced, and be able to stop it. So every engine, Swift or Python, streams
   its output and accepts cancel.
-- **A new model** gets a new adapter that starts empty. A fix from another
+- **A new model** gets a new adapter that starts empty. A patch from another
   model is added only if testing shows the same problem. Nothing in the app
-  layer assumes a fix exists.
-- **Changing a model's engine** (Python → Swift) keeps its adapter. Each fix
-  is checked again against the reference set: some fixes work around a bug in
+  layer assumes a patch exists.
+- **Changing a model's engine** (Python → Swift) keeps its adapter. Each patch
+  is checked again against the reference set: some patches work around a bug in
   one engine, not in the model, and may no longer be needed. Those are
   removed.
 
@@ -107,7 +107,7 @@ its own, like a container:
 - A package is one model on one engine: an id that is never reused, the model
   kind it fills (recognition, translation, voice), its Python runtime (Python
   version, requirements, worker module) or a Swift engine, its weights, its
-  fixes and tweaks. The catalog is part of the app; a new app version brings
+  patches and tweaks. The catalog is part of the app; a new app version brings
   new packages. A changed `setup` number on an existing one asks for it to be
   set up again.
 - On disk, under one folder the user picks (General → Files; default
@@ -129,7 +129,7 @@ its own, like a container:
   and the one before is unloaded. Start loads the chosen one if it isn't.
 - In Settings, each stage's page has a General tab (Start / Stop, the engine,
   the packages to turn on or off, options that hold whatever the engine) and a
-  tab per package turned on (Set Up, Load / Unload, Use, Remove, its fixes and
+  tab per package turned on (Set Up, Load / Unload, Use, Remove, its patches and
   its tweaks).
 - A Swift engine is a package too, with no Python runtime: its setup is the
   weights download only.
@@ -140,8 +140,8 @@ its own, like a container:
 
 - Write down the three engine interfaces (recognize, translate, synthesize)
   and the worker message protocol.
-- Sort today's logic into the three layers: list every fix in `src/sts` with
-  the model it belongs to, what it fixes, and whether it's a model problem or
+- Sort today's logic into the three layers: list every patch in `src/sts` with
+  the model it belongs to, what it patches, and whether it's a model problem or
   an engine bug.
 - Record a **reference set** from today's app on real sermon audio: captions
   with word times, translations, and voice output for a few voices. Every
@@ -169,8 +169,8 @@ estimates below or change them.
 
 Audio input and output, the caption, translation and voice pipelines,
 settings and model versions (the app layer), and the three model adapters
-with today's fixes. It runs against the engines from step 2 and is tested
-against the reference set and ports of today's tests. Each fix is tested on
+with today's patches. It runs against the engines from step 2 and is tested
+against the reference set and ports of today's tests. Each patch is tested on
 its own: with it on, and with it off, to show it still helps.
 
 ### 4. UI (2–3 weeks)
@@ -197,7 +197,7 @@ A Python engine is replaced when a Swift engine for the same model:
 2. is at least as fast, and
 3. has run the full pipeline for a real service without problems.
 
-The model's adapter stays. Its fixes are rechecked with the new engine, and
+The model's adapter stays. Its patches are rechecked with the new engine, and
 any that only worked around the old engine are removed. Then the Python
 engine's package is retired: a new app version marks it unavailable, and the
 user removes it. When none are left, uv and the worker protocol go too.
@@ -215,5 +215,5 @@ enough.
 - Minimum macOS version: 14 with MLX Swift alone, 15 if `speech-swift` is
   used.
 - MADLAD's starting engine: decided by the bf16 spike in step 2.
-- Which of today's fixes are model problems and which are engine bugs:
+- Which of today's patches are model problems and which are engine bugs:
   step 1.

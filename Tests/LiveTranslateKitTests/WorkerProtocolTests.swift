@@ -56,25 +56,35 @@ final class WorkerProtocolTests: XCTestCase {
     }
 }
 
-final class FixTests: XCTestCase {
+final class PatchTests: XCTestCase {
     func testIdsAreUnique() {
-        XCTAssertEqual(Set(Fixes.all.map(\.id)).count, Fixes.all.count)
+        XCTAssertEqual(Set(Patches.all.map(\.id)).count, Patches.all.count)
     }
 
-    func testEveryRealPackageHasFixes() {
+    func testASwitchSavedAsAFixCarriesOver() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "patch-migration-tests"))
+        defaults.removePersistentDomain(forName: "patch-migration-tests")
+        let patch = Patches.all[0]
+        defaults.set(false, forKey: "fix.\(patch.id)")
+        XCTAssertFalse(PatchSwitches(defaults: defaults).isOn(patch))
+        XCTAssertNil(defaults.object(forKey: "fix.\(patch.id)"))
+        defaults.removePersistentDomain(forName: "patch-migration-tests")
+    }
+
+    func testEveryRealPackageHasPatches() {
         for package in EngineCatalog.all where !package.developer {
-            XCTAssertFalse(Fixes.of(package).isEmpty, package.name)
+            XCTAssertFalse(Patches.of(package).isEmpty, package.name)
         }
-        XCTAssertTrue(Fixes.all.allSatisfy { EngineCatalog.named($0.package) != nil })
+        XCTAssertTrue(Patches.all.allSatisfy { EngineCatalog.named($0.package) != nil })
     }
 
     func testSwitchesStartOnAndPersist() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "fix-tests"))
-        defaults.removePersistentDomain(forName: "fix-tests")
-        let switches = FixSwitches(defaults: defaults)
-        let fix = Fixes.all[0]
-        XCTAssertTrue(switches.isOn(fix))
-        switches.set(fix, on: false)
-        XCTAssertFalse(FixSwitches(defaults: defaults).isOn(fix))
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "patch-tests"))
+        defaults.removePersistentDomain(forName: "patch-tests")
+        let switches = PatchSwitches(defaults: defaults)
+        let patch = Patches.all[0]
+        XCTAssertTrue(switches.isOn(patch))
+        switches.set(patch, on: false)
+        XCTAssertFalse(PatchSwitches(defaults: defaults).isOn(patch))
     }
 }

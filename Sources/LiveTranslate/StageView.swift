@@ -198,7 +198,7 @@ struct SectionTitle: View {
 
 // MARK: An engine
 
-/// One engine package: setting it up, memory, removing it, then its fixes.
+/// One engine package: setting it up, memory, removing it, then its patches.
 private struct EngineTab: View {
     let stage: Stage
     let package: EnginePackage
@@ -206,7 +206,7 @@ private struct EngineTab: View {
     var body: some View {
         CardPage {
             CardList { PackageCard(stage: stage, package: package) }
-            if !Fixes.of(package).isEmpty { FixesSection(package: package) }
+            if !Patches.of(package).isEmpty { PatchesSection(package: package) }
         }
     }
 }

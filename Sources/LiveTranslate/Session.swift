@@ -188,8 +188,8 @@ final class Session {
             set(.caption, on: false)
             return
         }
-        let switches = FixSwitches(defaults: defaults)
-        let cleans = Fixes.named("recognition.clean").map { $0.package != package.id || switches.isOn($0) } ?? true
+        let switches = PatchSwitches(defaults: defaults)
+        let cleans = Patches.named("recognition.clean").map { $0.package != package.id || switches.isOn($0) } ?? true
         let adapter = RecognitionAdapter(engine: recognizer, cleans: cleans)
         let transcript = Transcript(afterUnchanged: setting(SettingKey.lockAfterUnchanged, or: 3),
                                     afterSilence: setting(SettingKey.lockAfterSilence, or: 7),

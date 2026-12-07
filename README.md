@@ -24,13 +24,13 @@ else: no Python, Homebrew, git or developer tools. Apple silicon only (MLX).
 
 | Target | Holds |
 |---|---|
-| `LiveTranslateKit` | The engine interfaces (`Engines.swift`), engine packages and their folder (`EnginePackages.swift`), setting one up (`EngineSetup.swift`), each package's fixes (`Fixes.swift`), the Python worker protocol (`WorkerProtocol.swift`) and its client (`PythonWorker.swift`), the recognizer's engine and adapter (`Recognition.swift`), caption assembly (`Transcript.swift`, `TextClean.swift`), audio capture and Core Audio devices |
+| `LiveTranslateKit` | The engine interfaces (`Engines.swift`), engine packages and their folder (`EnginePackages.swift`), setting one up (`EngineSetup.swift`), each package's patches (`Patches.swift`), the Python worker protocol (`WorkerProtocol.swift`) and its client (`PythonWorker.swift`), the recognizer's engine and adapter (`Recognition.swift`), caption assembly (`Transcript.swift`, `TextClean.swift`), audio capture and Core Audio devices |
 | `LiveTranslate` | The app: SwiftUI pages, the session, the engines on this Mac (`EngineCenter.swift`), the menus |
 | `python/worker.py` | The Python worker, standard library only: frames, requests, downloading weights |
 | `python/engines/` | One module per Python engine package: `gigaam_v4`, `stand_in` |
 
 The three layers of the plan: the **app** calls a model only through its
-**adapter**, which holds that model's fixes; the adapter calls the **engine**,
+**adapter**, which holds that model's patches; the adapter calls the **engine**,
 Swift (MLX Swift) or Python (a worker). Engines stream their output and stop
 when the stream's reader stops.
 
@@ -75,7 +75,7 @@ on a second display. No network.
     for Caption, when a sentence is final; for Voice, the voice library.
   - **One tab per engine turned on**: Set Up (with its progress: Python, the
     engine, the model), Load / Unload, Use for the stage, Remove…, its size
-    and license, then its **Fixes**, each with its own switch. Its own tweaks
+    and license, then its **Patches**, each with its own switch. Its own tweaks
     go here too, as engines get them.
 
 ## Engines

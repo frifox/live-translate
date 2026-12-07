@@ -56,7 +56,7 @@ public final class PythonRecognitionEngine: RecognitionEngine, @unchecked Sendab
 }
 
 /// A recognizer's adapter: what the app calls instead of the engine, with the
-/// package's fixes, each one on or off.
+/// package's patches, each one on or off.
 public struct RecognitionAdapter: Sendable {
     public let engine: any RecognitionEngine
     /// recognition.clean: disfluencies removed from what it hears.

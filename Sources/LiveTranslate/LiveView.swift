@@ -23,7 +23,7 @@ struct LiveView: View {
                 CaptionPane(stage: .caption, language: "Russian", texts: session.lines.map(\.source),
                             pending: session.pending)
                 CaptionPane(stage: .translate, language: Language.named(target).name,
-                            texts: session.lines.compactMap(\.translation), pending: "")
+                            texts: session.lines.compactMap(\.translation), pending: [])
             }
             .frame(maxHeight: .infinity)
         }
@@ -142,7 +142,8 @@ private struct CaptionPane: View {
     let stage: Stage
     let language: String
     let texts: [String]
-    let pending: String
+    /// Sentences not final yet, each its own paragraph under a rule.
+    let pending: [String]
     /// Kept at the newest text while true: scrolling up to read stops it,
     /// scrolling back to the end starts it again.
     @State private var following = true
@@ -169,7 +170,10 @@ private struct CaptionPane: View {
                             Text(text)
                         }
                         if showPending && !pending.isEmpty {
-                            Text(pending).foregroundStyle(.secondary)
+                            if !texts.isEmpty { Divider() }
+                            ForEach(Array(pending.enumerated()), id: \.offset) { _, text in
+                                Text(text).foregroundStyle(.secondary)
+                            }
                         }
                         Color.clear.frame(height: 1).id("end")
                     }

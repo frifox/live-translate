@@ -85,8 +85,8 @@ final class Session {
     private(set) var lines: [CaptionLine] = []
     /// The last thing that went wrong while listening, for the Live page.
     private(set) var problem: String?
-    /// The sentence being spoken, not final yet.
-    private(set) var pending = ""
+    /// What is being spoken, not final yet: one sentence each.
+    private(set) var pending: [String] = []
     private(set) var inputLevel: Float = 0
     private(set) var outputLevel: Float = 0
     /// Started, not running yet: loading the engine, asking for the microphone.
@@ -173,7 +173,7 @@ final class Session {
         feeding = nil
         starting = false
         // A captioning run flushes what it heard as it ends.
-        if demo { pending = "" }
+        if demo { pending = [] }
         inputLevel = 0
         outputLevel = 0
     }
@@ -218,7 +218,7 @@ final class Session {
                 try await Task.sleep(for: .milliseconds(500))
                 let heard = try await transcript.step { try await adapter.words($0) }
                 lines += heard.final.map { CaptionLine(source: $0.text) }
-                pending = heard.open.joined(separator: " ")
+                pending = heard.open
             }
         } catch is CancellationError {
             // Stopped.
@@ -231,7 +231,7 @@ final class Session {
         }
         capture.stop()
         lines += transcript.flush().map { CaptionLine(source: $0.text) }
-        pending = ""
+        pending = []
         inputLevel = 0
         if !Task.isCancelled { set(.caption, on: false) }
     }
@@ -254,16 +254,20 @@ final class Session {
     private func feedDemo() async {
         while !Task.isCancelled {
             for (source, translation) in Self.demoScript {
+                var said = ""
                 for word in source.split(separator: " ") {
                     guard await pause(0.28) else { return }
                     inputLevel = .random(in: 0.35 ... 0.8)
-                    if isOn(.caption) { pending += (pending.isEmpty ? "" : " ") + word }
+                    if isOn(.caption) {
+                        said += (said.isEmpty ? "" : " ") + word
+                        pending = [said]
+                    }
                 }
                 guard await pause(0.4) else { return }
                 inputLevel = 0.05
                 guard isOn(.caption) else { continue }
-                lines.append(CaptionLine(source: pending))
-                pending = ""
+                lines.append(CaptionLine(source: said))
+                pending = []
                 let index = lines.count - 1
                 guard await pause(0.6) else { return }
                 if isOn(.translate), lines.indices.contains(index) { lines[index].translation = translation }

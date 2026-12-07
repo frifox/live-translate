@@ -89,6 +89,8 @@ final class Session {
     private(set) var pending = ""
     private(set) var inputLevel: Float = 0
     private(set) var outputLevel: Float = 0
+    /// Started, not running yet: loading the engine, asking for the microphone.
+    private(set) var starting = false
     /// Every launch starts with none running: nothing listens until asked to.
     private var stages: Set<Stage> = []
     private var feeding: Task<Void, Never>?
@@ -153,12 +155,14 @@ final class Session {
 
     private func begin() {
         problem = nil
+        starting = !demo
         feeding = Task { demo ? await feedDemo() : await caption() }
     }
 
     private func end() {
         feeding?.cancel()
         feeding = nil
+        starting = false
         // A captioning run flushes what it heard as it ends.
         if demo { pending = "" }
         inputLevel = 0
@@ -200,6 +204,7 @@ final class Session {
             try capture.start(deviceUID: device.isEmpty ? nil : device,
                               samples: { transcript.add($0) },
                               level: { level in Task { @MainActor in self.inputLevel = level } })
+            starting = false
             while true {
                 try await Task.sleep(for: .milliseconds(500))
                 let heard = try await transcript.step { try await adapter.words($0) }

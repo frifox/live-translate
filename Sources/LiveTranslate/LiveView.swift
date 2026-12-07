@@ -134,7 +134,8 @@ private struct StageCard: View {
 }
 
 /// Finished sentences, newest at the bottom, with the one being spoken under
-/// them. Read only. Paused while its stage is stopped.
+/// them. Read only. Faded under "stopped" while its stage is stopped: the
+/// text stays until Clear Captions.
 private struct CaptionPane: View {
     @Environment(Session.self) private var session
     @AppStorage(SettingKey.showPending) private var showPending = true
@@ -174,6 +175,8 @@ private struct CaptionPane: View {
                     }
                     .font(.title3)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    // Stopped: kept, faded under "stopped", still scrollable.
+                    .opacity(on ? 1 : 0.25)
                     .background {
                         GeometryReader { content in
                             Color.clear.preference(key: ScrollPlace.self,
@@ -261,7 +264,6 @@ private struct PausedOverlay: View {
             Text("\(stage.rawValue) is stopped").font(.title3.weight(.semibold))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .transition(.opacity)
     }
 }
@@ -417,15 +419,43 @@ struct StageButton: View {
         Group { button(key) }.fixedSize()
     }
 
+    /// The load of the caption engine (every stage starts with Caption),
+    /// while one runs.
+    private var loading: Activity? {
+        guard let package = session.engines.chosen(.recognition),
+              let activity = session.engines.activity(package), activity.kind == .load, activity.running
+        else { return nil }
+        return activity
+    }
+
     @ViewBuilder
     private func button(_ key: String) -> some View {
-        if session.isOn(stage) {
-            Button("Stop") { session.set(stage, on: false) }
+        if session.isOn(stage), session.starting {
+            // Started, not running yet: in amber, how far the engine has
+            // loaded, then a spinner while macOS asks for the microphone.
+            TimelineView(.periodic(from: .now, by: 0.25)) { context in
+                Button { session.set(stage, on: false) } label: {
+                    Group {
+                        if let loading {
+                            Text("\(Int(loading.progress(at: context.date) * 100))%").monospacedDigit()
+                        } else {
+                            ProgressView().controlSize(.small).tint(.white)
+                        }
+                    }
+                    .frame(minWidth: 34)
+                }
+                .buttonStyle(FilledButtonStyle(color: .orange, height: 38))
+                .accessibilityLabel("Starting, stop")
+            }
+            .help(loading.map { "Loading \($0.package.name): \($0.current?.title ?? "starting"). Click to stop." }
+                  ?? "Starting: waiting for the microphone. Click to stop.")
+        } else if session.isOn(stage) {
+            Button { session.set(stage, on: false) } label: { Text("Stop").frame(minWidth: 34) }
                 .buttonStyle(FilledButtonStyle(color: .red, height: 38))
                 .help(stage == .voice ? "Stop \(stage.rawValue) (\(key))"
                       : "Stop \(stage.rawValue) and the stages after it (\(key))")
         } else {
-            Button("Start") { session.set(stage, on: true) }
+            Button { session.set(stage, on: true) } label: { Text("Start").frame(minWidth: 34) }
                 .buttonStyle(FilledButtonStyle(color: .green, height: 38))
                 .disabled(!session.canStart(stage))
                 .help(!session.canStart(stage) ? session.whyNot(stage) ?? ""

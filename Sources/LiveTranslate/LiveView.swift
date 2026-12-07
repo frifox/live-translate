@@ -110,6 +110,12 @@ private struct CaptionPane: View {
     let language: String
     let texts: [String]
     let pending: String
+    /// Kept at the newest text while true: scrolling up to read stops it,
+    /// scrolling back to the end starts it again.
+    @State private var following = true
+    @State private var top: CGFloat = 0
+    @State private var viewport: CGFloat = 0
+    private var space: String { "captions-\(stage.rawValue)" }
 
     var body: some View {
         let on = session.isOn(stage)
@@ -136,9 +142,47 @@ private struct CaptionPane: View {
                     }
                     .font(.title3)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .background {
+                        GeometryReader { content in
+                            Color.clear.preference(key: ScrollPlace.self,
+                                                   value: content.frame(in: .named(space)))
+                        }
+                    }
                 }
-                .onChange(of: texts.count) { reader.scrollTo("end", anchor: .bottom) }
-                .onChange(of: pending) { reader.scrollTo("end", anchor: .bottom) }
+                .coordinateSpace(name: space)
+                .background { GeometryReader { Color.clear.preference(key: ViewportHeight.self, value: $0.size.height) } }
+                .onPreferenceChange(ViewportHeight.self) { viewport = $0 }
+                .onPreferenceChange(ScrollPlace.self) { place in
+                    // Only a scroll (the user's, or ours to the end) moves the
+                    // top of the text: new text alone doesn't change whether
+                    // the pane follows.
+                    if place.minY != top {
+                        top = place.minY
+                        following = place.maxY <= viewport + 24
+                    }
+                }
+                .onChange(of: texts.count) { _, count in
+                    // A new session (cleared text) follows again.
+                    if count == 0 { following = true }
+                    if following { reader.scrollTo("end", anchor: .bottom) }
+                }
+                .onChange(of: pending) { if following { reader.scrollTo("end", anchor: .bottom) } }
+                .overlay(alignment: .bottomTrailing) {
+                    if !following && !texts.isEmpty {
+                        Button {
+                            following = true
+                            withAnimation(.snappy) { reader.scrollTo("end", anchor: .bottom) }
+                        } label: {
+                            Label("Latest", systemImage: "arrow.down")
+                        }
+                        .glassButton()
+                        .handCursor()
+                        .help("Go to the newest text, and follow it again")
+                        .padding(4)
+                        .transition(.opacity)
+                    }
+                }
+                .animation(.snappy, value: following)
             }
         }
         .padding(16)
@@ -154,6 +198,22 @@ private struct CaptionPane: View {
         .glassCard()
         .animation(.snappy, value: on)
     }
+}
+
+/// Where a pane's text is, in its scroll view's visible area.
+private struct ScrollPlace: PreferenceKey {
+    static let defaultValue = CGRect.zero
+    // Views without it (the viewport's reader beside it) give the default:
+    // kept from replacing the text's place.
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next != .zero { value = next }
+    }
+}
+
+private struct ViewportHeight: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 /// Read only: the stage is started from its card above.
@@ -313,6 +373,12 @@ struct StageButton: View {
 
     var body: some View {
         let key = "⌥⌘\(Stage.allCases.firstIndex(of: stage)! + 1)"
+        // Never squeezed: in a narrow window the names beside it give way.
+        Group { button(key) }.fixedSize()
+    }
+
+    @ViewBuilder
+    private func button(_ key: String) -> some View {
         if session.isOn(stage) {
             Button("Stop") { session.set(stage, on: false) }
                 .buttonStyle(FilledButtonStyle(color: .red))

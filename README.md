@@ -54,7 +54,7 @@ The main window is the **Live** page:
   Engines…. A set-up engine shows **Load** in place of its Ready badge; a loaded one has Unload under the list.
 - The Caption card has a microphone button and the Voice card a speaker
   button, each opening a popover to choose the input or output device; its
-  refresh button looks for devices again and leaves the popover open; a thin bar under each shows its level.
+  refresh button looks for devices again and leaves the popover open; the level fills the stage's icon tile from the bottom.
 - The Russian and translated caption panes, read only, each paused while its
   stage is stopped.
 - In the toolbar: **Clear Captions** (⌘K) and **Settings** (⌘,).

@@ -5,14 +5,34 @@ import SwiftUI
 
 struct IconTile: View {
     let symbol: String
+    /// A sound level, 0...1: the tile fills from the bottom with it, green
+    /// rising to red, as a meter standing behind the symbol.
+    var level: Float?
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         Image(systemName: symbol)
             .font(.title3.weight(.semibold))
             .foregroundStyle(.primary)
             .frame(width: 38, height: 38)
-            .background(Color.neutral.opacity(0.18), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .accessibilityHidden(true)
+            .background {
+                ZStack(alignment: .bottom) {
+                    shape.fill(Color.neutral.opacity(0.18))
+                    if let level {
+                        LinearGradient(colors: [.green, .green, .yellow, .red], startPoint: .bottom, endPoint: .top)
+                            .opacity(0.55)
+                            .mask(alignment: .bottom) {
+                                Rectangle().frame(height: 38 * CGFloat(min(max(level, 0), 1)))
+                            }
+                            .animation(.linear(duration: 0.08), value: level)
+                    }
+                }
+                .clipShape(shape)
+            }
+            .accessibilityElement()
+            .accessibilityHidden(level == nil)
+            .accessibilityLabel("Level")
+            .accessibilityValue(level.map { "\(Int($0 * 100)) percent" } ?? "")
     }
 }
 
@@ -23,6 +43,8 @@ struct CardTitle<Trailing: View>: View {
     let subtitle: String
     /// The state, as a colour and as words for those who cannot see it.
     let state: (color: Color, words: String)
+    /// A sound level shown in the tile (IconTile).
+    var level: Float?
     /// In place of the subtitle's text: a control, such as the engine menu.
     var subtitleView: AnyView?
     @ViewBuilder var trailing: Trailing
@@ -37,14 +59,15 @@ struct CardTitle<Trailing: View>: View {
     }
 
     init(symbol: String, title: String, state: (color: Color, words: String), subtitle: some View,
-         @ViewBuilder trailing: () -> Trailing) {
+         level: Float? = nil, @ViewBuilder trailing: () -> Trailing) {
         self.init(symbol: symbol, title: title, subtitle: "", state: state, trailing: trailing)
         subtitleView = AnyView(subtitle)
+        self.level = level
     }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            IconTile(symbol: symbol)
+            IconTile(symbol: symbol, level: level)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(title).font(.headline).lineLimit(1)
@@ -186,33 +209,6 @@ struct GreenSwitch: ToggleStyle {
         } label: {
             configuration.label
         }
-    }
-}
-
-/// A sound level, 0...1, as a bar that runs green into yellow and red.
-struct LevelMeter: View {
-    let level: Float
-    var height: CGFloat = 6
-
-    var body: some View {
-        GeometryReader { box in
-            Capsule()
-                .fill(.quaternary)
-                .overlay(alignment: .leading) {
-                    Capsule()
-                        .fill(LinearGradient(colors: [.green, .green, .yellow, .red],
-                                             startPoint: .leading, endPoint: .trailing))
-                        .frame(width: box.size.width)
-                        .mask(alignment: .leading) {
-                            Capsule().frame(width: box.size.width * CGFloat(min(max(level, 0), 1)))
-                        }
-                }
-        }
-        .frame(height: height)
-        .animation(.linear(duration: 0.08), value: level)
-        .accessibilityElement()
-        .accessibilityLabel("Level")
-        .accessibilityValue("\(Int(level * 100)) percent")
     }
 }
 

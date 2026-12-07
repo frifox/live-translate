@@ -60,7 +60,7 @@ extension Session {
 }
 
 /// A stage with its Start and Stop. Caption and Voice also have a menu for the
-/// device they hear or speak through, and a thin bar of its level.
+/// device they hear or speak through, its level filling the stage's tile.
 private struct StageCard: View {
     @Environment(Session.self) private var session
     @Environment(AudioDeviceList.self) private var devices
@@ -71,7 +71,7 @@ private struct StageCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             CardTitle(symbol: stage.symbol, title: stage.rawValue, state: session.state(stage),
-                      subtitle: EngineMenu(model: stage.model, stage: stage)) {
+                      subtitle: EngineMenu(model: stage.model, stage: stage), level: level) {
                 HStack(spacing: 8) {
                     switch stage {
                     case .caption:
@@ -87,17 +87,21 @@ private struct StageCard: View {
                 }
             }
             Spacer(minLength: 0)
-            switch stage {
-            case .caption: LevelMeter(level: session.inputLevel, height: 4)
-            case .voice: LevelMeter(level: session.outputLevel, height: 4)
-            case .translate: EmptyView()
-            }
         }
         .padding(16)
         // No minimum from the content: the three cards always split the row
         // evenly, whatever the device or engine names (those truncate).
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .glassCard()
+    }
+
+    /// The device's level, in the stage's tile.
+    private var level: Float? {
+        switch stage {
+        case .caption: session.inputLevel
+        case .voice: session.outputLevel
+        case .translate: nil
+        }
     }
 }
 

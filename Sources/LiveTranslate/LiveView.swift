@@ -142,7 +142,7 @@ private struct CaptionPane: View {
     let stage: Stage
     let language: String
     let texts: [String]
-    /// Sentences not final yet, each its own paragraph under a rule.
+    /// Sentences not final yet, each its own paragraph, under the rule.
     let pending: [String]
     /// Kept at the newest text while true: scrolling up to read stops it,
     /// scrolling back to the end starts it again.
@@ -169,8 +169,9 @@ private struct CaptionPane: View {
                         ForEach(Array(texts.enumerated()), id: \.offset) { _, text in
                             Text(text)
                         }
+                        // Captions only: the rule always closes the final text.
+                        if stage == .caption && !texts.isEmpty { Divider() }
                         if showPending && !pending.isEmpty {
-                            if !texts.isEmpty { Divider() }
                             ForEach(Array(pending.enumerated()), id: \.offset) { _, text in
                                 Text(text).foregroundStyle(.secondary)
                             }

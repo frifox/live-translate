@@ -1,0 +1,78 @@
+import AppKit
+import LiveTranslateKit
+import SwiftUI
+
+@main
+struct LiveTranslateApp: App {
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+    @State private var navigation = Navigation()
+    @State private var session = Session()
+    @State private var devices = AudioDeviceList()
+    @State private var fixes = FixBook()
+
+    var body: some Scene {
+        Window("Live Translate", id: "main") {
+            RootView()
+                .environment(session)
+                .environment(devices)
+                .frame(minWidth: 760, minHeight: 520)
+                .onAppear { devices.watch() }
+        }
+        .defaultSize(width: 1000, height: 720)
+        .commands { AppCommands(navigation: navigation, session: session) }
+
+        Window("Settings", id: "settings") {
+            SettingsRoot()
+                .environment(navigation)
+                .environment(session)
+                .environment(fixes)
+                .frame(minWidth: 720, minHeight: 480)
+        }
+        .defaultSize(width: 900, height: 620)
+
+        // Captions for the room, full screen on a second display.
+        Window("Audience", id: "audience") {
+            AudienceView()
+                .environment(session)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1280, height: 720)
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Dark whatever the Mac is set to: every window, sheet, popover and menu of
+    /// the app's. Set before the first is drawn.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Needed when run unpackaged, by `swift run`.
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}
+
+/// Which fixes are on, kept for the views to follow.
+@MainActor @Observable
+final class FixBook {
+    private let switches: FixSwitches
+    private var on: [String: Bool]
+
+    init(switches: FixSwitches = FixSwitches()) {
+        self.switches = switches
+        on = Dictionary(uniqueKeysWithValues: Fixes.all.map { ($0.id, switches.isOn($0)) })
+    }
+
+    func binding(_ fix: Fix) -> Binding<Bool> {
+        Binding { self.on[fix.id] ?? true } set: {
+            self.on[fix.id] = $0
+            self.switches.set(fix, on: $0)
+        }
+    }
+
+    func count(on model: Model) -> Int { Fixes.of(model).filter { on[$0.id] ?? true }.count }
+}

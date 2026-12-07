@@ -1,0 +1,77 @@
+import XCTest
+@testable import LiveTranslateKit
+
+final class WorkerProtocolTests: XCTestCase {
+    func testRoundTrip() throws {
+        let frame = WorkerFrame(WorkerHeader(id: 7, type: .synthesize, text: "Добрый день", language: "English",
+                                             voice: .cloned("pastor"), sampling: ["temperature": 0.7]),
+                                audio: [0, 0.5, -1, .leastNonzeroMagnitude])
+        var reader = FrameReader()
+        XCTAssertEqual(try reader.read(frame.encoded()), [frame])
+    }
+
+    func testFramesSplitAnywhere() throws {
+        let frames = [
+            WorkerFrame(WorkerHeader(id: 1, type: .word, text: "плода,", start: 1.25, end: 1.5)),
+            WorkerFrame(WorkerHeader(id: 2, type: .audio, sampleRate: 24000), audio: (0 ..< 1000).map { Float($0) / 1000 }),
+            WorkerFrame(WorkerHeader(id: 2, type: .done)),
+        ]
+        let bytes = try frames.reduce(Data()) { $0 + (try $1.encoded()) }
+        for piece in [1, 3, 7, 4096] {
+            var reader = FrameReader()
+            var read: [WorkerFrame] = []
+            var offset = 0
+            while offset < bytes.count {
+                let end = min(offset + piece, bytes.count)
+                read += try reader.read(bytes.subdata(in: offset ..< end))
+                offset = end
+            }
+            XCTAssertEqual(read, frames, "in pieces of \(piece)")
+        }
+    }
+
+    func testIncompleteFrameWaits() throws {
+        let bytes = try WorkerFrame(WorkerHeader(id: 3, type: .done)).encoded()
+        var reader = FrameReader()
+        XCTAssertEqual(try reader.read(bytes.dropLast()), [])
+        XCTAssertEqual(try reader.read(bytes.suffix(1)).count, 1)
+    }
+
+    func testOversizeHeaderThrows() {
+        var reader = FrameReader()
+        let length = UInt32(FrameReader.maxHeader + 1).bigEndian
+        let bytes = withUnsafeBytes(of: length) { Data($0) }
+        XCTAssertThrowsError(try reader.read(bytes)) {
+            XCTAssertEqual($0 as? WorkerProtocolError, .headerTooLarge(FrameReader.maxHeader + 1))
+        }
+    }
+
+    func testPayloadMustBeSamples() throws {
+        var bytes = Data([0, 0, 0, 2]) + Data("{}".utf8)
+        bytes += Data([0, 0, 0, 3, 1, 2, 3])
+        var reader = FrameReader()
+        XCTAssertThrowsError(try reader.read(bytes)) {
+            XCTAssertEqual($0 as? WorkerProtocolError, .payloadNotSamples(3))
+        }
+    }
+}
+
+final class FixTests: XCTestCase {
+    func testIdsAreUnique() {
+        XCTAssertEqual(Set(Fixes.all.map(\.id)).count, Fixes.all.count)
+    }
+
+    func testEveryModelHasFixes() {
+        for model in Model.allCases { XCTAssertFalse(Fixes.of(model).isEmpty, model.name) }
+    }
+
+    func testSwitchesStartOnAndPersist() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "fix-tests"))
+        defaults.removePersistentDomain(forName: "fix-tests")
+        let switches = FixSwitches(defaults: defaults)
+        let fix = Fixes.all[0]
+        XCTAssertTrue(switches.isOn(fix))
+        switches.set(fix, on: false)
+        XCTAssertFalse(FixSwitches(defaults: defaults).isOn(fix))
+    }
+}

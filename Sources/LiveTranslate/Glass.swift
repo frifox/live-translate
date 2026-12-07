@@ -1,0 +1,101 @@
+import SwiftUI
+
+// The look: a translucent window and glass cards, all of one neutral colour.
+// Liquid Glass needs macOS 26; before that, materials.
+
+extension Color {
+    /// The one colour of every card, tile and the window's wash.
+    static let neutral = Color.gray
+}
+
+extension View {
+    @ViewBuilder
+    func glassCard(radius: CGFloat = 20) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        if #available(macOS 26.0, *) {
+            glassEffect(.regular.tint(Color.neutral.opacity(0.14)), in: shape)
+        } else {
+            background(Color.neutral.opacity(0.10), in: shape)
+                .background(.regularMaterial, in: shape)
+                .overlay(shape.strokeBorder(.white.opacity(0.15)))
+        }
+    }
+
+    func glassButton(prominent: Bool = false) -> some View {
+        glassStyled(prominent: prominent).handCursor()
+    }
+
+    @ViewBuilder
+    private func glassStyled(prominent: Bool) -> some View {
+        if #available(macOS 26.0, *) {
+            if prominent { buttonStyle(.glassProminent) } else { buttonStyle(.glass) }
+        } else {
+            if prominent { buttonStyle(.borderedProminent) } else { buttonStyle(.bordered) }
+        }
+    }
+
+    /// Lets the desktop tint the whole window, toolbar included. `cover` goes
+    /// over that tint, behind everything else.
+    @ViewBuilder
+    func translucentWindow(@ViewBuilder cover: () -> some View) -> some View {
+        let backdrop = ZStack {
+            Backdrop()
+            cover()
+        }
+        if #available(macOS 15.0, *) {
+            containerBackground(for: .window) { backdrop }
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        } else {
+            background(backdrop.ignoresSafeArea())
+        }
+    }
+}
+
+/// Blurred desktop with a faint neutral wash for the glass to pick up.
+struct Backdrop: View {
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+
+    var body: some View {
+        if opaque {
+            Color(nsColor: .windowBackgroundColor)
+        } else {
+            ZStack {
+                BehindWindowBlur()
+                Color.neutral.opacity(0.14)
+            }
+        }
+    }
+}
+
+private struct BehindWindowBlur: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .underWindowBackground
+        view.blendingMode = .behindWindow
+        view.state = .active
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+}
+
+/// A button that is its colour even in a window that is not in front, where the
+/// system's own tinted buttons turn grey.
+struct FilledButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    let color: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .fontWeight(.semibold)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 5)
+            .background(color, in: Capsule())
+            .brightness(configuration.isPressed ? -0.15 : 0)
+            .opacity(enabled ? 1 : 0.4)
+            .contentShape(Capsule())
+            .handCursor()
+    }
+}
+

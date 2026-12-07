@@ -1,0 +1,95 @@
+import SwiftUI
+
+/// The main window: the Live page, nothing else. Everything else is in the
+/// Settings window.
+struct RootView: View {
+    var body: some View {
+        NavigationStack {
+            LiveView()
+                .navigationTitle("Live Translate")
+        }
+        .translucentWindow { EmptyView() }
+    }
+}
+
+/// The pages of the Settings window's sidebar: a page for each stage, and
+/// General.
+enum Page: Hashable, Identifiable {
+    case stage(Stage)
+    case general
+
+    var id: Self { self }
+
+    /// In the order the sidebar lists them.
+    static let all: [Page] = Stage.allCases.map { .stage($0) } + [.general]
+
+    var title: String {
+        switch self {
+        case .stage(let stage): stage.rawValue
+        case .general: "General"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .stage(let stage): stage.symbol
+        case .general: "gearshape"
+        }
+    }
+}
+
+/// The tabs of a stage's page.
+enum StageTab: String, Identifiable {
+    case overview = "Overview", voices = "Voices"
+    var id: Self { self }
+
+    static func of(_ stage: Stage) -> [StageTab] { stage == .voice ? [.overview, .voices] : [.overview] }
+}
+
+/// What the Settings window shows, shared with the menus.
+@MainActor @Observable
+final class Navigation {
+    var page = Page.stage(.caption)
+    /// The tab each stage's page is on, kept while the app runs.
+    var tabs: [Stage: StageTab] = [:]
+
+    func tab(_ stage: Stage) -> Binding<StageTab> {
+        Binding { self.tabs[stage] ?? .overview } set: { self.tabs[stage] = $0 }
+    }
+
+    func show(_ stage: Stage, _ tab: StageTab) {
+        tabs[stage] = tab
+        page = .stage(stage)
+    }
+}
+
+/// The Settings window (⌘,): the stage pages and General, in a sidebar that
+/// stays open.
+struct SettingsRoot: View {
+    @Environment(Navigation.self) private var navigation
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: .constant(.all)) {
+            List(selection: Binding(get: { navigation.page }, set: { navigation.page = $0 ?? navigation.page })) {
+                ForEach(Page.all) { page in
+                    Label(page.title, systemImage: page.icon)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .handCursor()
+                        .tag(page)
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 240)
+            .toolbar(removing: .sidebarToggle)
+        } detail: {
+            Group {
+                switch navigation.page {
+                case .stage(let stage): StageView(stage: stage)
+                case .general: SettingsView()
+                }
+            }
+            .navigationTitle(navigation.page.title)
+        }
+        .translucentWindow { EmptyView() }
+    }
+}

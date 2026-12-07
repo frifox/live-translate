@@ -100,8 +100,10 @@ private struct StageCard: View {
 
     private var device: String? {
         switch stage {
-        case .caption: DeviceMenu.name(selection: input, choices: devices.inputs, systemDefault: devices.defaultInput)
-        case .voice: DeviceMenu.name(selection: output, choices: devices.outputs, systemDefault: devices.defaultOutput)
+        case .caption: DeviceMenu.name(selection: input, choices: devices.inputs, systemDefault: devices.defaultInput,
+                                     plain: true)
+        case .voice: DeviceMenu.name(selection: output, choices: devices.outputs, systemDefault: devices.defaultOutput,
+                                     plain: true)
         case .translate: nil
         }
     }
@@ -345,13 +347,20 @@ private struct DeviceMenu: View {
     }
 
     /// The device in use, by name.
-    private var current: String { Self.name(selection: selection, choices: choices, systemDefault: systemDefault) }
+    private var current: String {
+        Self.name(selection: selection, choices: choices, systemDefault: systemDefault, plain: true)
+    }
 
     private var defaultName: String { Self.defaultName(choices: choices, systemDefault: systemDefault) }
 
-    /// The device in use, by name.
-    static func name(selection: String, choices: [AudioDevice], systemDefault: String?) -> String {
-        if selection.isEmpty { return defaultName(choices: choices, systemDefault: systemDefault) }
+    /// The device in use, by name. Plain: the system default by its own name,
+    /// without "System Default".
+    static func name(selection: String, choices: [AudioDevice], systemDefault: String?,
+                     plain: Bool = false) -> String {
+        if selection.isEmpty {
+            if plain, let name = choices.first(where: { $0.uid == systemDefault })?.name { return name }
+            return defaultName(choices: choices, systemDefault: systemDefault)
+        }
         return choices.first { $0.uid == selection }?.name ?? "Not connected"
     }
 

@@ -34,8 +34,8 @@ struct EngineMenu: View {
     }
 }
 
-/// The popover: the enabled engines, the chosen one ticked; Load or Unload
-/// for it; a way to the stage's Settings.
+/// The popover: the enabled engines, the chosen one ticked, each with Load or
+/// Unload in place of its state when it has one; a way to the stage's Settings.
 private struct EngineList: View {
     @Environment(Session.self) private var session
     @Environment(Navigation.self) private var navigation
@@ -69,9 +69,6 @@ private struct EngineList: View {
             }
             Divider()
             HStack {
-                if let chosen {
-                    MemoryButton(package: chosen)
-                }
                 Spacer()
                 Button("Manage Engines…") { settings(.general) }
                     .glassButton()
@@ -112,6 +109,9 @@ private struct EngineRow: View {
                 Spacer(minLength: 6)
                 if LoadButton.shows(package, engines) {
                     LoadButton(package: package, chooses: true)
+                } else if status == .loaded {
+                    // In place of its Loaded badge.
+                    MemoryButton(package: package)
                 } else if usable || status == .settingUp {
                     StatusBadge(package: package)
                 } else {

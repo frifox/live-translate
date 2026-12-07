@@ -94,11 +94,16 @@ struct FilledButtonStyle: ButtonStyle {
             .padding(.horizontal, height == nil ? 14 : 18)
             .padding(.vertical, height == nil ? 5 : 0)
             .frame(height: height)
-            .background(color, in: Capsule())
+            .background(color, in: shape)
             .brightness(configuration.isPressed ? -0.15 : 0)
             .opacity(enabled ? 1 : 0.4)
-            .contentShape(Capsule())
+            .contentShape(shape)
             .handCursor()
+    }
+
+    /// Beside a tile, its rounded corners (IconTile); else a capsule.
+    private var shape: AnyShape {
+        height == nil ? AnyShape(Capsule()) : AnyShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
 

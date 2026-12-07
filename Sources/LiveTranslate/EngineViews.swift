@@ -254,7 +254,8 @@ struct StatusDot: View {
     }
 }
 
-/// A package's state; while it sets up or loads, with how far it has got.
+/// A package's state, but for Ready; while it sets up or loads, with how
+/// far it has got.
 struct StatusBadge: View {
     @Environment(Session.self) private var session
     let package: EnginePackage
@@ -265,7 +266,8 @@ struct StatusBadge: View {
             TimelineView(.periodic(from: .now, by: 0.5)) { context in
                 Badge(text: "\(status.words) \(Int(activity.progress(at: context.date) * 100))%", tint: status.color)
             }
-        } else {
+        } else if status != .ready {
+            // Ready (set up, not loaded) is the usual state: no badge for it.
             Badge(text: status.words, tint: status.color)
         }
     }

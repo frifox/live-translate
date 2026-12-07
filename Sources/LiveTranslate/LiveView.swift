@@ -60,7 +60,7 @@ extension Session {
 }
 
 /// A stage with its Start and Stop. Caption and Voice also have a menu for the
-/// device they hear or speak through, its level filling the stage's tile.
+/// device they hear or speak through: the stage's tile, which fills with its level.
 private struct StageCard: View {
     @Environment(Session.self) private var session
     @Environment(AudioDeviceList.self) private var devices
@@ -69,30 +69,30 @@ private struct StageCard: View {
     let stage: Stage
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            CardTitle(symbol: stage.symbol, title: stage.rawValue, state: session.state(stage),
-                      subtitle: EngineMenu(model: stage.model, stage: stage), level: level) {
-                HStack(spacing: 8) {
-                    switch stage {
-                    case .caption:
-                        DeviceMenu(symbol: "mic", title: "Input", choices: devices.inputs,
-                                   systemDefault: devices.defaultInput, selection: $input)
-                    case .voice:
-                        DeviceMenu(symbol: "speaker.wave.2", title: "Output", choices: devices.outputs,
-                                   systemDefault: devices.defaultOutput, selection: $output)
-                    case .translate:
-                        EmptyView()
-                    }
-                    StageButton(stage: stage)
-                }
-            }
-            Spacer(minLength: 0)
+        CardTitle(symbol: stage.symbol, title: stage.rawValue, state: session.state(stage),
+                  subtitle: EngineMenu(model: stage.model, stage: stage), level: level, tile: tile) {
+            StageButton(stage: stage)
         }
-        .padding(16)
+        .padding(12)
         // No minimum from the content: the three cards always split the row
         // evenly, whatever the device or engine names (those truncate).
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .glassCard()
+    }
+
+    /// Caption's tile is its microphone and Voice's its speaker: a click
+    /// chooses the device.
+    private var tile: AnyView? {
+        switch stage {
+        case .caption:
+            AnyView(DeviceMenu(symbol: stage.symbol, title: "Input", choices: devices.inputs,
+                               systemDefault: devices.defaultInput, selection: $input, level: level ?? 0))
+        case .voice:
+            AnyView(DeviceMenu(symbol: stage.symbol, title: "Output", choices: devices.outputs,
+                               systemDefault: devices.defaultOutput, selection: $output, level: level ?? 0))
+        case .translate:
+            nil
+        }
     }
 
     /// The device's level, in the stage's tile.
@@ -248,31 +248,33 @@ private struct DeviceMenu: View {
     let choices: [AudioDevice]
     let systemDefault: String?
     @Binding var selection: String
+    /// The device's level, filling the tile.
+    let level: Float
     @State private var open = false
+    @State private var hovering = false
     /// Turns the refresh arrow once per press, to show it was done.
     @State private var turns = 0.0
 
     var body: some View {
-        Button { open.toggle() } label: {
-            HStack(spacing: 5) {
-                // Long names are cut, so they don't crowd the card's title.
-                Text(shortName)
-                    .font(.callout)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: 150, alignment: .trailing)
-                    .layoutPriority(-1)
-                Image(systemName: symbol)
-            }
-            .foregroundStyle(.secondary)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.borderless)
+        Button { open.toggle() } label: { label }
+        // Plain: a borderless button would dim the tile's symbol.
+        .buttonStyle(.plain)
         .handCursor()
         .help("\(title): \(current)")
         .accessibilityLabel("\(title) device")
         .accessibilityValue(current)
         .popover(isPresented: $open, arrowEdge: .bottom) { list }
+    }
+
+    /// The stage's tile, ringed under the pointer or while open.
+    private var label: some View {
+        IconTile(symbol: symbol, level: level)
+            .overlay {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(.secondary.opacity(hovering || open ? 0.6 : 0), lineWidth: 1)
+            }
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
     }
 
     private var list: some View {
@@ -318,14 +320,6 @@ private struct DeviceMenu: View {
     /// The device in use, by name.
     private var current: String {
         if selection.isEmpty { return defaultName }
-        return choices.first { $0.uid == selection }?.name ?? "Not connected"
-    }
-
-    /// Beside the icon: just the device (the system default's own name).
-    private var shortName: String {
-        if selection.isEmpty {
-            return choices.first { $0.uid == systemDefault }?.name ?? "System Default"
-        }
         return choices.first { $0.uid == selection }?.name ?? "Not connected"
     }
 

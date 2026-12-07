@@ -17,7 +17,7 @@ enum Stage: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .caption: "captions.bubble"
+        case .caption: "mic"
         case .translate: "character.bubble"
         case .voice: "speaker.wave.2"
         }

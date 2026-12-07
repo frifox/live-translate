@@ -47,6 +47,8 @@ struct CardTitle<Trailing: View>: View {
     var level: Float?
     /// In place of the subtitle's text: a control, such as the engine menu.
     var subtitleView: AnyView?
+    /// In place of the tile: a control showing it, such as the device menu.
+    var tileView: AnyView?
     @ViewBuilder var trailing: Trailing
 
     init(symbol: String, title: String, subtitle: String, state: (color: Color, words: String),
@@ -59,15 +61,16 @@ struct CardTitle<Trailing: View>: View {
     }
 
     init(symbol: String, title: String, state: (color: Color, words: String), subtitle: some View,
-         level: Float? = nil, @ViewBuilder trailing: () -> Trailing) {
+         level: Float? = nil, tile: AnyView? = nil, @ViewBuilder trailing: () -> Trailing) {
         self.init(symbol: symbol, title: title, subtitle: "", state: state, trailing: trailing)
         subtitleView = AnyView(subtitle)
         self.level = level
+        tileView = tile
     }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            IconTile(symbol: symbol, level: level)
+            if let tileView { tileView } else { IconTile(symbol: symbol, level: level) }
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(title).font(.headline).lineLimit(1)

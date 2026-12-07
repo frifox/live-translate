@@ -403,7 +403,8 @@ struct StageButton: View {
 
     var body: some View {
         let key = "⌥⌘\(Stage.allCases.firstIndex(of: stage)! + 1)"
-        // Never squeezed: in a narrow window the names beside it give way.
+        // As tall as the card's tile; never squeezed: in a narrow window the
+        // names beside it give way.
         Group { button(key) }.fixedSize()
     }
 
@@ -411,12 +412,12 @@ struct StageButton: View {
     private func button(_ key: String) -> some View {
         if session.isOn(stage) {
             Button("Stop") { session.set(stage, on: false) }
-                .buttonStyle(FilledButtonStyle(color: .red))
+                .buttonStyle(FilledButtonStyle(color: .red, height: 38))
                 .help(stage == .voice ? "Stop \(stage.rawValue) (\(key))"
                       : "Stop \(stage.rawValue) and the stages after it (\(key))")
         } else {
             Button("Start") { session.set(stage, on: true) }
-                .buttonStyle(FilledButtonStyle(color: .green))
+                .buttonStyle(FilledButtonStyle(color: .green, height: 38))
                 .disabled(!session.canStart(stage))
                 .help(!session.canStart(stage) ? session.whyNot(stage) ?? ""
                       : stage == .caption ? "\(stage.does) (\(key))"

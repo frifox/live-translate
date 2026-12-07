@@ -84,13 +84,16 @@ private struct BehindWindowBlur: NSViewRepresentable {
 struct FilledButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     let color: Color
+    /// A set height (a card's tile), in place of the usual small one.
+    var height: CGFloat?
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .fontWeight(.semibold)
             .foregroundStyle(.white)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 5)
+            .padding(.horizontal, height == nil ? 14 : 18)
+            .padding(.vertical, height == nil ? 5 : 0)
+            .frame(height: height)
             .background(color, in: Capsule())
             .brightness(configuration.isPressed ? -0.15 : 0)
             .opacity(enabled ? 1 : 0.4)

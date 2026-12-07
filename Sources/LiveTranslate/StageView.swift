@@ -91,7 +91,7 @@ private struct EnginesSection: View {
                         }
                         Spacer(minLength: 8)
                         if engines.isEnabled(package) {
-                            Button("Open") { navigation.show(stage, .engine(package.id)) }
+                            Button("Configure") { navigation.show(stage, .engine(package.id)) }
                                 .glassButton()
                                 .help("\(package.name)'s setup and settings")
                         }

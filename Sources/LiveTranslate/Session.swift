@@ -176,7 +176,7 @@ final class Session {
         let loaded = await engines.load(package)
         guard loaded, let recognizer = engines.recognizer(package), !Task.isCancelled else {
             if !Task.isCancelled {
-                problem = engines.error(package).map { "\(package.name) could not load: \($0)" }
+                // The engine's activity shows why, step by step.
                 set(.caption, on: false)
             }
             return

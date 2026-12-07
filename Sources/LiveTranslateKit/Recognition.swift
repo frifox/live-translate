@@ -15,10 +15,12 @@ public final class PythonRecognitionEngine: RecognitionEngine, @unchecked Sendab
     /// `engine` is the worker's module: "gigaam_v4", or "stand_in" for tests.
     /// `weights` is a Hugging Face repository, already downloaded to the
     /// HF_HOME in `environment`.
+    /// `output` gets each line the worker writes to stderr.
     public init(python: URL, script: URL, engine: String = "gigaam_v4", weights: String = repository,
-                environment: [String: String] = [:]) {
+                environment: [String: String] = [:], output: (@Sendable (String) -> Void)? = nil) {
         worker = PythonWorker(.init(python: python, script: script, arguments: [engine], environment: environment),
                               name: "recognition")
+        worker.output = output
         self.weights = weights
     }
 

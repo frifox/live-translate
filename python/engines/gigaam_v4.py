@@ -1,5 +1,7 @@
 """GigaAM-v4 RNN-T on MLX, from gigaam-mlx (MIT): the package gigaam-v4-mlx."""
 
+import sys
+
 SAMPLE_RATE = 16_000  # what the app sends
 
 
@@ -22,13 +24,23 @@ class Engine:
         self.cache = {}
 
     def load(self, header, audio, reply, check):
-        reply({"type": "progress", "progress": {"phase": "loading"}})
+        """Reports each step as it begins: the ids are the package's
+        loadSteps in the app's catalog."""
+
+        def step(name):
+            print(f"load: {name}", file=sys.stderr, flush=True)
+            reply({"type": "progress", "progress": {"phase": "loading", "step": name}})
+
+        step("import")
+        import mlx.core as mx
+        import numpy as np
         from gigaam_mlx import load_model
 
-        # A local folder of weights, or the Hugging Face repo, downloaded once.
+        print(f"mlx {mx.__version__}, device {mx.default_device()}", file=sys.stderr, flush=True)
+        step("weights")
+        # From the package's HF_HOME, downloaded at setup; offline now.
         self.model, self.tokenizer = load_model("v4_rnnt", repo_id=header.get("text"))
-        import numpy as np
-
+        step("warmup")
         # A second of faint noise (silence is skipped) warms up MLX's kernels
         # before the first caption.
         self.words((np.random.default_rng(0).standard_normal(SAMPLE_RATE) * 0.01).astype(np.float32))

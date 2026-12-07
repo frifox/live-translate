@@ -1,5 +1,9 @@
 """No model, for testing the app: the package test-words."""
 
+import os
+import sys
+import time
+
 SAMPLE_RATE = 16_000  # what the app sends
 
 
@@ -9,7 +13,14 @@ class Engine:
 
     WORDS = ["раз", "два", "три", "четыре"]
 
+    # Long enough to watch the steps go by; the tests set it to 0.
+    STEP_S = float(os.environ.get("LT_STAND_IN_STEP_S", "1.5"))
+
     def load(self, header, audio, reply, check):
+        for name in ("import", "warmup"):
+            print(f"load: {name}", file=sys.stderr, flush=True)
+            reply({"type": "progress", "progress": {"phase": "loading", "step": name}})
+            time.sleep(self.STEP_S)
         reply({"type": "progress", "progress": {"phase": "ready", "fraction": 1}})
 
     def transcribe(self, header, audio, reply, check):

@@ -86,7 +86,7 @@ private struct EnginesSection: View {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 8) {
                                 Text(package.name)
-                                StatusBadge(status: engines.status(package))
+                                StatusBadge(package: package)
                             }
                             Text(package.detail).font(.callout).foregroundStyle(.secondary)
                         }
@@ -228,7 +228,7 @@ private struct PackageCard: View {
                     HStack(spacing: 6) {
                         Text(package.name).font(.headline)
                         Badge(text: "\(package.engine.name) engine", tint: package.engine == .swift ? .orange : .blue)
-                        StatusBadge(status: status)
+                        StatusBadge(package: package)
                     }
                     Text(package.detail).font(.callout).foregroundStyle(.secondary)
                 }
@@ -273,47 +273,41 @@ private struct PackageCard: View {
 
     @ViewBuilder
     private func actions(_ engines: EngineCenter, _ status: EngineCenter.Status, _ setUp: Bool) -> some View {
-        switch status {
-        case .settingUp(let progress):
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("\(progress.step.doing)…")
-                    if let detail = progress.detail { Text(detail).foregroundStyle(.secondary).monospacedDigit() }
-                    Spacer()
-                    Button("Cancel") { engines.cancelSetUp(package) }.glassButton()
-                }
-                ProgressView(value: progress.fraction).progressViewStyle(.linear)
-                Text("Step \(EngineSetup.Step.allCases.firstIndex(of: progress.step)! + 1) of "
-                     + "\(package.runtime?.weights == nil ? 2 : 3)")
-                    .font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 12) {
+            if let activity = engines.activity(package) {
+                ActivityCard(activity: activity, framed: false)
+                if !activity.running { Divider() }
             }
-        default:
-            VStack(alignment: .leading, spacing: 10) {
-                if let error = engines.error(package) { ErrorLabel(error) }
-                HStack(spacing: 10) {
-                    if setUp {
-                        MemoryButton(package: package)
-                        Text(status == .inUse ? "Running for \(stage.rawValue)"
-                             : status == .loaded ? "In memory: Start begins at once"
-                             : "Set up. Start loads it, or load it now")
-                            .font(.callout).foregroundStyle(.secondary)
-                    } else {
-                        Button(status == .stale ? "Set Up Again" : "Set Up") { engines.setUp(package) }
-                            .glassButton(prominent: true)
-                            .disabled(engines.moving)
-                        Text(status == .stale
-                             ? "Made by an older version or before the files moved. Quick: the model is kept."
-                             : "Downloads Python, the engine and the model"
-                                + (package.weightsBytes > 0 ? " (about \(package.weightsSize))" : "")
-                                + ". Nothing is installed outside the app's folder.")
-                            .font(.callout).foregroundStyle(.secondary)
+            if engines.activity(package)?.running != true {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let error = engines.error(package), engines.activity(package)?.failed != true {
+                        ErrorLabel(error)
                     }
-                    Spacer()
-                    if setUp || status == .stale || engines.error(package) != nil {
-                        Button("Remove…", role: .destructive) { removing = true }
-                            .glassButton()
-                            .disabled(status == .inUse || status.busy)
-                            .help("Delete its files from this Mac")
+                    HStack(spacing: 10) {
+                        if setUp {
+                            MemoryButton(package: package)
+                            Text(status == .inUse ? "Running for \(stage.rawValue)"
+                                 : status == .loaded ? "In memory: Start begins at once"
+                                 : "Set up. Start loads it, or load it now")
+                                .font(.callout).foregroundStyle(.secondary)
+                        } else {
+                            Button(status == .stale ? "Set Up Again" : "Set Up") { engines.setUp(package) }
+                                .glassButton(prominent: true)
+                                .disabled(engines.moving)
+                            Text(status == .stale
+                                 ? "Made by an older version or before the files moved. Quick: the model is kept."
+                                 : "Downloads Python, the engine and the model"
+                                    + (package.weightsBytes > 0 ? " (about \(package.weightsSize))" : "")
+                                    + ". Nothing is installed outside the app's folder.")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if setUp || status == .stale || engines.error(package) != nil {
+                            Button("Remove…", role: .destructive) { removing = true }
+                                .glassButton()
+                                .disabled(status == .inUse || status.busy)
+                                .help("Delete its files from this Mac")
+                        }
                     }
                 }
             }

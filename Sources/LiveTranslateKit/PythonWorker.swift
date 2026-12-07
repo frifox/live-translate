@@ -48,6 +48,10 @@ public final class PythonWorker: @unchecked Sendable {
     /// The last lines the worker wrote to stderr, for saying why it stopped.
     private var lastLines: [String] = []
 
+    /// Each line the worker writes to stderr, as it comes, for the activity
+    /// the user sees. Set before the first request.
+    public var output: (@Sendable (String) -> Void)?
+
     public init(_ launch: Launch, name: String) {
         self.launch = launch
         self.name = name
@@ -169,6 +173,7 @@ public final class PythonWorker: @unchecked Sendable {
         let text = String(decoding: data, as: UTF8.self)
         let lines = text.split(whereSeparator: \.isNewline).map(String.init)
         for line in lines { log.notice("\(line, privacy: .public)") }
+        if let output { for line in lines { output(line) } }
         lock.withLock { lastLines = Array((lastLines + lines).suffix(12)) }
     }
 

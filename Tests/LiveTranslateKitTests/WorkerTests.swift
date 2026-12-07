@@ -13,7 +13,8 @@ final class WorkerTests: XCTestCase {
     private func engine() throws -> PythonRecognitionEngine {
         let python = URL(fileURLWithPath: "/usr/bin/python3")
         try XCTSkipUnless(FileManager.default.isExecutableFile(atPath: python.path), "no system Python")
-        return PythonRecognitionEngine(python: python, script: script, engine: "stand_in")
+        return PythonRecognitionEngine(python: python, script: script, engine: "stand_in",
+                                       environment: ["LT_STAND_IN_STEP_S": "0"])
     }
 
     func testLoadThenRecognize() async throws {
@@ -22,6 +23,21 @@ final class WorkerTests: XCTestCase {
         let words = try await RecognitionAdapter(engine: engine).words([Float](repeating: 0.1, count: 16_000 * 5))
         XCTAssertEqual(words.map(\.text), ["Раз", "два", "три", "четыре.", "Раз"])
         XCTAssertEqual(words[1].start, 1.1, accuracy: 1e-6)
+        await engine.unload()
+    }
+
+    func testLoadReportsItsStepsAndOutput() async throws {
+        let python = URL(fileURLWithPath: "/usr/bin/python3")
+        try XCTSkipUnless(FileManager.default.isExecutableFile(atPath: python.path), "no system Python")
+        let lines = Lines()
+        let engine = PythonRecognitionEngine(python: python, script: script, engine: "stand_in",
+                                             environment: ["LT_STAND_IN_STEP_S": "0"], output: { lines.add($0) })
+        let steps = Lines()
+        try await engine.load { if let step = $0.step { steps.add(step) } }
+        XCTAssertEqual(steps.all, ["import", "warmup"])
+        XCTAssertEqual(EngineCatalog.testWords.loadSteps.map(\.id), ["start", "import", "warmup"])
+        try await Task.sleep(for: .milliseconds(200)) // stderr may trail the frames
+        XCTAssertTrue(lines.all.contains("load: warmup"), "\(lines.all)")
         await engine.unload()
     }
 
@@ -75,4 +91,11 @@ final class WorkerTests: XCTestCase {
         XCTAssertEqual(result.final.map(\.text), ["Раз два три четыре."])
         await engine.unload()
     }
+}
+
+private final class Lines: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [String] = []
+    func add(_ line: String) { lock.withLock { lines.append(line) } }
+    var all: [String] { lock.withLock { lines } }
 }

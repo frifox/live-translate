@@ -109,10 +109,8 @@ private struct EngineRow: View {
                 Text(package.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 6)
-            if usable {
-                StatusBadge(status: status)
-            } else if case .settingUp = status {
-                StatusBadge(status: status)
+            if usable || status == .settingUp {
+                StatusBadge(package: package)
             } else {
                 Button("Set Up…", action: setUp).glassButton(prominent: true)
             }
@@ -167,12 +165,17 @@ struct StatusDot: View {
     }
 }
 
+/// A package's state; while it sets up or loads, with how far it has got.
 struct StatusBadge: View {
-    let status: EngineCenter.Status
+    @Environment(Session.self) private var session
+    let package: EnginePackage
 
     var body: some View {
-        if case .settingUp(let progress) = status, let fraction = progress.fraction {
-            Badge(text: "Setting up \(Int(fraction * 100))%", tint: status.color)
+        let status = session.engines.status(package)
+        if let activity = session.engines.activity(package), activity.running {
+            TimelineView(.periodic(from: .now, by: 0.5)) { context in
+                Badge(text: "\(status.words) \(Int(activity.progress(at: context.date) * 100))%", tint: status.color)
+            }
         } else {
             Badge(text: status.words, tint: status.color)
         }

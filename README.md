@@ -88,6 +88,18 @@ from its tab, switches on the Live page, and removes the old one when done.
 The catalog is in `EnginePackages.swift`; bumping a package's `setup` number
 asks for it to be set up again.
 
+**Progress.** Setting up and loading each show as a list of steps on the
+Live page (under the stage cards) and in the engine's tab: each step pending,
+running (with its own bar and what it is doing: megabytes downloaded, or the
+last line of output), done with its time, not needed, or failed. Loading
+times are kept per engine (the last 3 loads), so the next load's bar moves
+smoothly and its percentage is each step's share of the expected total, as
+in the Python app's `startup_progress.py`; the first load moves step by step.
+Everything uv and the worker write is kept (the last 400 lines) under
+**Output**; when something fails, **Copy Report** puts the app and macOS
+versions, the engine, each step with its time, the error and the output on
+the clipboard for a bug report, with the home folder written as `~`.
+
 **Set Up** needs nothing on the Mac: uv, in the app, downloads a standalone
 Python (into `python/`) and the package's requirements (into its environment;
 prebuilt wheels or pure-Python archives, never git or a compiler), then the

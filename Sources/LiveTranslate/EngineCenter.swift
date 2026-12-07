@@ -17,9 +17,9 @@ final class EngineCenter {
         case notSetUp
         /// Set up by an older app, or before the files were moved: Set Up again.
         case stale
-        case settingUp(EngineSetup.Progress)
+        case settingUp
         case ready
-        case loading(Double?)
+        case loading
         case loaded
         case inUse
         case failed(String)
@@ -70,10 +70,11 @@ final class EngineCenter {
     var inUse: Set<String> = []
 
     private var installed: [String: EngineStore.Installed] = [:]
-    private var progress: [String: EngineSetup.Progress] = [:]
+    /// The last setup or load of each package, running or ended: what the
+    /// user sees step by step, and copies when it fails.
+    private(set) var activities: [String: Activity] = [:]
     private var setups: [String: Task<Void, Never>] = [:]
     private var loading: [String: Task<Bool, Never>] = [:]
-    private var loadFraction: [String: Double?] = [:]
     private var loaded: [String: PythonRecognitionEngine] = [:]
     private var errors: [String: String] = [:]
     private var enabledIDs: Set<String>
@@ -146,10 +147,11 @@ final class EngineCenter {
 
     func status(_ package: EnginePackage) -> EngineCenter.Status {
         guard package.available else { return .unavailable }
-        if let progress = progress[package.id] { return .settingUp(progress) }
+        if let activity = activities[package.id], activity.running {
+            return activity.kind == .setup ? .settingUp : .loading
+        }
         if inUse.contains(package.id) { return .inUse }
         if loaded[package.id] != nil { return .loaded }
-        if let fraction = loadFraction[package.id] { return .loading(fraction) }
         if let error = errors[package.id] { return .failed(error) }
         switch installed[package.id] ?? .no {
         case .no: return .notSetUp
@@ -162,7 +164,85 @@ final class EngineCenter {
 
     /// Set up by this app, in this folder: it can be loaded (a failed load
     /// is tried again on Start).
-    func isSetUp(_ package: EnginePackage) -> Bool { installed[package.id] == .yes && progress[package.id] == nil }
+    func isSetUp(_ package: EnginePackage) -> Bool { installed[package.id] == .yes && setups[package.id] == nil }
+
+    /// Its last setup or load, to show: running, failed, or ended a moment ago.
+    func activity(_ package: EnginePackage) -> Activity? { activities[package.id] }
+
+    /// For the Live page: running, failed and not dismissed, or finished a
+    /// moment ago.
+    var shownActivities: [Activity] { EngineCatalog.all.compactMap { activities[$0.id] } }
+
+    func dismiss(_ activity: Activity) {
+        if activities[activity.package.id]?.id == activity.id, !activity.running {
+            activities[activity.package.id] = nil
+        }
+    }
+
+    // MARK: Activity
+
+    private enum Event: Sendable {
+        case begin(String)
+        case update(String, Double?, String?)
+        case line(String)
+    }
+
+    /// A channel for an activity's events, from any thread, applied in order
+    /// on the main actor.
+    private func channel(for id: UUID, _ package: EnginePackage) -> AsyncStream<Event>.Continuation {
+        let (events, sink) = AsyncStream.makeStream(of: Event.self)
+        Task { @MainActor in
+            for await event in events {
+                guard var activity = activities[package.id], activity.id == id, activity.running else { continue }
+                switch event {
+                case .begin(let step): activity.begin(step)
+                case .update(let step, let fraction, let detail): activity.update(step, fraction: fraction, detail: detail)
+                case .line(let text): activity.log(text)
+                }
+                activities[package.id] = activity
+            }
+        }
+        return sink
+    }
+
+    private func end(_ package: EnginePackage, _ id: UUID, error: Error?) {
+        guard var activity = activities[package.id], activity.id == id else { return }
+        switch error {
+        case nil: activity.finish()
+        case is CancellationError: activity.cancel()
+        case let error?: activity.fail(error.localizedDescription)
+        }
+        activities[package.id] = activity
+        if error == nil, activity.kind == .load {
+            var timings = timings(package)
+            timings.record(activity.durations)
+            if let data = try? JSONEncoder().encode(timings) { defaults.set(data, forKey: Self.timingsKey(package)) }
+        }
+        // A finished one stays a moment, then the Live page lets it go.
+        if error == nil {
+            Task {
+                try? await Task.sleep(for: .seconds(4))
+                if activities[package.id]?.id == id { activities[package.id] = nil }
+            }
+        }
+    }
+
+    private static func timingsKey(_ package: EnginePackage) -> String { "timings.load.\(package.id)" }
+
+    /// How long loading it took the last few times.
+    func timings(_ package: EnginePackage) -> StepTimings {
+        guard let data = defaults.data(forKey: Self.timingsKey(package)),
+              let timings = try? JSONDecoder().decode(StepTimings.self, from: data) else { return StepTimings() }
+        return timings
+    }
+
+    /// For a bug report.
+    func report(_ activity: Activity) -> String {
+        let info = Bundle.main.infoDictionary
+        let version = (info?["CFBundleShortVersionString"] as? String) ?? "dev"
+        let build = (info?["CFBundleVersion"] as? String) ?? "?"
+        return activity.report(app: "Live Translate \(version) (\(build))", folder: store.root)
+    }
 
     /// Bytes on disk, for its tab and Remove's question.
     func size(_ package: EnginePackage) -> Int64 { store.size(package) }
@@ -179,22 +259,29 @@ final class EngineCenter {
     }
 
     func setUp(_ package: EnginePackage) {
-        guard package.available, setups[package.id] == nil, !moving else { return }
+        guard package.available, setups[package.id] == nil, activities[package.id]?.running != true, !moving else {
+            return
+        }
         errors[package.id] = nil
-        progress[package.id] = EngineSetup.Progress(step: .python)
+        let steps = EngineSetup.steps(package).map { ActivityStep(id: $0.rawValue, title: $0.title) }
+        let activity = Activity(.setup, package: package, steps: steps)
+        activities[package.id] = activity
+        let sink = channel(for: activity.id, package)
         let setup = EngineSetup(store: store, uv: tools.uv, worker: tools.worker)
         setups[package.id] = Task {
+            var failure: Error?
             do {
-                try await setup.run(package) { step in
-                    Task { @MainActor in
-                        if self.setups[package.id] != nil { self.progress[package.id] = step }
-                    }
-                }
-            } catch is CancellationError {
+                try await setup.run(package, progress: { progress in
+                    sink.yield(.begin(progress.step.rawValue))
+                    sink.yield(.update(progress.step.rawValue, progress.fraction, progress.detail))
+                }, output: { sink.yield(.line($0)) })
             } catch {
-                errors[package.id] = error.localizedDescription
+                failure = error
             }
-            progress[package.id] = nil
+            sink.finish()
+            // Let the last lines land before the end is marked.
+            try? await Task.sleep(for: .milliseconds(100))
+            end(package, activity.id, error: failure)
             setups[package.id] = nil
             refresh()
         }
@@ -224,38 +311,47 @@ final class EngineCenter {
     func load(_ package: EnginePackage) async -> Bool {
         if loaded[package.id] != nil { return true }
         if let running = loading[package.id] { return await running.value }
-        guard installed[package.id] == .yes, progress[package.id] == nil, let runtime = package.runtime else {
+        guard installed[package.id] == .yes, setups[package.id] == nil, let runtime = package.runtime else {
             return false
         }
         for other in EngineCatalog.of(package.model) where other != package && loaded[other.id] != nil {
             await unload(other)
         }
         errors[package.id] = nil
-        loadFraction[package.id] = .some(nil)
+        var activity = Activity(.load, package: package,
+                                steps: package.loadSteps.map { ActivityStep(id: $0.id, title: $0.title) })
+        timings(package).apply(to: &activity)
+        activity.begin(EnginePackage.LoadStep.start.id)
+        activities[package.id] = activity
+        let sink = channel(for: activity.id, package)
         let engine = PythonRecognitionEngine(
             python: store.python(package), script: tools.worker, engine: runtime.worker,
-            weights: runtime.weights ?? "", environment: store.environment(package, offline: true))
+            weights: runtime.weights ?? "", environment: store.environment(package, offline: true),
+            output: { sink.yield(.line($0)) })
+        sink.yield(.line("$ python worker.py \(runtime.worker)"))
         let task = Task<Bool, Never> {
+            var failure: Error?
             do {
-                try await engine.load { step in
-                    Task { @MainActor in
-                        if self.loading[package.id] != nil, step.phase != .ready {
-                            self.loadFraction[package.id] = .some(step.fraction)
-                        }
-                    }
+                try await engine.load { progress in
+                    if let step = progress.step { sink.yield(.begin(step)) }
                 }
-                loaded[package.id] = engine
-                return true
             } catch {
-                await engine.unload()
-                errors[package.id] = error.localizedDescription
-                return false
+                failure = error
             }
+            sink.finish()
+            try? await Task.sleep(for: .milliseconds(100))
+            if let failure {
+                await engine.unload()
+                errors[package.id] = failure.localizedDescription
+            } else {
+                loaded[package.id] = engine
+            }
+            end(package, activity.id, error: failure)
+            return failure == nil
         }
         loading[package.id] = task
         let done = await task.value
         loading[package.id] = nil
-        loadFraction[package.id] = nil
         return done
     }
 

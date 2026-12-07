@@ -43,7 +43,27 @@ public struct EnginePackage: Identifiable, Hashable, Sendable {
         public let worker: String
         /// A Hugging Face repository downloaded at setup, if any.
         public let weights: String?
+        /// What loading it does, in order, as the worker reports it. Starting
+        /// the worker comes first, for every package (`LoadStep.start`).
+        public let loadSteps: [LoadStep]
     }
+
+    /// One step of loading, as the user sees it.
+    public struct LoadStep: Hashable, Sendable {
+        public let id: String
+        public let title: String
+
+        public init(_ id: String, _ title: String) {
+            self.id = id
+            self.title = title
+        }
+
+        /// Starting Python and the worker, until it reports its first step.
+        public static let start = LoadStep("start", "Starting the engine")
+    }
+
+    /// Every step of loading it: starting, then its own.
+    public var loadSteps: [LoadStep] { [.start] + (runtime?.loadSteps ?? []) }
 
     public var available: Bool { runtime != nil }
 
@@ -62,7 +82,10 @@ public enum EngineCatalog {
         runtime: .init(python: "3.12",
                        requirements: ["gigaam-mlx @ https://github.com/aystream/gigaam-mlx/archive/"
                            + "3cc96995b7e5d8b5e427933f35b089670567eef6.tar.gz"],
-                       worker: "gigaam_v4", weights: "aystream/GigaAM-v4-e2e-rnnt-mlx"),
+                       worker: "gigaam_v4", weights: "aystream/GigaAM-v4-e2e-rnnt-mlx",
+                       loadSteps: [.init("import", "Loading MLX"),
+                                   .init("weights", "Reading the model into memory"),
+                                   .init("warmup", "Warming up")]),
         developer: false)
 
     public static let madlad = EnginePackage(
@@ -82,7 +105,8 @@ public enum EngineCatalog {
         id: "test-words", model: .recognition, name: "Test words",
         detail: "No model: one word per second, for testing", engine: .python, setup: 1,
         license: "—", source: nil, weightsBytes: 0,
-        runtime: .init(python: "3.12", requirements: [], worker: "stand_in", weights: nil),
+        runtime: .init(python: "3.12", requirements: [], worker: "stand_in", weights: nil,
+                       loadSteps: [.init("import", "Pretending to load"), .init("warmup", "Warming up")]),
         developer: true)
 
     public static let all = [gigaamV4, testWords, madlad, qwen3TTS]

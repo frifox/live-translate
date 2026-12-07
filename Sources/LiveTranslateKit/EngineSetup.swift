@@ -11,6 +11,15 @@ public struct EngineSetup: Sendable {
     public enum Step: String, Sendable, CaseIterable {
         case python, packages, weights
 
+        /// As a step in the list.
+        public var title: String {
+            switch self {
+            case .python: "Download Python"
+            case .packages: "Install the engine"
+            case .weights: "Download the model"
+            }
+        }
+
         public var doing: String {
             switch self {
             case .python: "Getting Python"
@@ -59,7 +68,15 @@ public struct EngineSetup: Sendable {
         self.worker = worker
     }
 
-    public func run(_ package: EnginePackage, progress: @escaping @Sendable (Progress) -> Void) async throws {
+    /// The steps it takes for `package`, in order.
+    public static func steps(_ package: EnginePackage) -> [Step] {
+        guard let runtime = package.runtime else { return [] }
+        return [.python] + (runtime.requirements.isEmpty ? [] : [.packages]) + (runtime.weights == nil ? [] : [.weights])
+    }
+
+    /// `output` gets every line the tools and the worker write.
+    public func run(_ package: EnginePackage, progress: @escaping @Sendable (Progress) -> Void,
+                    output: @escaping @Sendable (String) -> Void = { _ in }) async throws {
         guard let runtime = package.runtime else { throw SetupError.unavailable(package.name) }
         guard FileManager.default.isExecutableFile(atPath: uv.path) else { throw SetupError.missing("uv") }
         guard FileManager.default.fileExists(atPath: worker.path) else { throw SetupError.missing("its worker script") }
@@ -69,29 +86,31 @@ public struct EngineSetup: Sendable {
         progress(Progress(step: .python))
         try await Self.run(uv, ["venv", "--clear", "--python", runtime.python, "--no-project",
                                 folder.appendingPathComponent("venv").path],
-                           environment: store.uvEnvironment, step: .python)
+                           environment: store.uvEnvironment, step: .python, output: output)
 
         progress(Progress(step: .packages))
         if !runtime.requirements.isEmpty {
             let file = folder.appendingPathComponent("requirements.txt")
             try (runtime.requirements.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
             try await Self.run(uv, ["pip", "install", "--python", store.python(package).path, "-r", file.path],
-                               environment: store.uvEnvironment, step: .packages)
+                               environment: store.uvEnvironment, step: .packages, output: output)
         }
 
         if let repository = runtime.weights {
             progress(Progress(step: .weights, fraction: 0))
-            try await fetch(package, repository: repository, progress: progress)
+            try await fetch(package, repository: repository, progress: progress, output: output)
         }
         try store.markInstalled(package)
     }
 
     /// The worker downloads the weights; their folder's size tells how far.
     private func fetch(_ package: EnginePackage, repository: String,
-                       progress: @escaping @Sendable (Progress) -> Void) async throws {
+                       progress: @escaping @Sendable (Progress) -> Void,
+                       output: @escaping @Sendable (String) -> Void) async throws {
         let worker = PythonWorker(.init(python: store.python(package), script: worker, arguments: [package.runtime!.worker],
                                         environment: store.environment(package, offline: false)),
                                   name: "setup.\(package.id)")
+        worker.output = output
         defer { worker.stop() }
         let folder = store.weights(package)
         let total = max(package.weightsBytes, 1)
@@ -117,18 +136,23 @@ public struct EngineSetup: Sendable {
     private static func bytes(_ count: Int64) -> String { ByteCountFormatter.string(fromByteCount: count, countStyle: .file) }
 
     /// Runs a tool to its end; cancelling the task stops it.
-    static func run(_ tool: URL, _ arguments: [String], environment: [String: String], step: Step) async throws {
+    static func run(_ tool: URL, _ arguments: [String], environment: [String: String], step: Step,
+                    output: @escaping @Sendable (String) -> Void) async throws {
         let process = Process()
         process.executableURL = tool
         process.arguments = arguments
         process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+        output("$ \(tool.lastPathComponent) \(arguments.joined(separator: " "))")
         let errors = Pipe()
         process.standardError = errors
         process.standardOutput = FileHandle.nullDevice
         let lines = LockedLines()
         errors.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
-            if !data.isEmpty { lines.add(String(decoding: data, as: UTF8.self)) }
+            guard !data.isEmpty else { return }
+            let text = String(decoding: data, as: UTF8.self)
+            lines.add(text)
+            for line in text.split(whereSeparator: \.isNewline) { output(String(line)) }
         }
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in

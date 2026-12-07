@@ -65,10 +65,13 @@ public struct LoadProgress: Equatable, Sendable, Codable {
     public var phase: Phase
     /// 0...1, or nil when it cannot be told.
     public var fraction: Double?
+    /// The load step it is on now: one of its package's `loadSteps` ids.
+    public var step: String?
 
-    public init(phase: Phase, fraction: Double? = nil) {
+    public init(phase: Phase, fraction: Double? = nil, step: String? = nil) {
         self.phase = phase
         self.fraction = fraction
+        self.step = step
     }
 }
 

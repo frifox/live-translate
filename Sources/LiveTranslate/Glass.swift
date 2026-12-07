@@ -12,11 +12,11 @@ extension Color {
 /// green, red and orange are too loud beside it.
 extension ShapeStyle where Self == Color {
     /// Running, ready, done, Start.
-    static var appGreen: Color { Color(red: 0.30, green: 0.62, blue: 0.42) }
+    static var appGreen: Color { Color(red: 0x34 / 255, green: 0x89 / 255, blue: 0x55 / 255) }  // #348955
     /// Failed, Stop.
-    static var appRed: Color { Color(red: 0.78, green: 0.36, blue: 0.34) }
+    static var appRed: Color { Color(red: 0xB1 / 255, green: 0x38 / 255, blue: 0x30 / 255) }  // #B13830
     /// Working on it: loading, setting up, starting.
-    static var appAmber: Color { Color(red: 0.82, green: 0.60, blue: 0.30) }
+    static var appAmber: Color { Color(red: 0xC3 / 255, green: 0x7D / 255, blue: 0x1F / 255) }  // #C37D1F
 }
 
 extension View {

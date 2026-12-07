@@ -14,6 +14,9 @@ struct LiveView: View {
             HStack(alignment: .top, spacing: 16) {
                 ForEach(Stage.allCases) { StageCard(stage: $0) }
             }
+            // As tall as the tallest card's content, all three alike: the
+            // panes below take the rest of the window.
+            .fixedSize(horizontal: false, vertical: true)
             if let problem = session.problem { ErrorLabel(problem) }
             ForEach(session.engines.failedActivities) { ActivityCard(activity: $0) }
             HStack(spacing: 16) {

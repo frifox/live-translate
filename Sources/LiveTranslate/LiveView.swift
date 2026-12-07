@@ -66,11 +66,13 @@ private struct StageCard: View {
     @Environment(AudioDeviceList.self) private var devices
     @AppStorage(SettingKey.input) private var input = ""
     @AppStorage(SettingKey.output) private var output = ""
+    /// The pointer is over the device tile: the subtitle names the device.
+    @State private var overDevice = false
     let stage: Stage
 
     var body: some View {
         CardTitle(symbol: stage.symbol, title: stage.rawValue, state: session.state(stage),
-                  subtitle: EngineMenu(model: stage.model, stage: stage), level: level, tile: tile) {
+                  subtitle: subtitle, level: level, tile: tile) {
             StageButton(stage: stage)
         }
         .padding(12)
@@ -80,16 +82,40 @@ private struct StageCard: View {
         .glassCard()
     }
 
+    /// The engine menu; the device in its place while the pointer is over
+    /// the tile.
+    @ViewBuilder
+    private var subtitle: some View {
+        if overDevice, let device {
+            HStack(spacing: 5) {
+                Image(systemName: stage.symbol)
+                Text(device).lineLimit(1).truncationMode(.tail)
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        } else {
+            EngineMenu(model: stage.model, stage: stage)
+        }
+    }
+
+    private var device: String? {
+        switch stage {
+        case .caption: DeviceMenu.name(selection: input, choices: devices.inputs, systemDefault: devices.defaultInput)
+        case .voice: DeviceMenu.name(selection: output, choices: devices.outputs, systemDefault: devices.defaultOutput)
+        case .translate: nil
+        }
+    }
+
     /// Caption's tile is its microphone and Voice's its speaker: a click
     /// chooses the device.
     private var tile: AnyView? {
         switch stage {
         case .caption:
             AnyView(DeviceMenu(symbol: stage.symbol, title: "Input", choices: devices.inputs,
-                               systemDefault: devices.defaultInput, selection: $input, level: level ?? 0))
+                               systemDefault: devices.defaultInput, selection: $input, level: level ?? 0, hovering: $overDevice))
         case .voice:
             AnyView(DeviceMenu(symbol: stage.symbol, title: "Output", choices: devices.outputs,
-                               systemDefault: devices.defaultOutput, selection: $output, level: level ?? 0))
+                               systemDefault: devices.defaultOutput, selection: $output, level: level ?? 0, hovering: $overDevice))
         case .translate:
             nil
         }
@@ -251,7 +277,8 @@ private struct DeviceMenu: View {
     /// The device's level, filling the tile.
     let level: Float
     @State private var open = false
-    @State private var hovering = false
+    /// The pointer is over the tile (the card names the device meanwhile).
+    @Binding var hovering: Bool
     /// Turns the refresh arrow once per press, to show it was done.
     @State private var turns = 0.0
 
@@ -318,12 +345,17 @@ private struct DeviceMenu: View {
     }
 
     /// The device in use, by name.
-    private var current: String {
-        if selection.isEmpty { return defaultName }
+    private var current: String { Self.name(selection: selection, choices: choices, systemDefault: systemDefault) }
+
+    private var defaultName: String { Self.defaultName(choices: choices, systemDefault: systemDefault) }
+
+    /// The device in use, by name.
+    static func name(selection: String, choices: [AudioDevice], systemDefault: String?) -> String {
+        if selection.isEmpty { return defaultName(choices: choices, systemDefault: systemDefault) }
         return choices.first { $0.uid == selection }?.name ?? "Not connected"
     }
 
-    private var defaultName: String {
+    static func defaultName(choices: [AudioDevice], systemDefault: String?) -> String {
         let name = choices.first { $0.uid == systemDefault }?.name
         return name.map { "System Default (\($0))" } ?? "System Default"
     }

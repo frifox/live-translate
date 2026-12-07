@@ -1,0 +1,170 @@
+import Foundation
+
+/// Sets up an engine package from the app on a Mac with nothing installed: no
+/// Python, no developer tools, no git. uv, carried in the app, downloads a
+/// standalone Python into the app's folder and installs the package's
+/// requirements (prebuilt wheels, or pure-Python archives: nothing is
+/// compiled) into the package's own environment; then the package's worker
+/// downloads its weights. Run again, it repairs: what is already there is
+/// reused.
+public struct EngineSetup: Sendable {
+    public enum Step: String, Sendable, CaseIterable {
+        case python, packages, weights
+
+        public var doing: String {
+            switch self {
+            case .python: "Getting Python"
+            case .packages: "Installing the engine"
+            case .weights: "Downloading the model"
+            }
+        }
+    }
+
+    public struct Progress: Equatable, Sendable {
+        public var step: Step
+        /// 0...1, or nil when it can't be told.
+        public var fraction: Double?
+        /// "230 MB of 476 MB", for the weights.
+        public var detail: String?
+
+        public init(step: Step, fraction: Double? = nil, detail: String? = nil) {
+            self.step = step
+            self.fraction = fraction
+            self.detail = detail
+        }
+    }
+
+    public enum SetupError: LocalizedError {
+        case unavailable(String)
+        case missing(String)
+        case failed(Step, String)
+
+        public var errorDescription: String? {
+            switch self {
+            case .unavailable(let name): "\(name) can't be set up by this version of the app"
+            case .missing(let what): "The app is missing \(what): download it again"
+            case .failed(let step, let why):
+                "\(step.doing) failed. Check the internet connection and try again. (\(why))"
+            }
+        }
+    }
+
+    public let store: EngineStore
+    public let uv: URL
+    public let worker: URL
+
+    public init(store: EngineStore, uv: URL, worker: URL) {
+        self.store = store
+        self.uv = uv
+        self.worker = worker
+    }
+
+    public func run(_ package: EnginePackage, progress: @escaping @Sendable (Progress) -> Void) async throws {
+        guard let runtime = package.runtime else { throw SetupError.unavailable(package.name) }
+        guard FileManager.default.isExecutableFile(atPath: uv.path) else { throw SetupError.missing("uv") }
+        guard FileManager.default.fileExists(atPath: worker.path) else { throw SetupError.missing("its worker script") }
+        let folder = store.folder(package)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        progress(Progress(step: .python))
+        try await Self.run(uv, ["venv", "--clear", "--python", runtime.python, "--no-project",
+                                folder.appendingPathComponent("venv").path],
+                           environment: store.uvEnvironment, step: .python)
+
+        progress(Progress(step: .packages))
+        if !runtime.requirements.isEmpty {
+            let file = folder.appendingPathComponent("requirements.txt")
+            try (runtime.requirements.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
+            try await Self.run(uv, ["pip", "install", "--python", store.python(package).path, "-r", file.path],
+                               environment: store.uvEnvironment, step: .packages)
+        }
+
+        if let repository = runtime.weights {
+            progress(Progress(step: .weights, fraction: 0))
+            try await fetch(package, repository: repository, progress: progress)
+        }
+        try store.markInstalled(package)
+    }
+
+    /// The worker downloads the weights; their folder's size tells how far.
+    private func fetch(_ package: EnginePackage, repository: String,
+                       progress: @escaping @Sendable (Progress) -> Void) async throws {
+        let worker = PythonWorker(.init(python: store.python(package), script: worker, arguments: [package.runtime!.worker],
+                                        environment: store.environment(package, offline: false)),
+                                  name: "setup.\(package.id)")
+        defer { worker.stop() }
+        let folder = store.weights(package)
+        let total = max(package.weightsBytes, 1)
+        let watch = Task {
+            while !Task.isCancelled {
+                let have = EngineStore.size(of: folder)
+                progress(Progress(step: .weights, fraction: min(Double(have) / Double(total), 0.99),
+                                  detail: "\(Self.bytes(have)) of \(Self.bytes(total))"))
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+        }
+        defer { watch.cancel() }
+        do {
+            for try await _ in worker.request(.fetch, text: repository) {}
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw SetupError.failed(.weights, error.localizedDescription)
+        }
+        try Task.checkCancellation()
+    }
+
+    private static func bytes(_ count: Int64) -> String { ByteCountFormatter.string(fromByteCount: count, countStyle: .file) }
+
+    /// Runs a tool to its end; cancelling the task stops it.
+    static func run(_ tool: URL, _ arguments: [String], environment: [String: String], step: Step) async throws {
+        let process = Process()
+        process.executableURL = tool
+        process.arguments = arguments
+        process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+        let errors = Pipe()
+        process.standardError = errors
+        process.standardOutput = FileHandle.nullDevice
+        let lines = LockedLines()
+        errors.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            if !data.isEmpty { lines.add(String(decoding: data, as: UTF8.self)) }
+        }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                process.terminationHandler = { _ in continuation.resume() }
+                do { try process.run() } catch {
+                    process.terminationHandler = nil
+                    continuation.resume(throwing: SetupError.failed(step, error.localizedDescription))
+                }
+            }
+        } onCancel: {
+            if process.isRunning { process.terminate() }
+        }
+        errors.fileHandleForReading.readabilityHandler = nil
+        try Task.checkCancellation()
+        guard process.terminationStatus == 0 else {
+            throw SetupError.failed(step, lines.last ?? "exit \(process.terminationStatus)")
+        }
+    }
+}
+
+/// The last non-empty line a tool wrote, collected from its output thread.
+private final class LockedLines: @unchecked Sendable {
+    private let lock = NSLock()
+    private var text = ""
+
+    func add(_ piece: String) {
+        lock.withLock {
+            text += piece
+            if text.count > 4000 { text = String(text.suffix(2000)) }
+        }
+    }
+
+    var last: String? {
+        lock.withLock {
+            text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+                .last { !$0.isEmpty }
+        }
+    }
+}

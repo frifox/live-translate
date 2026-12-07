@@ -1,0 +1,180 @@
+import LiveTranslateKit
+import SwiftUI
+
+/// The engine a stage runs, under its name on the Live page: a click lists the
+/// stage's enabled engines, each with where it is, to switch to another while
+/// the stage is stopped.
+struct EngineMenu: View {
+    @Environment(Session.self) private var session
+    @State private var open = false
+    let model: Model
+    let stage: Stage
+
+    var body: some View {
+        let engines = session.engines
+        let chosen = engines.chosen(model)
+        Button {
+            open.toggle()
+        } label: {
+            HStack(spacing: 5) {
+                if let chosen { StatusDot(status: engines.status(chosen)) }
+                Text(chosen?.name ?? "No engine").lineLimit(1)
+                Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .handCursor()
+        .help("Choose the \(model.role.lowercased()) engine")
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            EngineList(model: model, stage: stage) { open = false }
+        }
+    }
+}
+
+/// The popover: the enabled engines, the chosen one ticked; Load or Unload
+/// for it; a way to the stage's Settings.
+private struct EngineList: View {
+    @Environment(Session.self) private var session
+    @Environment(Navigation.self) private var navigation
+    @Environment(\.openWindow) private var openWindow
+    let model: Model
+    let stage: Stage
+    let close: () -> Void
+
+    var body: some View {
+        let engines = session.engines
+        let chosen = engines.chosen(model)
+        let switchable = engines.canChoose(model)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("\(stage.rawValue) engine").font(.headline)
+            let options = engines.enabled(model)
+            if options.isEmpty {
+                Text(engines.packages(model).contains(where: \.available)
+                     ? "No engine is turned on." : "No engine in this version yet.")
+                    .foregroundStyle(.secondary)
+            }
+            VStack(spacing: 2) {
+                ForEach(options) { package in
+                    EngineRow(package: package, chosen: package == chosen, switchable: switchable) {
+                        settings(.engine(package.id))
+                    }
+                }
+            }
+            if !switchable {
+                Label("Stop \(stage.rawValue) to switch engines", systemImage: "info.circle")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Divider()
+            HStack {
+                if let chosen {
+                    MemoryButton(package: chosen)
+                }
+                Spacer()
+                Button("Manage Engines…") { settings(.general) }
+                    .glassButton()
+            }
+        }
+        .padding(14)
+        .frame(width: 340)
+    }
+
+    private func settings(_ tab: StageTab) {
+        close()
+        navigation.show(stage, tab)
+        openWindow(id: "settings")
+    }
+}
+
+private struct EngineRow: View {
+    @Environment(Session.self) private var session
+    let package: EnginePackage
+    let chosen: Bool
+    let switchable: Bool
+    let setUp: () -> Void
+
+    var body: some View {
+        let engines = session.engines
+        let status = engines.status(package)
+        let usable = engines.isSetUp(package)
+        HStack(spacing: 10) {
+            Image(systemName: "checkmark")
+                .font(.callout.weight(.semibold))
+                .opacity(chosen ? 1 : 0)
+                .frame(width: 14)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(package.name)
+                Text(package.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            if usable {
+                StatusBadge(status: status)
+            } else if case .settingUp = status {
+                StatusBadge(status: status)
+            } else {
+                Button("Set Up…", action: setUp).glassButton(prominent: true)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(chosen ? Color.neutral.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .contentShape(Rectangle())
+        .onTapGesture { if usable && switchable { session.engines.choose(package) } }
+        .handCursor(enabled: usable && switchable && !chosen)
+        .opacity(usable || !switchable ? 1 : 0.85)
+        .help(usable ? (switchable ? "Use \(package.name)" : "") : "Set up \(package.name) first")
+    }
+}
+
+/// Load or Unload, for a package that is set up.
+struct MemoryButton: View {
+    @Environment(Session.self) private var session
+    let package: EnginePackage
+
+    var body: some View {
+        let engines = session.engines
+        switch engines.status(package) {
+        case .loaded:
+            Button("Unload") { Task { await engines.unload(package) } }
+                .glassButton()
+                .help("Free \(package.name)'s memory; Start loads it again")
+        case .inUse:
+            Button("Unload") {}
+                .glassButton()
+                .disabled(true)
+                .help("Stop the stage to unload it")
+        case .loading:
+            Button("Loading…") {}.glassButton().disabled(true)
+        default:
+            Button("Load") { Task { await engines.load(package) } }
+                .glassButton(prominent: true)
+                .disabled(!engines.isSetUp(package))
+                .help(engines.isSetUp(package) ? "Load \(package.name) into memory, ready to start"
+                      : "Set up \(package.name) first")
+        }
+    }
+}
+
+struct StatusDot: View {
+    let status: EngineCenter.Status
+
+    var body: some View {
+        Circle().fill(status.color).frame(width: 7, height: 7)
+            .help(status.words)
+            .accessibilityLabel(status.words)
+    }
+}
+
+struct StatusBadge: View {
+    let status: EngineCenter.Status
+
+    var body: some View {
+        if case .settingUp(let progress) = status, let fraction = progress.fraction {
+            Badge(text: "Setting up \(Int(fraction * 100))%", tint: status.color)
+        } else {
+            Badge(text: status.words, tint: status.color)
+        }
+    }
+}

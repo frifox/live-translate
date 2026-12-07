@@ -23,7 +23,24 @@ struct CardTitle<Trailing: View>: View {
     let subtitle: String
     /// The state, as a colour and as words for those who cannot see it.
     let state: (color: Color, words: String)
+    /// In place of the subtitle's text: a control, such as the engine menu.
+    var subtitleView: AnyView?
     @ViewBuilder var trailing: Trailing
+
+    init(symbol: String, title: String, subtitle: String, state: (color: Color, words: String),
+         @ViewBuilder trailing: () -> Trailing) {
+        self.symbol = symbol
+        self.title = title
+        self.subtitle = subtitle
+        self.state = state
+        self.trailing = trailing()
+    }
+
+    init(symbol: String, title: String, state: (color: Color, words: String), subtitle: some View,
+         @ViewBuilder trailing: () -> Trailing) {
+        self.init(symbol: symbol, title: title, subtitle: "", state: state, trailing: trailing)
+        subtitleView = AnyView(subtitle)
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -35,12 +52,16 @@ struct CardTitle<Trailing: View>: View {
                         .help(state.words)
                         .accessibilityLabel(state.words)
                 }
-                Text(subtitle)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .help(subtitle)
+                if let subtitleView {
+                    subtitleView
+                } else {
+                    Text(subtitle)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .help(subtitle)
+                }
             }
             Spacer(minLength: 4)
             trailing
@@ -198,11 +219,14 @@ struct LevelMeter: View {
 extension View {
     /// A pointing hand while the pointer is over it, as over anything that can
     /// be clicked; none while it is disabled.
-    func handCursor() -> some View { modifier(HandCursor()) }
+    func handCursor(enabled: Bool = true) -> some View { modifier(HandCursor(allowed: enabled)) }
 }
 
 private struct HandCursor: ViewModifier {
-    @Environment(\.isEnabled) private var enabled
+    @Environment(\.isEnabled) private var isEnabled
+    /// For a view that isn't a control: whether a click does anything now.
+    let allowed: Bool
+    private var enabled: Bool { isEnabled && allowed }
     /// Before macOS 15: whether this view pushed the hand, so it pops only its own.
     @State private var pushed = false
 

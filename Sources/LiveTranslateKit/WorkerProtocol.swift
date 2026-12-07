@@ -15,7 +15,7 @@ import Foundation
 
 public enum WorkerMessage: String, Sendable, Codable {
     // app → worker
-    case load, transcribe, translate, synthesize, cancel
+    case load, fetch, transcribe, translate, synthesize, cancel
     // worker → app
     case progress, word, text, audio, done, error
 }

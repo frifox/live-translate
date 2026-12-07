@@ -40,31 +40,6 @@ struct CaptionLine: Identifiable, Equatable {
     var translation: String?
 }
 
-/// Where a model's engine is.
-enum EngineStatus: Equatable {
-    /// There is no engine for it yet.
-    case missing
-    case idle
-    case loading(Double?)
-    case ready
-    case failed(String)
-
-    var isLoading: Bool {
-        if case .loading = self { return true }
-        return false
-    }
-
-    var state: (color: Color, words: String) {
-        switch self {
-        case .missing: (.gray, "No engine yet")
-        case .idle: (.gray, "Not loaded")
-        case .loading: (.orange, "Loading")
-        case .ready: (.green, "Ready")
-        case .failed: (.red, "Failed")
-        }
-    }
-}
-
 enum SettingKey {
     static let target = "targetLanguage"
     static let showPending = "showPendingText"
@@ -73,6 +48,10 @@ enum SettingKey {
     static let input = "inputDevice"
     static let output = "outputDevice"
     static let demo = "demoMode"
+    static let testEngines = "showTestEngines"
+    static let storage = "storageFolder"
+    static let lockAfterUnchanged = "caption.lockAfterUnchanged"
+    static let lockAfterSilence = "caption.lockAfterSilence"
 }
 
 /// Languages MADLAD translates into that the app offers: its tag, and the name
@@ -97,40 +76,10 @@ struct Language: Identifiable, Hashable {
     static func named(_ tag: String) -> Language { targets.first { $0.tag == tag } ?? targets[0] }
 }
 
-/// Where the recognizer's Python engine is: the Python to run (with
-/// gigaam-mlx installed) and the worker script.
-struct WorkerSetup {
-    let python: URL
-    let script: URL
-    /// The worker's engine: "gigaam", or "stand-in" to try the app without the
-    /// model.
-    let engine: String
-
-    /// LT_PYTHON, LT_WORKER and LT_RECOGNIZER override what the app was built
-    /// with: the project's .venv, and the script in its Resources.
-    struct Missing: Error { let why: String }
-
-    static func find() -> Result<WorkerSetup, Missing> {
-        let env = ProcessInfo.processInfo.environment
-        let python = env["LT_PYTHON"] ?? Bundle.main.object(forInfoDictionaryKey: "LTPython") as? String
-        let script = env["LT_WORKER"] ?? Bundle.main.url(forResource: "worker", withExtension: "py",
-                                                         subdirectory: "python")?.path
-        guard let python, FileManager.default.isExecutableFile(atPath: python) else {
-            return .failure(Missing(why: "No Python for GigaAM's engine: set up the project's .venv (see the "
-                + "README), then build the app again"))
-        }
-        guard let script, FileManager.default.fileExists(atPath: script) else {
-            return .failure(Missing(why: "The engine's worker script is missing from the app"))
-        }
-        return .success(WorkerSetup(python: URL(fileURLWithPath: python), script: URL(fileURLWithPath: script),
-                                    engine: env["LT_RECOGNIZER"] ?? "gigaam"))
-    }
-}
-
 /// What the pipeline is doing: which stages run, the captions so far. The
 /// stages' own Start and Stop drive it: listening is any stage running.
-/// Captions come from GigaAM-v4; translation and the voice have no engines
-/// yet. The demo feeds all three without models.
+/// Each stage runs the engine package chosen for it (EngineCenter); only
+/// captions have one yet. The demo feeds all three without models.
 @MainActor @Observable
 final class Session {
     private(set) var lines: [CaptionLine] = []
@@ -140,25 +89,15 @@ final class Session {
     private(set) var pending = ""
     private(set) var inputLevel: Float = 0
     private(set) var outputLevel: Float = 0
-    private(set) var engines: [Model: EngineStatus] = Dictionary(uniqueKeysWithValues: Model.allCases.map { ($0, .missing) })
     /// Every launch starts with none running: nothing listens until asked to.
     private var stages: Set<Stage> = []
     private var feeding: Task<Void, Never>?
     private let defaults: UserDefaults
-    private var recognizer: PythonRecognitionEngine?
-    /// Why the recognizer has no engine, when it has none.
-    private var noRecognizer: String?
-    private var loading: [Model: Task<Bool, Never>] = [:]
+    let engines: EngineCenter
 
-    init(defaults: UserDefaults = .standard) {
+    init(engines: EngineCenter, defaults: UserDefaults = .standard) {
+        self.engines = engines
         self.defaults = defaults
-        switch WorkerSetup.find() {
-        case .success(let setup):
-            recognizer = PythonRecognitionEngine(python: setup.python, script: setup.script, engine: setup.engine)
-            engines[.recognition] = .idle
-        case .failure(let missing):
-            noRecognizer = missing.why
-        }
     }
 
     var demo: Bool { defaults.bool(forKey: SettingKey.demo) || CommandLine.arguments.contains("--demo") }
@@ -166,55 +105,28 @@ final class Session {
     /// Caption runs whenever any stage does, so it is the one that listens.
     var listening: Bool { isOn(.caption) }
 
-    /// Starting a stage starts those before it, so it needs an engine for
-    /// each, or the demo. One not loaded yet is loaded on Start.
+    /// Starting a stage starts those before it, so it needs a set-up engine
+    /// for each, or the demo. One not loaded yet is loaded on Start.
     func canStart(_ stage: Stage) -> Bool { demo || whyNot(stage) == nil }
 
     /// Why `stage` can't start, without the demo.
     func whyNot(_ stage: Stage) -> String? {
-        for earlier in Stage.allCases.prefix(through: Stage.allCases.firstIndex(of: stage)!)
-        where engines[earlier.model] == .missing {
-            let why = earlier == .caption ? noRecognizer ?? "" : "\(earlier.model.name) has no engine yet"
-            return why + ". Turn on Demo mode in Settings to try the window without it."
+        for earlier in Stage.allCases.prefix(through: Stage.allCases.firstIndex(of: stage)!) {
+            let model = earlier.model
+            guard let package = engines.chosen(model) else {
+                return engines.packages(model).contains(where: \.available)
+                    ? "Turn on a \(model.role.lowercased()) engine in Settings, \(earlier.rawValue)"
+                    : "\(earlier.rawValue) has no engine in this version yet"
+            }
+            if !engines.isSetUp(package) { return "Set up \(package.name) in Settings, \(earlier.rawValue)" }
+            if earlier != .caption { return "\(earlier.rawValue) has no engine in this version yet" }
         }
         return nil
     }
 
-    // MARK: Engines
-
-    /// Loads `model`'s engine, once at a time; whether it is ready.
-    @discardableResult
-    func load(_ model: Model) async -> Bool {
-        if engines[model] == .ready { return true }
-        if let running = loading[model] { return await running.value }
-        guard model == .recognition, let recognizer else { return false }
-        engines[model] = .loading(nil)
-        let task = Task<Bool, Never> {
-            do {
-                try await recognizer.load { progress in
-                    Task { @MainActor in
-                        if progress.phase != .ready { self.engines[model] = .loading(progress.fraction) }
-                    }
-                }
-                engines[model] = .ready
-                return true
-            } catch {
-                await recognizer.unload()
-                engines[model] = .failed(error.localizedDescription)
-                return false
-            }
-        }
-        loading[model] = task
-        let ready = await task.value
-        loading[model] = nil
-        return ready
-    }
-
-    func unload(_ model: Model) async {
-        guard model == .recognition, let recognizer, engines[model] == .ready else { return }
-        if isOn(.caption) && !demo { stopAll() }
-        await recognizer.unload()
-        engines[model] = .idle
+    /// The engine each running stage uses, so it isn't switched under it.
+    private func markInUse() {
+        engines.inUse = demo ? [] : Set(stages.compactMap { engines.chosen($0.model)?.id })
     }
 
     func isOn(_ stage: Stage) -> Bool { stages.contains(stage) }
@@ -228,6 +140,7 @@ final class Session {
         let was = listening
         if on { stages.formUnion(all[...index]) } else { stages.subtract(all[index...]) }
         if !isOn(.voice) { outputLevel = 0 }
+        if !on { markInUse() }
         if listening && !was { begin() }
         if !listening && was { end() }
     }
@@ -259,19 +172,28 @@ final class Session {
     /// Listens and captions until stopped: loads GigaAM if it isn't, then
     /// re-recognizes what is still open every half second.
     private func caption() async {
-        guard await load(.recognition), let recognizer, !Task.isCancelled else {
-            if !Task.isCancelled { set(.caption, on: false) }
+        guard let package = engines.chosen(.recognition) else { return set(.caption, on: false) }
+        let loaded = await engines.load(package)
+        guard loaded, let recognizer = engines.recognizer(package), !Task.isCancelled else {
+            if !Task.isCancelled {
+                problem = engines.error(package).map { "\(package.name) could not load: \($0)" }
+                set(.caption, on: false)
+            }
             return
         }
+        markInUse()
         guard await Self.microphoneAllowed() else {
             problem = "Live Translate may not use the microphone: allow it in System Settings, "
                 + "Privacy & Security, Microphone"
             set(.caption, on: false)
             return
         }
-        let cleans = Fixes.all.first { $0.id == "recognition.clean" }.map(FixSwitches(defaults: defaults).isOn) ?? true
-        let adapter = GigaAMAdapter(engine: recognizer, cleans: cleans)
-        let transcript = Transcript(clean: adapter.clean)
+        let switches = FixSwitches(defaults: defaults)
+        let cleans = Fixes.named("recognition.clean").map { $0.package != package.id || switches.isOn($0) } ?? true
+        let adapter = RecognitionAdapter(engine: recognizer, cleans: cleans)
+        let transcript = Transcript(afterUnchanged: setting(SettingKey.lockAfterUnchanged, or: 3),
+                                    afterSilence: setting(SettingKey.lockAfterSilence, or: 7),
+                                    clean: adapter.clean)
         let capture = AudioCapture()
         let device = defaults.string(forKey: SettingKey.input) ?? ""
         do {
@@ -289,7 +211,8 @@ final class Session {
         } catch {
             problem = error.localizedDescription
             if !recognizer.alive {
-                engines[.recognition] = .failed(error.localizedDescription)
+                engines.inUse.remove(package.id)
+                engines.lost(package, error.localizedDescription)
             }
         }
         capture.stop()
@@ -297,6 +220,10 @@ final class Session {
         pending = ""
         inputLevel = 0
         if !Task.isCancelled { set(.caption, on: false) }
+    }
+
+    private func setting(_ key: String, or fallback: Double) -> Double {
+        defaults.object(forKey: key) as? Double ?? fallback
     }
 
     private static func microphoneAllowed() async -> Bool {

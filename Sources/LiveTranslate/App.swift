@@ -6,7 +6,7 @@ import SwiftUI
 struct LiveTranslateApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var navigation = Navigation()
-    @State private var session = Session()
+    @State private var session = Session(engines: EngineCenter())
     @State private var devices = AudioDeviceList()
     @State private var fixes = FixBook()
 
@@ -14,6 +14,7 @@ struct LiveTranslateApp: App {
         Window("Live Translate", id: "main") {
             RootView()
                 .environment(session)
+                .environment(navigation)
                 .environment(devices)
                 .frame(minWidth: 760, minHeight: 520)
                 .onAppear { devices.watch() }
@@ -74,5 +75,5 @@ final class FixBook {
         }
     }
 
-    func count(on model: Model) -> Int { Fixes.of(model).filter { on[$0.id] ?? true }.count }
+    func count(on package: EnginePackage) -> Int { Fixes.of(package).filter { on[$0.id] ?? true }.count }
 }

@@ -92,8 +92,47 @@ How the layers work together:
   log.
 - Messages: `load` (with download and loading progress), `transcribe`,
   `translate`, `synthesize` (audio streamed back in pieces), `cancel`.
-- The bundled Python holds MLX and the model packages only: no PyTorch, no
-  web server.
+- Each engine package has its own Python environment (MLX and its model's
+  packages only: no PyTorch, no web server), set up by the app itself; see
+  "Engine packages" below.
+
+## Engine packages (decided 2026-12-06)
+
+The app is downloaded from a GitHub release by people who are not technical,
+onto a Mac that may have nothing installed: no Python, Homebrew, git or
+developer tools. Everything an engine needs is set up from the app's own
+windows, and models change over time, so each engine is a **package** kept on
+its own, like a container:
+
+- A package is one model on one engine: an id that is never reused, the model
+  kind it fills (recognition, translation, voice), its Python runtime (Python
+  version, requirements, worker module) or a Swift engine, its weights, its
+  fixes and tweaks. The catalog is part of the app; a new app version brings
+  new packages. A changed `setup` number on an existing one asks for it to be
+  set up again.
+- On disk, under one folder the user picks (General → Files; default
+  `~/Library/Application Support/LiveTranslate`): `engines/<id>/` with its
+  environment, weights and setup record; `python/` for the standalone
+  Pythons; `cache/` for downloaded packages. Removing a package deletes its
+  folder; no package touches another's.
+- Setup is three steps with progress: uv (carried in the app, signed with it)
+  downloads a standalone Python, installs the requirements (prebuilt wheels or
+  pure-Python archives only, never git or a compiler), then the worker
+  downloads the weights. Afterwards a worker runs offline.
+- A new version of a model (GigaAM-v3 → v4) or a different one (Qwen3-TTS →
+  another voice model) is a new package beside the old. Both can be set up;
+  the user picks which a stage runs.
+- States: not set up → setting up → ready (set up) → loaded (in memory) →
+  running. Shown wherever an engine is named.
+- On the Live page, a click on a stage's engine name lists its enabled
+  packages with their state; another can be chosen while the stage is stopped,
+  and the one before is unloaded. Start loads the chosen one if it isn't.
+- In Settings, each stage's page has a General tab (Start / Stop, the engine,
+  the packages to turn on or off, options that hold whatever the engine) and a
+  tab per package turned on (Set Up, Load / Unload, Use, Remove, its fixes and
+  its tweaks).
+- A Swift engine is a package too, with no Python runtime: its setup is the
+  weights download only.
 
 ## The plan
 
@@ -143,9 +182,10 @@ its own: with it on, and with it off, to show it still helps.
 
 ### 5. Packaging (about 1 week)
 
-`xcodebuild` for the app, the existing python-build-standalone step for the
-Python engines (MLX only, much smaller without PyTorch), and signing and
-notarizing as today.
+`build/make-app.sh`: the app with uv and the Python workers inside, signed
+(uv too) and notarized, zipped for a GitHub release. No Python is bundled:
+each engine package downloads its own when it is set up (see "Engine
+packages").
 
 ### 6. Moving engines to Swift (ongoing, one model at a time)
 
@@ -159,8 +199,8 @@ A Python engine is replaced when a Swift engine for the same model:
 
 The model's adapter stays. Its fixes are rechecked with the new engine, and
 any that only worked around the old engine are removed. Then the Python
-engine is deleted. When none are left, the bundled Python and
-the worker protocol go too.
+engine's package is retired: a new app version marks it unavailable, and the
+user removes it. When none are left, uv and the worker protocol go too.
 
 Candidates, most likely first: Qwen3-TTS (two Swift ports exist), then
 GigaAM-v4 (when a Swift port appears, or we write one from the v3 Swift code).

@@ -13,13 +13,13 @@ final class WorkerTests: XCTestCase {
     private func engine() throws -> PythonRecognitionEngine {
         let python = URL(fileURLWithPath: "/usr/bin/python3")
         try XCTSkipUnless(FileManager.default.isExecutableFile(atPath: python.path), "no system Python")
-        return PythonRecognitionEngine(python: python, script: script, engine: "stand-in")
+        return PythonRecognitionEngine(python: python, script: script, engine: "stand_in")
     }
 
     func testLoadThenRecognize() async throws {
         let engine = try engine()
         try await engine.load { _ in }
-        let words = try await GigaAMAdapter(engine: engine).words([Float](repeating: 0.1, count: 16_000 * 5))
+        let words = try await RecognitionAdapter(engine: engine).words([Float](repeating: 0.1, count: 16_000 * 5))
         XCTAssertEqual(words.map(\.text), ["Раз", "два", "три", "четыре.", "Раз"])
         XCTAssertEqual(words[1].start, 1.1, accuracy: 1e-6)
         await engine.unload()
@@ -29,7 +29,7 @@ final class WorkerTests: XCTestCase {
         let engine = try engine()
         try await engine.load { _ in }
         for seconds in 1 ... 3 {
-            let words = try await GigaAMAdapter(engine: engine).words([Float](repeating: 0, count: 16_000 * seconds))
+            let words = try await RecognitionAdapter(engine: engine).words([Float](repeating: 0, count: 16_000 * seconds))
             XCTAssertEqual(words.count, seconds)
         }
         XCTAssertTrue(engine.alive)
@@ -40,12 +40,12 @@ final class WorkerTests: XCTestCase {
     func testAnUnknownRequestFailsWithTheWorkersMessage() async throws {
         let python = URL(fileURLWithPath: "/usr/bin/python3")
         try XCTSkipUnless(FileManager.default.isExecutableFile(atPath: python.path), "no system Python")
-        let worker = PythonWorker(.init(python: python, script: script, arguments: ["stand-in"]), name: "test")
+        let worker = PythonWorker(.init(python: python, script: script, arguments: ["stand_in"]), name: "test")
         do {
             for try await _ in worker.request(.translate, text: "Привет") {}
             XCTFail("should fail")
         } catch let error as PythonWorker.WorkerError {
-            XCTAssertEqual(error, .failed("ValueError: StandIn does not do translate"))
+            XCTAssertEqual(error, .failed("ValueError: Engine does not do translate"))
         }
         worker.stop()
     }
@@ -66,7 +66,7 @@ final class WorkerTests: XCTestCase {
     func testTranscriptOverTheWorker() async throws {
         let engine = try engine()
         try await engine.load { _ in }
-        let adapter = GigaAMAdapter(engine: engine)
+        let adapter = RecognitionAdapter(engine: engine)
         let transcript = Transcript(afterUnchanged: 1, afterSilence: 0)
         transcript.add([Float](repeating: 0.1, count: 16_000 * 4))
         _ = try await transcript.step { try await adapter.words($0) }

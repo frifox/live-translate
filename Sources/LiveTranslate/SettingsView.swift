@@ -1,3 +1,5 @@
+import AppKit
+import LiveTranslateKit
 import SwiftUI
 
 /// The General page of the Settings window.
@@ -6,6 +8,7 @@ struct SettingsView: View {
         Form {
             LanguageSettings()
             CaptionSettings()
+            StorageSettings()
             DevelopmentSettings()
         }
         .formStyle(.grouped)
@@ -61,9 +64,76 @@ private struct CaptionSettings: View {
     }
 }
 
+/// Where the engines' Python, packages and models are kept.
+private struct StorageSettings: View {
+    @Environment(Session.self) private var session
+    @State private var problem: String?
+
+    var body: some View {
+        let engines = session.engines
+        Section {
+            LabeledContent("Saved in") {
+                HStack(spacing: 8) {
+                    Text(engines.store.root.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+                        .lineLimit(1).truncationMode(.middle)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .help(engines.store.root.path)
+                    Button("Show in Finder") {
+                        try? FileManager.default.createDirectory(at: engines.store.root, withIntermediateDirectories: true)
+                        NSWorkspace.shared.activateFileViewerSelecting([engines.store.root])
+                    }
+                    .handCursor()
+                }
+            }
+            LabeledContent("Move to") {
+                HStack(spacing: 8) {
+                    if engines.moving { ProgressView().controlSize(.small) }
+                    Button("Choose Folder…") { choose(engines) }
+                        .handCursor()
+                    Button("Default") { move(engines, to: EngineStore.defaultRoot) }
+                        .handCursor()
+                        .disabled(engines.store.root.standardizedFileURL == EngineStore.defaultRoot.standardizedFileURL)
+                }
+                .disabled(engines.busy || engines.moving)
+            }
+            if let problem { ErrorLabel(problem) }
+        } header: {
+            Text("Files")
+        } footer: {
+            SectionFooter(engines.busy
+                ? "Stop and unload every engine, and let any setup finish, to move the files."
+                : "Each engine's Python, packages and model. Moving them takes a quick Set Up of each engine "
+                    + "afterwards; models are not downloaded again.")
+        }
+    }
+
+    private func choose(_ engines: EngineCenter) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Move Here"
+        panel.message = "Choose an empty folder, or one to put a LiveTranslate folder in"
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        // An empty folder is used as it is; any other gets its own LiveTranslate folder.
+        let contents = (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?
+            .filter { $0 != ".DS_Store" } ?? []
+        move(engines, to: contents.isEmpty ? folder : folder.appendingPathComponent("LiveTranslate", isDirectory: true))
+    }
+
+    private func move(_ engines: EngineCenter, to folder: URL) {
+        problem = nil
+        Task {
+            do { try await engines.move(to: folder) } catch { problem = error.localizedDescription }
+        }
+    }
+}
+
 private struct DevelopmentSettings: View {
     @Environment(Session.self) private var session
     @AppStorage(SettingKey.demo) private var demo = false
+    @AppStorage(SettingKey.testEngines) private var testEngines = false
 
     var body: some View {
         Section("Development") {
@@ -73,6 +143,11 @@ private struct DevelopmentSettings: View {
             }
             .toggleStyle(GreenSwitch())
             .onChange(of: demo) { if !demo { session.stopAll() } }
+            Toggle(isOn: $testEngines) {
+                Text("Show test engines")
+                Text("Engines without a model, for trying setup and switching")
+            }
+            .toggleStyle(GreenSwitch())
         }
     }
 }

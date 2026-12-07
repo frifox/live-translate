@@ -1,2 +1,0 @@
-# GigaAM-v4 on MLX, for python/worker.py. Pinned: the port is young.
-gigaam-mlx @ git+https://github.com/aystream/gigaam-mlx@3cc96995b7e5d8b5e427933f35b089670567eef6

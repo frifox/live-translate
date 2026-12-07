@@ -1,7 +1,8 @@
 import Foundation
 
-/// GigaAM-v4 on its Python engine: MLX in a worker process (python/worker.py,
-/// on the gigaam-mlx package), until a Swift engine gives the same words.
+/// A recognizer on a Python engine: MLX in a worker process (python/worker.py
+/// and the package's module in python/engines), until a Swift engine gives the
+/// same words.
 public final class PythonRecognitionEngine: RecognitionEngine, @unchecked Sendable {
     public static let sampleRate = 16_000
     public let kind = EngineKind.python
@@ -11,10 +12,13 @@ public final class PythonRecognitionEngine: RecognitionEngine, @unchecked Sendab
     /// The MLX conversion of GigaAM-v4's RNN-T (MIT), about 476 MB.
     public static let repository = "aystream/GigaAM-v4-e2e-rnnt-mlx"
 
-    /// `engine` is the worker's: "gigaam", or "stand-in" for tests. `weights`
-    /// is a Hugging Face repository, downloaded once, or a folder.
-    public init(python: URL, script: URL, engine: String = "gigaam", weights: String = repository) {
-        worker = PythonWorker(.init(python: python, script: script, arguments: [engine]), name: "recognition")
+    /// `engine` is the worker's module: "gigaam_v4", or "stand_in" for tests.
+    /// `weights` is a Hugging Face repository, already downloaded to the
+    /// HF_HOME in `environment`.
+    public init(python: URL, script: URL, engine: String = "gigaam_v4", weights: String = repository,
+                environment: [String: String] = [:]) {
+        worker = PythonWorker(.init(python: python, script: script, arguments: [engine], environment: environment),
+                              name: "recognition")
         self.weights = weights
     }
 
@@ -49,9 +53,9 @@ public final class PythonRecognitionEngine: RecognitionEngine, @unchecked Sendab
     }
 }
 
-/// GigaAM-v4's adapter: what the app calls instead of the engine, with the
-/// model's fixes, each one on or off.
-public struct GigaAMAdapter: Sendable {
+/// A recognizer's adapter: what the app calls instead of the engine, with the
+/// package's fixes, each one on or off.
+public struct RecognitionAdapter: Sendable {
     public let engine: any RecognitionEngine
     /// recognition.clean: disfluencies removed from what it hears.
     public var cleans: Bool

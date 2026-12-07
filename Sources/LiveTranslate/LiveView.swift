@@ -49,7 +49,9 @@ struct LiveView: View {
 /// A stage running, as a colour and as words.
 extension Session {
     func state(_ stage: Stage) -> (color: Color, words: String) {
-        if isOn(stage) && !demo && engines[stage.model]?.isLoading == true { return (.orange, "Loading") }
+        if isOn(stage), !demo, let package = engines.chosen(stage.model), engines.status(package).busy {
+            return (.orange, "Loading")
+        }
         return isOn(stage) ? (.green, "Running") : (.gray, "Stopped")
     }
 }
@@ -65,9 +67,8 @@ private struct StageCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            CardTitle(symbol: stage.symbol, title: stage.rawValue,
-                      subtitle: stage.model.name,
-                      state: session.state(stage)) {
+            CardTitle(symbol: stage.symbol, title: stage.rawValue, state: session.state(stage),
+                      subtitle: EngineMenu(model: stage.model, stage: stage)) {
                 HStack(spacing: 8) {
                     switch stage {
                     case .caption:

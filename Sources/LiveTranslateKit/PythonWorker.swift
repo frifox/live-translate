@@ -13,11 +13,14 @@ public final class PythonWorker: @unchecked Sendable {
         public var python: URL
         public var script: URL
         public var arguments: [String]
+        /// Added to the app's own environment.
+        public var environment: [String: String]
 
-        public init(python: URL, script: URL, arguments: [String] = []) {
+        public init(python: URL, script: URL, arguments: [String] = [], environment: [String: String] = [:]) {
             self.python = python
             self.script = script
             self.arguments = arguments
+            self.environment = environment
         }
     }
 
@@ -104,6 +107,7 @@ public final class PythonWorker: @unchecked Sendable {
         process.executableURL = launch.python
         process.arguments = ["-u", launch.script.path] + launch.arguments
         var environment = ProcessInfo.processInfo.environment
+        environment.merge(launch.environment) { $1 }
         environment["PYTHONUNBUFFERED"] = "1"
         process.environment = environment
         let stdin = Pipe(), stdout = Pipe(), stderr = Pipe()

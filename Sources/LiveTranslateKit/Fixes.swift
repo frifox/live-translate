@@ -24,59 +24,62 @@ public enum FixCause: String, Sendable, Codable {
 
 public struct Fix: Identifiable, Hashable, Sendable {
     public let id: String
-    public let model: Model
+    /// The engine package it belongs to: a new model starts with none.
+    public let package: String
     public let name: String
     /// What goes wrong without it.
     public let purpose: String
     public let cause: FixCause
 
-    public init(_ id: String, _ model: Model, _ name: String, _ purpose: String, cause: FixCause = .unchecked) {
+    public init(_ id: String, _ package: EnginePackage, _ name: String, _ purpose: String, cause: FixCause = .unchecked) {
         self.id = id
-        self.model = model
+        self.package = package.id
         self.name = name
         self.purpose = purpose
         self.cause = cause
     }
 }
 
-/// Today's fixes, by the model they belong to (from the Python app's src/sts).
-/// A new model's adapter starts with none.
+/// Today's fixes, by the engine package they belong to (from the Python app's
+/// src/sts). A new package's adapter starts with none.
 public enum Fixes {
     public static let all: [Fix] = [
         // Qwen3-TTS
-        Fix("voice.hold", .voice, "Hold and release",
+        Fix("voice.hold", EngineCatalog.qwen3TTS, "Hold and release",
             "Holds streamed audio until enough is ready to play without gaps"),
-        Fix("voice.stall", .voice, "Stall cut-off",
+        Fix("voice.stall", EngineCatalog.qwen3TTS, "Stall cut-off",
             "Stops a generation that has stopped making speech"),
-        Fix("voice.ramble", .voice, "Ramble cut-off",
+        Fix("voice.ramble", EngineCatalog.qwen3TTS, "Ramble cut-off",
             "Stops a generation that runs on past its text"),
-        Fix("voice.pace", .voice, "Pace history",
+        Fix("voice.pace", EngineCatalog.qwen3TTS, "Pace history",
             "Keeps the speaking pace steady from one sentence to the next"),
-        Fix("voice.level", .voice, "Level and tone matching",
+        Fix("voice.level", EngineCatalog.qwen3TTS, "Level and tone matching",
             "Matches loudness and tone across sentences"),
-        Fix("voice.bridge", .voice, "English-reference bridge",
+        Fix("voice.bridge", EngineCatalog.qwen3TTS, "English-reference bridge",
             "Lets a voice cloned from Russian speech speak English, with an accent donor"),
-        Fix("voice.prompt", .voice, "Clone prompt",
+        Fix("voice.prompt", EngineCatalog.qwen3TTS, "Clone prompt",
             "How the voice-cloning prompt is built from the reference clip"),
-        Fix("voice.numbers", .voice, "Number spelling",
+        Fix("voice.numbers", EngineCatalog.qwen3TTS, "Number spelling",
             "Spells numbers out so they are read correctly"),
         // MADLAD-400-10B
-        Fix("translation.glossary", .translation, "Glossary placeholders",
+        Fix("translation.glossary", EngineCatalog.madlad, "Glossary placeholders",
             "Protects glossary terms so the translation keeps them"),
-        Fix("translation.repetition", .translation, "Repetition guard",
+        Fix("translation.repetition", EngineCatalog.madlad, "Repetition guard",
             "Stops output that repeats itself, and catches mangled placeholders"),
-        Fix("translation.split", .translation, "Sentence splitting",
+        Fix("translation.split", EngineCatalog.madlad, "Sentence splitting",
             "Translates one sentence at a time: long input drops or invents text"),
-        Fix("translation.short", .translation, "Short replies",
+        Fix("translation.short", EngineCatalog.madlad, "Short replies",
             "Fixed translations for short replies it would turn into an invented sentence"),
         // GigaAM-v4
-        Fix("recognition.words", .recognition, "Word timing",
+        Fix("recognition.words", EngineCatalog.gigaamV4, "Word timing",
             "Turns tokens into words with times"),
-        Fix("recognition.clean", .recognition, "Text cleaning",
+        Fix("recognition.clean", EngineCatalog.gigaamV4, "Text cleaning",
             "Cleaning specific to its output; carried over from v3 only if v4 needs it"),
     ]
 
-    public static func of(_ model: Model) -> [Fix] { all.filter { $0.model == model } }
+    public static func of(_ package: EnginePackage) -> [Fix] { all.filter { $0.package == package.id } }
+
+    public static func named(_ id: String) -> Fix? { all.first { $0.id == id } }
 }
 
 /// Which fixes are on. All are, until turned off.

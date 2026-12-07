@@ -1,24 +1,18 @@
 import LiveTranslateKit
 import SwiftUI
 
-/// One model's fixes, every one with its own switch, to show it still helps.
-/// A section of its stage's Overview.
+/// An engine package's fixes, every one with its own switch, to show it still
+/// helps. A section of the package's tab.
 struct FixesSection: View {
     @Environment(FixBook.self) private var book
-    let model: Model
+    let package: EnginePackage
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: "wrench.and.screwdriver").foregroundStyle(.secondary)
-                Text("Fixes").font(.title3.weight(.semibold))
-                Text("\(book.count(on: model)) of \(Fixes.of(model).count) on")
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 4)
-            FixCard(model: model)
-            SectionFooter("A fix belongs to the model it fixes, not to the pipeline. Each is sorted in step 1: a model "
+            SectionTitle(symbol: "wrench.and.screwdriver", title: "Fixes",
+                         trailing: "\(book.count(on: package)) of \(Fixes.of(package).count) on")
+            FixCard(package: package)
+            SectionFooter("A fix belongs to the engine it fixes, not to the pipeline. Each is sorted in step 1: a model "
                 + "problem stays with the model, an engine bug is rechecked when the engine changes.")
         }
     }
@@ -26,11 +20,11 @@ struct FixesSection: View {
 
 private struct FixCard: View {
     @Environment(FixBook.self) private var book
-    let model: Model
+    let package: EnginePackage
 
     var body: some View {
         VStack(spacing: 0) {
-            ForEach(Array(Fixes.of(model).enumerated()), id: \.element.id) { index, fix in
+            ForEach(Array(Fixes.of(package).enumerated()), id: \.element.id) { index, fix in
                 if index > 0 { Divider().padding(.leading, 16) }
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {

@@ -1,3 +1,4 @@
+import LiveTranslateKit
 import SwiftUI
 
 /// The main window: the Live page, nothing else. Everything else is in the
@@ -12,8 +13,8 @@ struct RootView: View {
     }
 }
 
-/// The pages of the Settings window's sidebar: a page for each stage, and
-/// General.
+/// The pages of the Settings window's sidebar: General, then a page for each
+/// stage.
 enum Page: Hashable, Identifiable {
     case stage(Stage)
     case general
@@ -21,7 +22,7 @@ enum Page: Hashable, Identifiable {
     var id: Self { self }
 
     /// In the order the sidebar lists them.
-    static let all: [Page] = Stage.allCases.map { .stage($0) } + [.general]
+    static let all: [Page] = [.general] + Stage.allCases.map { .stage($0) }
 
     var title: String {
         switch self {
@@ -38,12 +39,19 @@ enum Page: Hashable, Identifiable {
     }
 }
 
-/// The tabs of a stage's page.
-enum StageTab: String, Identifiable {
-    case overview = "Overview", voices = "Voices"
+/// The tabs of a stage's page: General, then one per engine turned on.
+enum StageTab: Hashable, Identifiable {
+    case general
+    /// An engine package, by its id.
+    case engine(String)
     var id: Self { self }
 
-    static func of(_ stage: Stage) -> [StageTab] { stage == .voice ? [.overview, .voices] : [.overview] }
+    var title: String {
+        switch self {
+        case .general: "General"
+        case .engine(let id): EngineCatalog.named(id)?.name ?? id
+        }
+    }
 }
 
 /// What the Settings window shows, shared with the menus.
@@ -54,7 +62,7 @@ final class Navigation {
     var tabs: [Stage: StageTab] = [:]
 
     func tab(_ stage: Stage) -> Binding<StageTab> {
-        Binding { self.tabs[stage] ?? .overview } set: { self.tabs[stage] = $0 }
+        Binding { self.tabs[stage] ?? .general } set: { self.tabs[stage] = $0 }
     }
 
     func show(_ stage: Stage, _ tab: StageTab) {

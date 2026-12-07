@@ -8,10 +8,13 @@
 # stapled to it. That needs APPLE_IDENTITY and NOTARY_PROFILE, from the
 # environment or signing.env beside this script (see signing.env.example).
 #
-# GigaAM-v4 runs on its Python engine: the app carries python/worker.py and
-# runs it with the project's .venv (see the README), recorded as LTPython.
-# Later the app bundles its own Python (python-build-standalone with MLX only),
-# while any model still runs on one.
+# The app sets its engines up itself, on a Mac with nothing installed: it
+# carries uv (Contents/Helpers/uv), which downloads a standalone Python and
+# each engine's packages into the folder chosen in Settings, and the Python
+# workers (Contents/Resources/python). uv is taken from UV, else the PATH, else
+# ~/.local/bin/uv, and must be arm64 (MLX needs Apple silicon).
+#
+# --notarize also leaves dist/LiveTranslate.zip, for a GitHub release.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)   # build
 pkg=$(dirname "$here")                # package root
@@ -59,22 +62,27 @@ cp "$bin/LiveTranslate" "$app/Contents/MacOS/LiveTranslate"
 strip "$app/Contents/MacOS/LiveTranslate"
 cp "$here/Info.plist" "$app/Contents/"
 cp "$here/AppIcon.icns" "$app/Contents/Resources/"
-mkdir -p "$app/Contents/Resources/python"
+mkdir -p "$app/Contents/Resources/python/engines" "$app/Contents/Helpers"
 cp "$pkg/python/worker.py" "$app/Contents/Resources/python/"
-if [ -x "$pkg/.venv/bin/python" ]; then
-    plutil -insert LTPython -string "$pkg/.venv/bin/python" "$app/Contents/Info.plist"
-else
-    echo "note: no $pkg/.venv: the app will have no engine for GigaAM (see the README)" >&2
+cp "$pkg"/python/engines/*.py "$app/Contents/Resources/python/engines/"
+uv=${UV:-$(command -v uv || echo "$HOME/.local/bin/uv")}
+if [ ! -x "$uv" ]; then
+    echo "ERROR: no uv to put in the app (set UV=/path/to/uv)" >&2
+    exit 1
 fi
+cp "$uv" "$app/Contents/Helpers/uv"
 xattr -cr "$app"
 
 if [ -z "$notarize" ]; then
+    codesign --force --timestamp=none -s - "$app/Contents/Helpers/uv"
     codesign --force --timestamp=none -s - "$app"
     codesign --verify --deep --strict "$app"
     echo "built $app (ad-hoc signed)"
     exit 0
 fi
-codesign --force --options runtime --timestamp --sign "$identity" "$app"
+codesign --force --options runtime --timestamp --sign "$identity" "$app/Contents/Helpers/uv"
+codesign --force --options runtime --timestamp --sign "$identity" \
+    --entitlements "$here/LiveTranslate.entitlements" "$app"
 codesign --verify --deep --strict "$app"
 
 work=$(mktemp -d)
@@ -94,4 +102,6 @@ fi
 xcrun stapler staple -q "$app"
 xcrun stapler validate -q "$app"
 spctl --assess --type execute "$app"
-echo "built $app (signed and notarized)"
+rm -f "$out/LiveTranslate.zip"
+ditto -c -k --keepParent "$app" "$out/LiveTranslate.zip"
+echo "built $app (signed and notarized) and $out/LiveTranslate.zip"

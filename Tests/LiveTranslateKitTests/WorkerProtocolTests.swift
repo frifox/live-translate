@@ -61,8 +61,11 @@ final class FixTests: XCTestCase {
         XCTAssertEqual(Set(Fixes.all.map(\.id)).count, Fixes.all.count)
     }
 
-    func testEveryModelHasFixes() {
-        for model in Model.allCases { XCTAssertFalse(Fixes.of(model).isEmpty, model.name) }
+    func testEveryRealPackageHasFixes() {
+        for package in EngineCatalog.all where !package.developer {
+            XCTAssertFalse(Fixes.of(package).isEmpty, package.name)
+        }
+        XCTAssertTrue(Fixes.all.allSatisfy { EngineCatalog.named($0.package) != nil })
     }
 
     func testSwitchesStartOnAndPersist() throws {

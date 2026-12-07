@@ -7,8 +7,12 @@ WorkerProtocol.swift):
     uint32 big-endian  payload length
     payload            float32 little-endian samples
 
-    python worker.py gigaam      GigaAM-v4 RNN-T on MLX (gigaam-mlx)
-    python worker.py stand-in    no model: canned words, for testing the app
+    python worker.py gigaam_v4   GigaAM-v4 RNN-T on MLX (gigaam-mlx)
+    python worker.py stand_in    no model: canned words, for testing the app
+
+Each engine package has a module in engines/ and its own Python environment,
+which the app set up; the worker runs with that environment's Python. Only
+the standard library is imported here: an engine imports what it needs.
 
 Requests are handled one at a time, in order; `cancel` stops the named
 request at its next chunk. Anything written to stdout by a library goes to
@@ -101,6 +105,10 @@ class Worker:
             request_id = header["id"]
             try:
                 self.check(request_id)
+                if header["type"] == "fetch":
+                    fetch(header["text"])
+                    write_frame({"id": request_id, "type": "done"})
+                    continue
                 handler = getattr(self.engine, header["type"], None)
                 if handler is None:
                     raise ValueError(f"{type(self.engine).__name__} does not do {header['type']}")
@@ -114,121 +122,25 @@ class Worker:
                 write_frame({"id": request_id, "type": "error", "text": f"{type(error).__name__}: {error}"})
 
 
-class GigaAM:
-    """GigaAM-v4 RNN-T on MLX. Audio longer than the model takes is cut into
-    chunks at the quietest moment near each limit, chosen from the start of
-    the audio onward: re-recognizing a growing buffer then puts the same cuts
-    in the same places, so a complete chunk comes out the same every time and
-    is cached (from the Python app's sts/asr/gigaam_asr.py)."""
+def fetch(repository: str) -> None:
+    """Downloads a package's weights into its HF_HOME, which the app set; done
+    once, at setup. Loading then reads them offline."""
+    from huggingface_hub import snapshot_download
 
-    MIN_CHUNK_S = 14.0
-    MAX_CHUNK_S = 22.0
-    PAUSE_S = 0.3
-    FRAME = SAMPLE_RATE // 50
-    CACHE_SIZE = 256
-
-    def __init__(self):
-        self.model = None
-        self.tokenizer = None
-        self.cache = {}
-
-    def load(self, header, audio, reply, check):
-        reply({"type": "progress", "progress": {"phase": "loading"}})
-        from gigaam_mlx import load_model
-
-        # A local folder of weights, or the Hugging Face repo, downloaded once.
-        self.model, self.tokenizer = load_model("v4_rnnt", repo_id=header.get("text"))
-        import numpy as np
-
-        # A second of faint noise (silence is skipped) warms up MLX's kernels
-        # before the first caption.
-        self.words((np.random.default_rng(0).standard_normal(SAMPLE_RATE) * 0.01).astype(np.float32))
-        reply({"type": "progress", "progress": {"phase": "ready", "fraction": 1}})
-
-    def transcribe(self, header, audio, reply, check):
-        import hashlib
-
-        import numpy as np
-
-        if self.model is None:
-            raise RuntimeError("GigaAM is not loaded")
-        samples = np.frombuffer(audio, dtype="<f4")
-        bounds = self.chunk_bounds(samples)
-        for start, end in zip(bounds, bounds[1:]):
-            check()
-            chunk = samples[start:end]
-            if end == len(samples):  # still open: more audio may join it
-                words = self.words(chunk)
-            else:
-                key = hashlib.blake2b(chunk.tobytes(), digest_size=16).digest()
-                if key not in self.cache:
-                    self.cache[key] = self.words(chunk)
-                    if len(self.cache) > self.CACHE_SIZE:
-                        self.cache.pop(next(iter(self.cache)))
-                words = self.cache[key]
-            offset = start / SAMPLE_RATE
-            for word in words:
-                reply({"type": "word", "text": word["text"],
-                       "start": word["start"] + offset, "end": word["end"] + offset})
-
-    def words(self, chunk):
-        import mlx.core as mx
-        import numpy as np
-        from gigaam_mlx import compute_frame_shift, compute_mel, frames_to_words
-
-        chunk = np.asarray(chunk, dtype=np.float32)
-        if len(chunk) < SAMPLE_RATE // 10 or float(np.max(np.abs(chunk))) < 1e-4:
-            return []
-        mel = compute_mel(chunk)
-        if mel.shape[0] == 0:
-            return []
-        encoded, seq_len = self.model.encode(mx.array(mel[np.newaxis]))
-        mx.eval(encoded)
-        tokens, frames = self.model.decode_with_timestamps(encoded, int(seq_len))
-        shift = compute_frame_shift(len(chunk), int(seq_len))
-        return frames_to_words(self.tokenizer, tokens, frames, shift)
-
-    def chunk_bounds(self, audio):
-        """Sample offsets [0, cut1, ..., len(audio)], each chunk at most MAX_CHUNK_S.
-        A cut is judged over PAUSE_S of audio, not one 20 ms frame, which could be
-        the silence inside a word ("в Нём" came out as "в Н" that way)."""
-        import numpy as np
-
-        n = len(audio)
-        longest, shortest = int(self.MAX_CHUNK_S * SAMPLE_RATE), int(self.MIN_CHUNK_S * SAMPLE_RATE)
-        bounds = [0]
-        while n - bounds[-1] > longest:
-            start = bounds[-1]
-            window = audio[start + shortest: start + longest]
-            frames = window[: len(window) // self.FRAME * self.FRAME].reshape(-1, self.FRAME)
-            span = max(1, int(self.PAUSE_S * SAMPLE_RATE / self.FRAME))
-            energy = np.convolve(np.mean(frames ** 2, axis=1), np.ones(span) / span, mode="same")
-            bounds.append(start + shortest + int(np.argmin(energy)) * self.FRAME + self.FRAME // 2)
-        bounds.append(n)
-        return bounds
+    snapshot_download(repository)
 
 
-class StandIn:
-    """No model: one word per whole second of audio, every fourth ending a
-    sentence. For testing the app's side without the model's packages."""
+def engine_class(name: str):
+    """python/engines/<name>.py's Engine: one module per engine package."""
+    import importlib
 
-    WORDS = ["раз", "два", "три", "четыре"]
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    return importlib.import_module(f"engines.{name}").Engine
 
-    def load(self, header, audio, reply, check):
-        reply({"type": "progress", "progress": {"phase": "ready", "fraction": 1}})
-
-    def transcribe(self, header, audio, reply, check):
-        for second in range(len(audio) // SAMPLE_RATE):
-            check()
-            text = self.WORDS[second % 4] + ("." if second % 4 == 3 else "")
-            if second % 4 == 0:
-                text = text.capitalize()
-            reply({"type": "word", "text": text, "start": second + 0.1, "end": second + 0.6})
-
-
-ENGINES = {"gigaam": GigaAM, "stand-in": StandIn}
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in ENGINES:
-        sys.exit(f"usage: worker.py {{{'|'.join(ENGINES)}}}")
-    Worker(ENGINES[sys.argv[1]]()).run()
+    names = sorted(f[:-3] for f in os.listdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), "engines"))
+                   if f.endswith(".py") and not f.startswith("_"))
+    if len(sys.argv) != 2 or sys.argv[1] not in names:
+        sys.exit(f"usage: worker.py {{{'|'.join(names)}}}")
+    Worker(engine_class(sys.argv[1])()).run()

@@ -5,10 +5,8 @@ Swift and SwiftUI. Ported from the Python app (`~/projects/sts`), which stays
 the specification. The plan is [docs/hybrid-swift-python.md](docs/hybrid-swift-python.md).
 
 ```bash
-uv venv --python 3.12 .venv       # once: GigaAM's Python engine
-uv pip install --python .venv/bin/python -r python/requirements.txt
 build/make-app.sh                 # dist/Live Translate.app, ad-hoc signed
-build/make-app.sh --notarize      # signed with a Developer ID and notarized
+build/make-app.sh --notarize      # signed, notarized, and dist/LiveTranslate.zip for a release
 open "dist/Live Translate.app" --args --demo
 swift test
 ```
@@ -16,15 +14,20 @@ swift test
 Build with `make-app.sh`, not `swift run`: SwiftPM records the minimum macOS as
 the SDK version, and macOS then gives the app its old look, without Liquid
 Glass. The script records the real SDK. `--notarize` needs `build/signing.env`
-(copy `build/signing.env.example`).
+(copy `build/signing.env.example`). The build puts uv in the app: it takes
+`UV`, else `uv` on the PATH, else `~/.local/bin/uv`.
+
+People get the app from a GitHub release (the notarized zip) and need nothing
+else: no Python, Homebrew, git or developer tools. Apple silicon only (MLX).
 
 ## Layout
 
 | Target | Holds |
 |---|---|
-| `LiveTranslateKit` | The engine interfaces (`Engines.swift`), each model's fixes (`Fixes.swift`), the Python worker protocol (`WorkerProtocol.swift`) and its client (`PythonWorker.swift`), GigaAM's engine and adapter (`GigaAM.swift`), caption assembly (`Transcript.swift`, `TextClean.swift`), audio capture and Core Audio devices |
-| `python/worker.py` | A Python engine's worker: GigaAM-v4 on MLX (`gigaam`), or canned words (`stand-in`) |
-| `LiveTranslate` | The app: SwiftUI pages, the session, the menus |
+| `LiveTranslateKit` | The engine interfaces (`Engines.swift`), engine packages and their folder (`EnginePackages.swift`), setting one up (`EngineSetup.swift`), each package's fixes (`Fixes.swift`), the Python worker protocol (`WorkerProtocol.swift`) and its client (`PythonWorker.swift`), the recognizer's engine and adapter (`Recognition.swift`), caption assembly (`Transcript.swift`, `TextClean.swift`), audio capture and Core Audio devices |
+| `LiveTranslate` | The app: SwiftUI pages, the session, the engines on this Mac (`EngineCenter.swift`), the menus |
+| `python/worker.py` | The Python worker, standard library only: frames, requests, downloading weights |
+| `python/engines/` | One module per Python engine package: `gigaam_v4`, `stand_in` |
 
 The three layers of the plan: the **app** calls a model only through its
 **adapter**, which holds that model's fixes; the adapter calls the **engine**,
@@ -43,6 +46,11 @@ The main window is the **Live** page:
   **Stop** (⌥⌘1–3). These are the only controls of what runs: starting one
   starts those before it, stopping one stops those after it, and the app listens
   while any runs. Every launch starts with all stopped. **Stop All** is ⌘.
+- Under each card's name, its **engine**: a click lists the stage's engines,
+  each marked Not set up, Ready (set up), Loaded or Running. Choose another
+  while the stage is stopped; the one before is unloaded. The list also has
+  Load / Unload for the chosen engine, Set Up… for one that isn't, and Manage
+  Engines….
 - The Caption card has a microphone button and the Voice card a speaker
   button, each opening a popover to choose the input or output device; its
   refresh button looks for devices again and leaves the popover open; a thin bar under each shows its level.
@@ -55,30 +63,53 @@ on a second display. No network.
 
 **Settings** is a window of its own, with a sidebar:
 
-- **Caption**, **Translate**, **Voice** (⌃⌘1–3): a page for each stage:
-  - **Overview**: one card with the stage's Start / Stop and the model that runs
-    it (the engine it starts on, its state, Load), then a **Fixes** section:
-    that model's fixes, every one with its own switch, marked as a model
-    problem, an engine bug or not yet sorted.
-  - **Voices** (Voice only, a second tab): the voice library, empty until the
-    Qwen3-TTS engine runs.
-- **General**: target language, captions, audience display, Demo mode.
+- **General**: target language, captions, audience display, **Files** (where
+  everything the engines need is saved, default
+  `~/Library/Application Support/LiveTranslate`; Show in Finder, move it), and
+  Development (Demo mode, Show test engines).
+- **Caption**, **Translate**, **Voice** (⌃⌘1–3): a page for each stage, in tabs:
+  - **General**: the stage's Start / Stop and engine, its **Engines** (every
+    one this version knows, each turned on or off; one turned on is offered on
+    the Live page and gets a tab), and options that hold whatever the engine:
+    for Caption, when a sentence is final; for Voice, the voice library.
+  - **One tab per engine turned on**: Set Up (with its progress: Python, the
+    engine, the model), Load / Unload, Use for the stage, Remove…, its size
+    and license, then its **Fixes**, each with its own switch. Its own tweaks
+    go here too, as engines get them.
+
+## Engines
+
+An **engine package** is one model on one engine, kept on its own like a
+container: its own Python environment and its own copy of the weights, in
+`engines/<id>` of the folder chosen in General. A new version of a model
+(GigaAM-v3 → v4) or another model (Qwen3-TTS → another voice) comes as a new
+package in a new version of the app, beside the old one; the user sets it up
+from its tab, switches on the Live page, and removes the old one when done.
+The catalog is in `EnginePackages.swift`; bumping a package's `setup` number
+asks for it to be set up again.
+
+**Set Up** needs nothing on the Mac: uv, in the app, downloads a standalone
+Python (into `python/`) and the package's requirements (into its environment;
+prebuilt wheels or pure-Python archives, never git or a compiler), then the
+package's worker downloads its weights from Hugging Face. After that a worker
+runs offline. Moving the folder (General) makes each package need a quick Set
+Up again: its environment points at the old place, its weights moved with it.
+
+Today: **GigaAM-v4** for Caption (gigaam-mlx, MIT; about 476 MB) and **Test
+words** (Show test engines: no model, one word a second). Translate and Voice
+list MADLAD-400 and Qwen3-TTS as coming in a later version.
+
+For development, `LT_UV` and `LT_WORKER` point the app at another uv or
+worker script.
 
 ## Captions
 
-Caption runs GigaAM-v4 (RNN-T, the MLX port `gigaam-mlx`, MIT) on its Python
-engine: a worker process the app starts with the project's `.venv`, which
-`make-app.sh` records in the app (`LTPython`). The first Load downloads the
-weights, about 476 MB, from `aystream/GigaAM-v4-e2e-rnnt-mlx`. Start loads the
-model if it isn't, asks for the microphone, and listens to the chosen input at
-16 kHz. Every half second the audio not yet final is recognized again, and a
-sentence is locked once it ends with a mark and hasn't changed for 3 s, or
-after 7 s of nothing new (as in the Python app's `sts/transcript.py`). Stop
-locks whatever is still open.
+Start loads the chosen engine if it isn't, asks for the microphone, and listens
+to the chosen input at 16 kHz. Every half second the audio not yet final is
+recognized again, and a sentence is locked once it ends with a mark and hasn't
+changed for 3 s, or after 7 s of nothing new (both set in Caption's General
+tab; as in the Python app's `sts/transcript.py`). Stop locks whatever is still
+open.
 
-To run against another Python or script, or without the model:
-`LT_PYTHON`, `LT_WORKER`, and `LT_RECOGNIZER=stand-in` (one Russian word per
-second, no packages needed).
-
-Translate and Voice have no engines yet. **Demo mode** (General, or `--demo`)
-plays sample captions and translations to try the window with.
+**Demo mode** (General, or `--demo`) plays sample captions and translations to
+try the window without engines.

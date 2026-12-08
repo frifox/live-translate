@@ -32,6 +32,8 @@ public struct EnginePackage: Identifiable, Hashable, Sendable {
     public let runtime: Runtime?
     /// Shown only in Development mode.
     public let developer: Bool
+    /// The GPU memory it takes at its peak, loaded and working; 0 for none.
+    public var memoryBytes: Int64 = 0
 
     public struct Runtime: Hashable, Sendable {
         /// The Python it needs, downloaded by the app ("3.12").
@@ -67,6 +69,12 @@ public struct EnginePackage: Identifiable, Hashable, Sendable {
 
     public var available: Bool { runtime != nil }
 
+    /// "1,410 MB": always in MB, to compare engines at a glance; nil for none.
+    public var memorySize: String? {
+        guard memoryBytes > 0 else { return nil }
+        return (Double(memoryBytes) / 1_000_000).formatted(.number.precision(.fractionLength(0))) + " MB"
+    }
+
     /// "476 MB", "21 GB".
     public var weightsSize: String {
         ByteCountFormatter.string(fromByteCount: weightsBytes, countStyle: .file)
@@ -86,19 +94,23 @@ public enum EngineCatalog {
                        loadSteps: [.init("import", "Loading MLX"),
                                    .init("weights", "Reading the model into memory"),
                                    .init("warmup", "Warming up")]),
-        developer: false)
+        // Measured with MLX: 946 MB loaded, 1,410 MB at its peak (loading,
+        // and recognizing a 22 s chunk).
+        developer: false, memoryBytes: 1_410_000_000)
 
     public static let madlad = EnginePackage(
         id: "madlad-400-10b", model: .translation, name: "MADLAD-400-10B-MT",
         detail: "Translation, 10B parameters, bf16", engine: .swift, setup: 1,
         license: "Apache-2.0", source: URL(string: "https://huggingface.co/google/madlad400-10b-mt"),
-        weightsBytes: 21_000_000_000, runtime: nil, developer: false)
+        // Not runnable yet: its bf16 weights, plus a little.
+        weightsBytes: 21_000_000_000, runtime: nil, developer: false, memoryBytes: 22_000_000_000)
 
     public static let qwen3TTS = EnginePackage(
         id: "qwen3-tts-1.7b", model: .voice, name: "Qwen3-TTS",
         detail: "Voice, 1.7B parameters, presets and cloned voices", engine: .python, setup: 1,
         license: "Apache-2.0", source: URL(string: "https://huggingface.co/Qwen"),
-        weightsBytes: 4_500_000_000, runtime: nil, developer: false)
+        // Not runnable yet: its weights, plus a little.
+        weightsBytes: 4_500_000_000, runtime: nil, developer: false, memoryBytes: 5_000_000_000)
 
     /// No model: one Russian word per second. For trying setup and switching.
     public static let testWords = EnginePackage(

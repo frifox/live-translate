@@ -128,7 +128,14 @@ private struct EngineRow: View {
                     .opacity(chosen ? 1 : 0)
                     .frame(width: 14)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(package.name)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(package.name)
+                        // The memory it takes, to weigh engines against each other.
+                        if let memory = package.memorySize {
+                            Text(memory).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                                .help("Takes about \(memory) of GPU memory while it runs")
+                        }
+                    }
                     Text(package.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 6)

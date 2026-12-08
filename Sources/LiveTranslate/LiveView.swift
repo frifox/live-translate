@@ -302,6 +302,41 @@ private struct CaptionPane: View {
     }
 }
 
+/// A number field with its icon inside at the left: the text has its own room
+/// after the icon, so what's typed never runs under it.
+private struct IconNumberField: View {
+    let symbol: String
+    let label: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .help(label)
+            TextField(label, value: $value, format: .number)
+                .textFieldStyle(.plain)
+                .multilineTextAlignment(.trailing)
+                .focused($focused)
+                .onSubmit { value = min(max(value.rounded(), range.lowerBound), range.upperBound) }
+                .accessibilityLabel(label)
+        }
+        .padding(.horizontal, 6)
+        .frame(width: 62, height: 22)
+        .background(RoundedRectangle(cornerRadius: 5).fill(Color(nsColor: .textBackgroundColor)))
+        .overlay {
+            RoundedRectangle(cornerRadius: 5)
+                .strokeBorder(focused ? Color.accentColor : Color(nsColor: .separatorColor),
+                              lineWidth: focused ? 2 : 1)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { focused = true }
+    }
+}
+
 /// The settings keys of a pane: "pane.caption.size" and so on.
 private struct PaneKey {
     let font, size, spacing, perLine, console: String
@@ -470,19 +505,11 @@ private struct PaneSettings: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// A number in pixels, its icon in front: a field and a stepper.
+    /// A number in pixels, its icon inside the field: a field and a stepper.
     private func number(_ symbol: String, _ label: String, _ value: Binding<Double>,
                         _ range: ClosedRange<Double>) -> some View {
         HStack(spacing: 4) {
-            Image(systemName: symbol)
-                .foregroundStyle(.secondary)
-                .help(label)
-            TextField(label, value: value, format: .number)
-                .textFieldStyle(.roundedBorder)
-                .multilineTextAlignment(.trailing)
-                .frame(width: 40)
-                .onSubmit { value.wrappedValue = min(max(value.wrappedValue.rounded(), range.lowerBound), range.upperBound) }
-                .accessibilityLabel(label)
+            IconNumberField(symbol: symbol, label: label, value: value, range: range)
             Stepper(label, value: value, in: range, step: 1).labelsHidden()
         }
     }

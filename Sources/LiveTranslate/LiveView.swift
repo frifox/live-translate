@@ -375,11 +375,20 @@ private struct FontPopUp: NSViewRepresentable {
         button.action = #selector(Coordinator.chose(_:))
         button.menu?.delegate = context.coordinator
         context.coordinator.button = button
-        button.setContentHuggingPriority(.required, for: .horizontal)
+        // As wide as it's given, whatever names its menu holds: filled with
+        // every family when it opens, it would grow to the longest.
+        button.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        (button.cell as? NSPopUpButtonCell)?.lineBreakMode = .byTruncatingTail
         button.setAccessibilityLabel("Font")
         context.coordinator.fill(button.menu!, all: false)
         button.select(button.menu!.items.first { $0.representedObject as? String == selection })
         return button
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView button: NSPopUpButton,
+                      context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? 160, height: button.intrinsicContentSize.height)
     }
 
     func updateNSView(_ button: NSPopUpButton, context: Context) {

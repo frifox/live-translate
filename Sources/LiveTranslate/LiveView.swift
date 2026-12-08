@@ -161,8 +161,8 @@ private struct CaptionPane: View {
         heard = texts
         heardPending = pending
         let key = PaneKey(stage)
-        _font = AppStorage(wrappedValue: PaneFont.system.rawValue, key.font)
-        _size = AppStorage(wrappedValue: 15, key.size)
+        _font = AppStorage(wrappedValue: "Arial", key.font)
+        _size = AppStorage(wrappedValue: 20, key.size)
         _spacing = AppStorage(wrappedValue: 10, key.spacing)
         _perLine = AppStorage(wrappedValue: true, key.perLine)
         _console = AppStorage(wrappedValue: false, key.console)

@@ -17,7 +17,11 @@ struct LiveTranslateApp: App {
                 .environment(navigation)
                 .environment(devices)
                 .frame(minWidth: 760, minHeight: 520)
-                .onAppear { devices.watch() }
+                .onAppear {
+                    devices.watch()
+                    // Ready before a pane's gear is first opened.
+                    FontList.shared.load()
+                }
         }
         .defaultSize(width: 1000, height: 720)
         .commands { AppCommands(navigation: navigation, session: session) }

@@ -172,106 +172,109 @@ private struct CaptionPane: View {
 
     var body: some View {
         let on = session.isOn(stage)
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: stage.symbol).foregroundStyle(.secondary)
-                Text(language).font(.headline)
-                Spacer()
-                if stage == .caption {
-                    Button { configuring.toggle() } label: {
-                        Image(systemName: "gearshape").foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.borderless)
-                    .handCursor()
-                    .help("Text and console for this pane")
-                    .accessibilityLabel("\(stage.rawValue) pane settings")
-                    .popover(isPresented: $configuring, arrowEdge: .bottom) {
-                        PaneSettings(font: $font, size: $size, perLine: $perLine,
-                                     showPending: $showPending, console: $console)
-                    }
-                } else {
-                    Text(texts.count, format: .number)
-                        .font(.callout.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .help("Sentences")
-                }
-            }
-            ScrollViewReader { reader in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        if perLine {
-                            ForEach(Array(texts.enumerated()), id: \.offset) { _, text in
-                                Text(text)
-                            }
-                        } else if !texts.isEmpty {
-                            Text(texts.joined(separator: " "))
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: stage.symbol).foregroundStyle(.secondary)
+                    Text(language).font(.headline)
+                    Spacer()
+                    if stage == .caption {
+                        Button { configuring.toggle() } label: {
+                            Image(systemName: "gearshape").foregroundStyle(.secondary)
                         }
-                        // Captions only: the rule always closes the final text.
-                        if stage == .caption && !texts.isEmpty { Divider() }
-                        if showPending && !pending.isEmpty {
-                            if perLine {
-                                ForEach(Array(pending.enumerated()), id: \.offset) { _, text in
-                                    Text(text).foregroundStyle(.secondary)
-                                }
-                            } else {
-                                Text(pending.joined(separator: " ")).foregroundStyle(.secondary)
-                            }
-                        }
-                        Color.clear.frame(height: 1).id("end")
-                    }
-                    .font(PaneFont.font(font, size: size))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    // Stopped: kept, faded under "stopped", still scrollable.
-                    .opacity(on ? 1 : 0.25)
-                    .background {
-                        GeometryReader { content in
-                            Color.clear.preference(key: ScrollPlace.self,
-                                                   value: content.frame(in: .named(space)))
-                        }
-                    }
-                }
-                .coordinateSpace(name: space)
-                .background { GeometryReader { Color.clear.preference(key: ViewportHeight.self, value: $0.size.height) } }
-                .onPreferenceChange(ViewportHeight.self) { viewport = $0 }
-                .onPreferenceChange(ScrollPlace.self) { place in
-                    // Only a scroll (the user's, or ours to the end) moves the
-                    // top of the text: new text alone doesn't change whether
-                    // the pane follows.
-                    if place.minY != top {
-                        top = place.minY
-                        following = place.maxY <= viewport + 24
-                    }
-                }
-                .onChange(of: texts.count) { _, count in
-                    // A new session (cleared text) follows again.
-                    if count == 0 { following = true }
-                    if following { reader.scrollTo("end", anchor: .bottom) }
-                }
-                .onChange(of: pending) { if following { reader.scrollTo("end", anchor: .bottom) } }
-                .overlay(alignment: .bottomTrailing) {
-                    if !following && !texts.isEmpty {
-                        Button {
-                            following = true
-                            withAnimation(.snappy) { reader.scrollTo("end", anchor: .bottom) }
-                        } label: {
-                            Label("Latest", systemImage: "arrow.down")
-                        }
-                        .glassButton()
+                        .buttonStyle(.borderless)
                         .handCursor()
-                        .help("Go to the newest text, and follow it again")
-                        .padding(4)
-                        .transition(.opacity)
+                        .help("Text and console for this pane")
+                        .accessibilityLabel("\(stage.rawValue) pane settings")
+                        .popover(isPresented: $configuring, arrowEdge: .bottom) {
+                            PaneSettings(font: $font, size: $size, perLine: $perLine,
+                                         showPending: $showPending, console: $console)
+                        }
+                    } else {
+                        Text(texts.count, format: .number)
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .help("Sentences")
                     }
                 }
-                .animation(.snappy, value: following)
+                ScrollViewReader { reader in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 10) {
+                            if perLine {
+                                ForEach(Array(texts.enumerated()), id: \.offset) { _, text in
+                                    Text(text)
+                                }
+                            } else if !texts.isEmpty {
+                                Text(texts.joined(separator: " "))
+                            }
+                            // Captions only: the rule always closes the final text.
+                            if stage == .caption && !texts.isEmpty { Divider() }
+                            if showPending && !pending.isEmpty {
+                                if perLine {
+                                    ForEach(Array(pending.enumerated()), id: \.offset) { _, text in
+                                        Text(text).foregroundStyle(.secondary)
+                                    }
+                                } else {
+                                    Text(pending.joined(separator: " ")).foregroundStyle(.secondary)
+                                }
+                            }
+                            Color.clear.frame(height: 1).id("end")
+                        }
+                        .font(PaneFont.font(font, size: size))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        // Stopped: kept, faded under "stopped", still scrollable.
+                        .opacity(on ? 1 : 0.25)
+                        .background {
+                            GeometryReader { content in
+                                Color.clear.preference(key: ScrollPlace.self,
+                                                       value: content.frame(in: .named(space)))
+                            }
+                        }
+                    }
+                    .coordinateSpace(name: space)
+                    .background { GeometryReader { Color.clear.preference(key: ViewportHeight.self, value: $0.size.height) } }
+                    .onPreferenceChange(ViewportHeight.self) { viewport = $0 }
+                    .onPreferenceChange(ScrollPlace.self) { place in
+                        // Only a scroll (the user's, or ours to the end) moves the
+                        // top of the text: new text alone doesn't change whether
+                        // the pane follows.
+                        if place.minY != top {
+                            top = place.minY
+                            following = place.maxY <= viewport + 24
+                        }
+                    }
+                    .onChange(of: texts.count) { _, count in
+                        // A new session (cleared text) follows again.
+                        if count == 0 { following = true }
+                        if following { reader.scrollTo("end", anchor: .bottom) }
+                    }
+                    .onChange(of: pending) { if following { reader.scrollTo("end", anchor: .bottom) } }
+                    .overlay(alignment: .bottomTrailing) {
+                        if !following && !texts.isEmpty {
+                            Button {
+                                following = true
+                                withAnimation(.snappy) { reader.scrollTo("end", anchor: .bottom) }
+                            } label: {
+                                Label("Latest", systemImage: "arrow.down")
+                            }
+                            .glassButton()
+                            .handCursor()
+                            .help("Go to the newest text, and follow it again")
+                            .padding(4)
+                            .transition(.opacity)
+                        }
+                    }
+                    .animation(.snappy, value: following)
+                }
             }
+            .padding(16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            // The pane's footer, edge to edge.
             if stage == .caption && console {
                 EngineConsole(lines: session.engines.chosen(.recognition)
                     .flatMap { session.engines.consoles[$0.id] } ?? [])
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .overlay {
             if !on {
                 PausedOverlay(stage: stage)
@@ -321,7 +324,26 @@ private enum PaneFont: String, CaseIterable {
         }
     }
 
-    static let families = NSFontManager.shared.availableFontFamilies.filter { !$0.hasPrefix(".") }
+}
+
+/// The installed font families, listed once, off the main thread, at launch:
+/// listing them takes a moment, which opening the gear's popover mustn't.
+@MainActor @Observable
+final class FontList {
+    static let shared = FontList()
+    private(set) var families: [String] = []
+    private var loading = false
+
+    func load() {
+        guard !loading else { return }
+        loading = true
+        Task {
+            let families = await Task.detached(priority: .utility) {
+                NSFontManager.shared.availableFontFamilies.filter { !$0.hasPrefix(".") }
+            }.value
+            self.families = families
+        }
+    }
 }
 
 /// The gear's popover: how a pane sets its text, and its console.
@@ -336,25 +358,24 @@ private struct PaneSettings: View {
         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
             GridRow {
                 Text("Font")
-                Picker("Font", selection: $font) {
-                    ForEach(PaneFont.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
-                    Divider()
-                    ForEach(PaneFont.families, id: \.self) { Text($0).tag($0) }
-                }
-                .labelsHidden()
-                .fixedSize()
-                .gridColumnAlignment(.trailing)
-            }
-            GridRow {
-                Text("Size (px)")
                 HStack(spacing: 6) {
+                    Picker("Font", selection: $font) {
+                        ForEach(PaneFont.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
+                        Divider()
+                        ForEach(FontList.shared.families, id: \.self) { Text($0).tag($0) }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
                     TextField("Size", value: $size, format: .number)
                         .textFieldStyle(.roundedBorder)
                         .multilineTextAlignment(.trailing)
-                        .frame(width: 52)
+                        .frame(width: 44)
                         .onSubmit { size = min(max(size.rounded(), 8), 96) }
+                        .accessibilityLabel("Size in pixels")
                     Stepper("Size", value: $size, in: 8 ... 96, step: 1).labelsHidden()
+                    Text("px").foregroundStyle(.secondary)
                 }
+                .gridColumnAlignment(.trailing)
             }
             Divider().gridCellColumns(2)
             row("1 sentence per line", $perLine)
@@ -380,12 +401,13 @@ private struct PaneSettings: View {
     }
 }
 
-/// The engine's output, newest at the bottom: a pane's footer.
+/// The engine's output, newest at the bottom: a pane's footer, as wide as
+/// the pane, its lower corners rounded with it.
 private struct EngineConsole: View {
     let lines: [String]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(spacing: 0) {
             Divider()
             ScrollViewReader { reader in
                 ScrollView {
@@ -402,14 +424,16 @@ private struct EngineConsole: View {
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
-                    .padding(8)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
                 }
                 .frame(height: 110)
-                .background(.black.opacity(0.2), in: RoundedRectangle(cornerRadius: 8))
                 .onAppear { reader.scrollTo("end", anchor: .bottom) }
                 .onChange(of: lines.count) { reader.scrollTo("end", anchor: .bottom) }
             }
         }
+        .background(.black.opacity(0.2))
+        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 20, bottomTrailingRadius: 20, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Engine console")
     }

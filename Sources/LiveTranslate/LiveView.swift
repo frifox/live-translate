@@ -451,14 +451,18 @@ private struct PaneSettings: View {
 
     private func row(_ title: String, _ isOn: Binding<Bool>, detail: String? = nil) -> some View {
         GridRow {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                if let detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
+            // The switch first, at the left edge, then what it is.
+            HStack(alignment: .top, spacing: 10) {
+                Toggle(title, isOn: isOn)
+                    .labelsHidden()
+                    .toggleStyle(GreenSwitch())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                    if let detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
+                }
+                Spacer(minLength: 0)
             }
-            Toggle(title, isOn: isOn)
-                .labelsHidden()
-                .toggleStyle(GreenSwitch())
-                .gridColumnAlignment(.trailing)
+            .gridCellColumns(2)
         }
     }
 }

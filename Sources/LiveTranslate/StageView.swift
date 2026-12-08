@@ -300,27 +300,30 @@ private struct PackageCard: View {
                         fromByteCount: engines.size(package), countStyle: .file), name: "On this Mac")
                 }
                 Spacer()
-                let folder = engines.store.folder(package)
-                if FileManager.default.fileExists(atPath: folder.path) {
-                    Button("Show in Finder") { NSWorkspace.shared.open(folder) }
-                        .glassButton()
-                        .help(folder.path)
-                }
-                if setUp || status == .stale || engines.error(package) != nil {
-                    Button("Remove", role: .destructive) { removing = true }
-                        .glassButton()
-                        .disabled(status == .inUse || status.busy)
-                        .help("Delete its files from this Mac")
-                }
-                if !setUp && engines.activity(package)?.running != true {
-                    Button(status == .stale ? "Reinstall" : "Install") { engines.setUp(package) }
-                        .glassButton(prominent: true)
-                        .disabled(engines.moving)
-                        .help(status == .stale
-                              ? "Made by an older version, before the files moved, or its model has gone: "
-                                + "quick if the model is still there"
-                              : "Downloads Python, the engine and the model"
-                                + (package.weightsBytes > 0 ? " (about \(package.weightsSize))" : ""))
+                // Close together: they act on the same files.
+                HStack(spacing: 8) {
+                    let folder = engines.store.folder(package)
+                    if FileManager.default.fileExists(atPath: folder.path) {
+                        Button("Show in Finder") { NSWorkspace.shared.open(folder) }
+                            .glassButton()
+                            .help(folder.path)
+                    }
+                    if setUp || status == .stale || engines.error(package) != nil {
+                        Button("Uninstall", role: .destructive) { removing = true }
+                            .glassButton()
+                            .disabled(status == .inUse || status.busy)
+                            .help("Delete its files from this Mac")
+                    }
+                    if !setUp && engines.activity(package)?.running != true {
+                        Button(status == .stale ? "Reinstall" : "Install") { engines.setUp(package) }
+                            .glassButton(prominent: true)
+                            .disabled(engines.moving)
+                            .help(status == .stale
+                                  ? "Made by an older version, before the files moved, or its model has gone: "
+                                    + "quick if the model is still there"
+                                  : "Downloads Python, the engine and the model"
+                                    + (package.weightsBytes > 0 ? " (about \(package.weightsSize))" : ""))
+                    }
                 }
             }
             // Only when there is something to show: a run, an error, or the token tip.
@@ -331,19 +334,8 @@ private struct PackageCard: View {
         }
         .padding(16)
         .glassCard()
-        .confirmationDialog("Remove \(package.name)?", isPresented: $removing) {
-            Button("Remove Engine", role: .destructive) { Task { await engines.remove(package) } }
-            if engines.modelSize(package) > 0 {
-                Button("Remove Engine and Model", role: .destructive) {
-                    Task { await engines.remove(package, model: true) }
-                }
-            }
-        } message: {
-            let model = engines.modelSize(package)
-            Text("Its Python and engine are deleted from this Mac."
-                 + (model > 0 ? " Its model (\(ByteCountFormatter.string(fromByteCount: model, countStyle: .file))) "
-                    + "is in Hugging Face's cache, which other apps may use: keep it to install again "
-                    + "without downloading it." : ""))
+        .sheet(isPresented: $removing) {
+            UninstallSheet(package: package, engines: engines)
         }
     }
 
@@ -368,5 +360,56 @@ private struct PackageCard: View {
                 }
             }
         }
+    }
+}
+
+/// Asks before uninstalling an engine; its model goes too unless unticked.
+private struct UninstallSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let package: EnginePackage
+    let engines: EngineCenter
+    @State private var deleteModel = true
+
+    var body: some View {
+        let model = engines.modelSize(package)
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Uninstall \(package.name)?").font(.headline)
+            Text("Its Python and engine are deleted from this Mac.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if model > 0 {
+                Toggle(isOn: $deleteModel) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Also delete models from Hugging Face cache")
+                        Text("\(ByteCountFormatter.string(fromByteCount: model, countStyle: .file)). Other apps may use it; "
+                             + "kept, installing again needs no download.")
+                            .font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .toggleStyle(.checkbox)
+            }
+            HStack(spacing: 10) {
+                Button(role: .cancel) { dismiss() } label: {
+                    Text("Cancel").frame(maxWidth: .infinity)
+                }
+                .keyboardShortcut(.cancelAction)
+                .buttonStyle(.bordered)
+                Button(role: .destructive) {
+                    let model = deleteModel && model > 0
+                    dismiss()
+                    Task { await engines.remove(package, model: model) }
+                } label: {
+                    Text("Delete").frame(maxWidth: .infinity)
+                }
+                .keyboardShortcut(.defaultAction)
+                .buttonStyle(.borderedProminent)
+                .tint(.appRed)
+            }
+            .controlSize(.large)
+            .padding(.top, 4)
+        }
+        .padding(20)
+        .frame(width: 340)
     }
 }

@@ -846,6 +846,8 @@ private struct EngineConsole: View {
     let stage: Stage
     let engine: String?
     let lines: [String]
+    /// Just copied: a tick in place of the copy icon for a moment.
+    @State private var copied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -853,6 +855,26 @@ private struct EngineConsole: View {
             HStack(spacing: 6) {
                 Image(systemName: stage.symbol)
                 Text([stage.rawValue, engine].compactMap { $0 }.joined(separator: " · "))
+                Spacer()
+                // All of the output, to paste elsewhere.
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)
+                    copied = true
+                } label: {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        .frame(width: 14, height: 14)
+                }
+                .buttonStyle(.borderless)
+                .handCursor()
+                .disabled(lines.isEmpty)
+                .help("Copy the output")
+                .accessibilityLabel("Copy \(stage.rawValue) console output")
+                .task(id: copied) {
+                    guard copied else { return }
+                    try? await Task.sleep(for: .seconds(1.5))
+                    copied = false
+                }
             }
             .font(.caption.weight(.semibold))
             .foregroundStyle(.secondary)

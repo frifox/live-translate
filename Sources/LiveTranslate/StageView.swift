@@ -306,9 +306,18 @@ private struct PackageCard: View {
                         .glassButton()
                         .help(folder.path)
                 }
+                if setUp || status == .stale || engines.error(package) != nil {
+                    Button("Remove", role: .destructive) { removing = true }
+                        .glassButton()
+                        .disabled(status == .inUse || status.busy)
+                        .help("Delete its files from this Mac")
+                }
             }
-            Divider()
-            actions(engines, status, setUp)
+            // Only when there is something to show: a run, an error, or Set Up.
+            if engines.activity(package) != nil || engines.error(package) != nil || !setUp {
+                Divider()
+                actions(engines, status, setUp)
+            }
         }
         .padding(16)
         .glassCard()
@@ -332,8 +341,8 @@ private struct PackageCard: View {
                     if let error = engines.error(package), engines.activity(package)?.failed != true {
                         ErrorLabel(error)
                     }
-                    HStack(spacing: 10) {
-                        if !setUp {
+                    if !setUp {
+                        HStack(spacing: 10) {
                             Button(status == .stale ? "Set Up Again" : "Set Up") { engines.setUp(package) }
                                 .glassButton(prominent: true)
                                 .disabled(engines.moving)
@@ -343,13 +352,6 @@ private struct PackageCard: View {
                                     + (package.weightsBytes > 0 ? " (about \(package.weightsSize))" : "")
                                     + ". Nothing is installed outside the app's folder.")
                                 .font(.callout).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        if setUp || status == .stale || engines.error(package) != nil {
-                            Button("Remove…", role: .destructive) { removing = true }
-                                .glassButton()
-                                .disabled(status == .inUse || status.busy)
-                                .help("Delete its files from this Mac")
                         }
                     }
                 }

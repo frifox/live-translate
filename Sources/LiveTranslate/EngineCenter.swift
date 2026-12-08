@@ -294,12 +294,12 @@ final class EngineCenter {
 
     /// Deletes its environment; its model too if `model` (the model is in
     /// Hugging Face's cache, which other apps may share). Not while it runs.
-    func remove(_ package: EnginePackage, model: Bool = false) async {
+    func remove(_ package: EnginePackage, engine: Bool = true, model: Bool = false) async {
         guard !inUse.contains(package.id) else { return }
         setups[package.id]?.cancel()
         await unload(package)
         do {
-            try store.remove(package, model: model)
+            try store.remove(package, engine: engine, model: model)
             errors[package.id] = nil
         } catch {
             errors[package.id] = "Could not remove its files: \(error.localizedDescription)"

@@ -202,10 +202,10 @@ public struct EngineStore: Sendable {
         try data.write(to: record(package), options: .atomic)
     }
 
-    /// Deletes its environment and setup; its model too if `model`, which
-    /// other apps may share.
-    public func remove(_ package: EnginePackage, model: Bool = false) throws {
-        var folders = [folder(package)]
+    /// Deletes its environment and setup if `engine`; its model if `model`,
+    /// which other apps may share.
+    public func remove(_ package: EnginePackage, engine: Bool = true, model: Bool = false) throws {
+        var folders = engine ? [folder(package)] : []
         if model, let weights = weights(package) { folders.append(weights) }
         for folder in folders where FileManager.default.fileExists(atPath: folder.path) {
             try FileManager.default.removeItem(at: folder)

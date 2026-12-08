@@ -357,40 +357,29 @@ private struct PackageCard: View {
     }
 }
 
-/// Asks before uninstalling an engine; its model goes too unless unticked.
+/// Asks before uninstalling an engine: its files and its model, each ticked
+/// to go.
 private struct UninstallSheet: View {
     @Environment(\.dismiss) private var dismiss
     let package: EnginePackage
     let engines: EngineCenter
+    @State private var deleteEngine = true
     @State private var deleteModel = true
 
     var body: some View {
         let model = engines.modelSize(package)
+        let engine = FileManager.default.fileExists(atPath: engines.store.folder(package).path)
+            ? engines.size(package) - model : 0
+        let deletes = (deleteEngine && engine > 0) || (deleteModel && model > 0)
         VStack(alignment: .leading, spacing: 14) {
             Text("Uninstall \(package.name)?").font(.headline)
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
-                GridRow {
-                    Text("Engine files:")
-                    Text(Self.size(engines.size(package) - model)).monospacedDigit()
-                }
-                if model > 0 {
-                    GridRow {
-                        Text("Model cache:")
-                        Text(Self.size(model)).monospacedDigit()
-                    }
-                }
+            if engine > 0 {
+                choice("Delete Engine", size: engine, note: "Python and packages, in the app's folder",
+                       isOn: $deleteEngine)
             }
-            .foregroundStyle(.secondary)
             if model > 0 {
-                Toggle(isOn: $deleteModel) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Also delete model files.")
-                        Text("NOTE: other apps may be using the files")
-                            .font(.callout).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .toggleStyle(.checkbox)
+                choice("Delete Model", size: model, note: "NOTE: other apps may be using the files",
+                       isOn: $deleteModel)
             }
             HStack(spacing: 10) {
                 Button(role: .cancel) { dismiss() } label: {
@@ -399,15 +388,16 @@ private struct UninstallSheet: View {
                 .keyboardShortcut(.cancelAction)
                 .buttonStyle(.bordered)
                 Button(role: .destructive) {
-                    let model = deleteModel && model > 0
+                    let (engineGoes, modelGoes) = (deleteEngine && engine > 0, deleteModel && model > 0)
                     dismiss()
-                    Task { await engines.remove(package, model: model) }
+                    Task { await engines.remove(package, engine: engineGoes, model: modelGoes) }
                 } label: {
                     Text("Delete").frame(maxWidth: .infinity)
                 }
                 .keyboardShortcut(.defaultAction)
                 .buttonStyle(.borderedProminent)
                 .tint(.appRed)
+                .disabled(!deletes)
             }
             .controlSize(.large)
             .padding(.top, 4)
@@ -416,8 +406,22 @@ private struct UninstallSheet: View {
         .frame(width: 340)
     }
 
-    private static func size(_ bytes: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: max(bytes, 0), countStyle: .file)
+    /// A checkbox with its size and a line on what it is.
+    private func choice(_ title: String, size: Int64, note: String, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text(title)
+                    Spacer()
+                    Text(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
+                        .monospacedDigit().foregroundStyle(.secondary)
+                }
+                Text(note)
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .toggleStyle(.checkbox)
     }
 }
 

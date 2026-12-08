@@ -87,6 +87,13 @@ final class EngineStoreTests: XCTestCase {
         try FileManager.default.createDirectory(at: snapshot, withIntermediateDirectories: true)
         FileManager.default.createFile(atPath: snapshot.appendingPathComponent("w").path, contents: Data(count: 10))
         XCTAssertEqual(store.installed(package), .yes)
+        // The model alone: the engine stays, and needs it again.
+        try store.remove(package, engine: false, model: true)
+        XCTAssertFalse(store.hasWeights(package))
+        XCTAssertTrue(FileManager.default.isExecutableFile(atPath: store.python(package).path))
+        XCTAssertEqual(store.installed(package), .stale)
+        try FileManager.default.createDirectory(at: snapshot, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: snapshot.appendingPathComponent("w").path, contents: Data(count: 10))
         // Removing the engine keeps the model; asked, removes it too.
         try store.remove(package)
         XCTAssertTrue(store.hasWeights(package))

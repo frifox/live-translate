@@ -346,6 +346,68 @@ final class FontList {
     }
 }
 
+/// A pop-up of the pane fonts: the system's designs, then every installed
+/// family. Only the designs and the chosen font are in its menu until it
+/// opens; the families are added then, as AppKit asks for them.
+private struct FontPopUp: NSViewRepresentable {
+    @Binding var selection: String
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSPopUpButton {
+        let button = NSPopUpButton(frame: .zero, pullsDown: false)
+        button.target = context.coordinator
+        button.action = #selector(Coordinator.chose(_:))
+        button.menu?.delegate = context.coordinator
+        context.coordinator.button = button
+        button.setContentHuggingPriority(.required, for: .horizontal)
+        button.setAccessibilityLabel("Font")
+        context.coordinator.fill(button.menu!, all: false)
+        button.select(button.menu!.items.first { $0.representedObject as? String == selection })
+        return button
+    }
+
+    func updateNSView(_ button: NSPopUpButton, context: Context) {
+        context.coordinator.parent = self
+        if button.selectedItem?.representedObject as? String != selection {
+            context.coordinator.fill(button.menu!, all: false)
+            button.select(button.menu!.items.first { $0.representedObject as? String == selection })
+        }
+    }
+
+    @MainActor final class Coordinator: NSObject, NSMenuDelegate {
+        var parent: FontPopUp
+        weak var button: NSPopUpButton?
+        init(_ parent: FontPopUp) { self.parent = parent }
+
+        /// The designs, a line, then every family (`all`) or only the chosen one.
+        func fill(_ menu: NSMenu, all: Bool) {
+            menu.removeAllItems()
+            for design in PaneFont.allCases { menu.addItem(item(design.title, design.rawValue)) }
+            menu.addItem(.separator())
+            let families = all ? FontList.shared.families
+                : (PaneFont(rawValue: parent.selection) == nil ? [parent.selection] : [])
+            for family in families { menu.addItem(item(family, family)) }
+        }
+
+        private func item(_ title: String, _ value: String) -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.representedObject = value
+            return item
+        }
+
+        func menuNeedsUpdate(_ menu: NSMenu) {
+            guard menu.items.count < PaneFont.allCases.count + 1 + FontList.shared.families.count else { return }
+            fill(menu, all: true)
+            button?.select(menu.items.first { $0.representedObject as? String == parent.selection })
+        }
+
+        @objc func chose(_ sender: NSPopUpButton) {
+            if let value = sender.selectedItem?.representedObject as? String { parent.selection = value }
+        }
+    }
+}
+
 /// The gear's popover: how a pane sets its text, and its console.
 private struct PaneSettings: View {
     @Binding var font: String
@@ -360,14 +422,10 @@ private struct PaneSettings: View {
                 // One cell across both columns: everything from the left.
                 HStack(spacing: 6) {
                     Text("Font").padding(.trailing, 6)
-                    Picker("Font", selection: $font) {
-                        ForEach(PaneFont.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
-                        Divider()
-                        ForEach(FontList.shared.families, id: \.self) { Text($0).tag($0) }
-                    }
-                    .labelsHidden()
-                    // A set width: a long font name doesn't resize the popover.
-                    .frame(width: 160, alignment: .leading)
+                    // AppKit's pop-up, its long list of fonts made only when
+                    // it opens: built up front, it held up the popover.
+                    FontPopUp(selection: $font)
+                        .frame(width: 160, alignment: .leading)
                     TextField("Size", value: $size, format: .number)
                         .textFieldStyle(.roundedBorder)
                         .multilineTextAlignment(.trailing)

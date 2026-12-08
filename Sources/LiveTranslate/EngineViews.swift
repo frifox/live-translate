@@ -34,6 +34,28 @@ struct EngineMenu: View {
     }
 }
 
+/// Whether the stage's engine console shows under the captions: each stage
+/// its own, so up to three at once.
+private struct ConsoleToggle: View {
+    @AppStorage private var shown: Bool
+    let stage: Stage
+
+    init(stage: Stage) {
+        self.stage = stage
+        _shown = AppStorage(wrappedValue: false, SettingKey.console(stage))
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Toggle("Console", isOn: $shown)
+                .labelsHidden()
+                .toggleStyle(GreenSwitch())
+            Text("Console")
+        }
+        .help("The engine's output, under the captions")
+    }
+}
+
 /// The popover: the enabled engines, the chosen one ticked, each with Load or
 /// Unload in place of its state when it has one; a way to the stage's Settings.
 private struct EngineList: View {
@@ -69,6 +91,7 @@ private struct EngineList: View {
             }
             Divider()
             HStack {
+                ConsoleToggle(stage: stage)
                 Spacer()
                 Button("Manage Engines…") { settings(.general) }
                     .glassButton()

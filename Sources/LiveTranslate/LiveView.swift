@@ -148,7 +148,11 @@ private struct CaptionCard: View {
     @AppStorage private var size: Double
     @AppStorage private var spacing: Double
     @AppStorage private var perLine: Bool
-    @AppStorage private var console: Bool
+    /// The stages whose engine consoles show, each its own toggle (in its
+    /// engine menu).
+    @AppStorage(SettingKey.console(.caption)) private var captionConsole = false
+    @AppStorage(SettingKey.console(.translate)) private var translateConsole = false
+    @AppStorage(SettingKey.console(.voice)) private var voiceConsole = false
     @Binding var configuring: Bool
     @Binding var trying: String?
 
@@ -160,7 +164,10 @@ private struct CaptionCard: View {
         _size = AppStorage(wrappedValue: 20, key.size)
         _spacing = AppStorage(wrappedValue: 10, key.spacing)
         _perLine = AppStorage(wrappedValue: true, key.perLine)
-        _console = AppStorage(wrappedValue: false, key.console)
+    }
+    private var consoles: [Stage] {
+        [(Stage.caption, captionConsole), (.translate, translateConsole), (.voice, voiceConsole)]
+            .filter(\.1).map(\.0)
     }
     /// Kept at the newest text while true: scrolling up to read stops it,
     /// scrolling back to the end starts it again.
@@ -317,9 +324,24 @@ private struct CaptionCard: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             // The card's footer, edge to edge.
-            if console {
-                EngineConsole(lines: session.engines.chosen(.recognition)
-                    .flatMap { session.engines.consoles[$0.id] } ?? [])
+            let consoles = consoles
+            if !consoles.isEmpty {
+                // Side by side, a line between each.
+                VStack(spacing: 0) {
+                    Divider()
+                    HStack(spacing: 0) {
+                        ForEach(Array(consoles.enumerated()), id: \.element) { index, stage in
+                            if index > 0 { Divider() }
+                            let engine = session.engines.chosen(stage.model)
+                            EngineConsole(stage: stage, engine: engine?.name,
+                                          lines: engine.flatMap { session.engines.consoles[$0.id] } ?? [])
+                        }
+                    }
+                    .frame(height: 130)
+                }
+                .background(.black.opacity(0.2))
+                .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 20, bottomTrailingRadius: 20,
+                                                  style: .continuous))
             }
         }
         .glassCard()
@@ -339,11 +361,11 @@ private struct CaptionCard: View {
                 }
                 .buttonStyle(.borderless)
                 .handCursor()
-                .help("Text and console for the panes")
+                .help("How the panes show their text")
                 .accessibilityLabel("Pane settings")
                 .popover(isPresented: $configuring, arrowEdge: .bottom) {
                     PaneSettings(font: $font, trying: $trying, size: $size, spacing: $spacing, perLine: $perLine,
-                                 showPending: $showPending, console: $console)
+                                 showPending: $showPending)
                 }
             }
         }
@@ -570,14 +592,13 @@ private struct SmallScroller: NSViewRepresentable {
 
 /// The settings keys of a pane: "pane.caption.size" and so on.
 private struct PaneKey {
-    let font, size, spacing, perLine, console: String
+    let font, size, spacing, perLine: String
     init(_ stage: Stage) {
         let base = "pane.\(stage.rawValue.lowercased())."
         font = base + "font"
         size = base + "size"
         spacing = base + "spacing"
         perLine = base + "perLine"
-        console = base + "console"
     }
 }
 
@@ -752,7 +773,7 @@ private struct FontPopUp: NSViewRepresentable {
     }
 }
 
-/// The gear's popover: how a pane sets its text, and its console.
+/// The gear's popover: how the panes set their text.
 private struct PaneSettings: View {
     @Binding var font: String
     @Binding var trying: String?
@@ -760,7 +781,6 @@ private struct PaneSettings: View {
     @Binding var spacing: Double
     @Binding var perLine: Bool
     @Binding var showPending: Bool
-    @Binding var console: Bool
 
     var body: some View {
         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
@@ -786,7 +806,6 @@ private struct PaneSettings: View {
             }
             row("1 sentence per line", $perLine)
             row("Show unfinished captions", $showPending)
-            row("Console", $console, detail: "The engine's output, under the captions")
         }
         .padding(16)
         // A set width, so nothing chosen in it resizes it; as tall as it needs.
@@ -824,11 +843,21 @@ private struct PaneSettings: View {
 /// The engine's output, newest at the bottom: a pane's footer, as wide as
 /// the pane, its lower corners rounded with it.
 private struct EngineConsole: View {
+    let stage: Stage
+    let engine: String?
     let lines: [String]
 
     var body: some View {
-        VStack(spacing: 0) {
-            Divider()
+        VStack(alignment: .leading, spacing: 0) {
+            // Whose output: the stage, and its engine.
+            HStack(spacing: 6) {
+                Image(systemName: stage.symbol)
+                Text([stage.rawValue, engine].compactMap { $0 }.joined(separator: " · "))
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
             ScrollViewReader { reader in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 1) {
@@ -845,17 +874,15 @@ private struct EngineConsole: View {
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 6)
                 }
-                .frame(height: 110)
                 .onAppear { reader.scrollTo("end", anchor: .bottom) }
                 .onChange(of: lines.count) { reader.scrollTo("end", anchor: .bottom) }
             }
         }
-        .background(.black.opacity(0.2))
-        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 20, bottomTrailingRadius: 20, style: .continuous))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Engine console")
+        .accessibilityLabel("\(stage.rawValue) engine console")
     }
 }
 

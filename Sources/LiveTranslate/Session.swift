@@ -48,6 +48,8 @@ enum SettingKey {
     static let input = "inputDevice"
     static let output = "outputDevice"
     static let demo = "demoMode"
+    /// Whether the stage's engine console shows under the captions.
+    static func console(_ stage: Stage) -> String { "console.\(stage.rawValue.lowercased())" }
     static let testEngines = "showTestEngines"
     static let storage = "storageFolder"
     static let lockAfterUnchanged = "caption.lockAfterUnchanged"

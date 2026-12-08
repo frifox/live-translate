@@ -357,15 +357,17 @@ private struct PaneSettings: View {
     var body: some View {
         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
             GridRow {
-                Text("Font")
+                // One cell across both columns: everything from the left.
                 HStack(spacing: 6) {
+                    Text("Font").padding(.trailing, 6)
                     Picker("Font", selection: $font) {
                         ForEach(PaneFont.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
                         Divider()
                         ForEach(FontList.shared.families, id: \.self) { Text($0).tag($0) }
                     }
                     .labelsHidden()
-                    .fixedSize()
+                    // A set width: a long font name doesn't resize the popover.
+                    .frame(width: 160, alignment: .leading)
                     TextField("Size", value: $size, format: .number)
                         .textFieldStyle(.roundedBorder)
                         .multilineTextAlignment(.trailing)
@@ -374,8 +376,9 @@ private struct PaneSettings: View {
                         .accessibilityLabel("Size in pixels")
                     Stepper("Size", value: $size, in: 8 ... 96, step: 1).labelsHidden()
                     Text("px").foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
                 }
-                .gridColumnAlignment(.trailing)
+                .gridCellColumns(2)
             }
             Divider().gridCellColumns(2)
             row("1 sentence per line", $perLine)
@@ -383,8 +386,9 @@ private struct PaneSettings: View {
             row("Console", $console, detail: "The engine's output, under the captions")
         }
         .padding(16)
-        // As wide as its labels need: none cut short.
-        .fixedSize()
+        // A set width, so nothing chosen in it resizes it; as tall as it needs.
+        .frame(width: 360)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func row(_ title: String, _ isOn: Binding<Bool>, detail: String? = nil) -> some View {

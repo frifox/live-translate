@@ -9,6 +9,10 @@ struct LiveView: View {
     @AppStorage(SettingKey.target) private var target = "en"
     // Read so the page follows Demo mode being turned on in Settings.
     @AppStorage(SettingKey.demo) private var demo = false
+    /// The panes' settings popover is open (the gear, on the Translate pane).
+    @State private var configuring = false
+    /// The font under the pointer in the open font menu: shown until it closes.
+    @State private var trying: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -20,12 +24,16 @@ struct LiveView: View {
             .fixedSize(horizontal: false, vertical: true)
             if let problem = session.problem { ErrorLabel(problem) }
             ForEach(session.engines.failedActivities) { ActivityCard(activity: $0) }
-            HStack(spacing: 16) {
+            // One card, the two panes side by side with a line between.
+            HStack(spacing: 0) {
                 CaptionPane(stage: .caption, language: "Russian", texts: session.lines.map(\.source),
-                            pending: session.pending)
+                            pending: session.pending, configuring: $configuring, trying: $trying)
+                Divider()
                 CaptionPane(stage: .translate, language: Language.named(target).name,
-                            texts: session.lines.compactMap(\.translation), pending: [])
+                            texts: session.lines.compactMap(\.translation), pending: [],
+                            configuring: $configuring, trying: $trying)
             }
+            .glassCard()
             .frame(maxHeight: .infinity)
         }
         .padding(.horizontal, 20)
@@ -140,27 +148,29 @@ private struct StageCard: View {
 private struct CaptionPane: View {
     @Environment(Session.self) private var session
     @AppStorage(SettingKey.showPending) private var showPending = true
-    /// How this pane sets its text (the gear): its own, per stage.
+    /// How the panes set their text (the gear): one setting for both.
     @AppStorage private var font: String
     @AppStorage private var size: Double
     @AppStorage private var spacing: Double
     @AppStorage private var perLine: Bool
     @AppStorage private var console: Bool
-    @State private var configuring = false
-    /// The font under the pointer in the open font menu: shown until it closes.
-    @State private var trying: String?
+    @Binding var configuring: Bool
+    @Binding var trying: String?
     let stage: Stage
     let language: String
     /// What was heard: finished sentences, and those not final yet.
     private let heard: [String]
     private let heardPending: [String]
 
-    init(stage: Stage, language: String, texts: [String], pending: [String]) {
+    init(stage: Stage, language: String, texts: [String], pending: [String],
+         configuring: Binding<Bool>, trying: Binding<String?>) {
         self.stage = stage
+        _configuring = configuring
+        _trying = trying
         self.language = language
         heard = texts
         heardPending = pending
-        let key = PaneKey(stage)
+        let key = PaneKey(.caption)
         _font = AppStorage(wrappedValue: PaneFont.system.rawValue, key.font)
         _size = AppStorage(wrappedValue: 20, key.size)
         _spacing = AppStorage(wrappedValue: 10, key.spacing)
@@ -176,7 +186,9 @@ private struct CaptionPane: View {
 
     /// The gear's popover open on an empty pane: sample text (Genesis 1, its
     /// last two sentences unfinished), so its settings show as they change.
-    private var previewing: Bool { configuring && heard.isEmpty && heardPending.isEmpty }
+    private var previewing: Bool {
+        stage == .caption && configuring && heard.isEmpty && heardPending.isEmpty
+    }
     private var texts: [String] { previewing ? Array(SampleText.sentences.dropLast(2)) : heard }
     /// Sentences not final yet, each its own paragraph, under the rule.
     private var pending: [String] { previewing ? Array(SampleText.sentences.suffix(2)) : heardPending }
@@ -189,23 +201,19 @@ private struct CaptionPane: View {
                     Image(systemName: stage.symbol).foregroundStyle(.secondary)
                     Text(language).font(.headline)
                     Spacer()
-                    if stage == .caption {
+                    // The panes' settings, at the card's top right.
+                    if stage == .translate {
                         Button { configuring.toggle() } label: {
                             Image(systemName: "gearshape").foregroundStyle(.secondary)
                         }
                         .buttonStyle(.borderless)
                         .handCursor()
-                        .help("Text and console for this pane")
-                        .accessibilityLabel("\(stage.rawValue) pane settings")
+                        .help("Text and console for the panes")
+                        .accessibilityLabel("Pane settings")
                         .popover(isPresented: $configuring, arrowEdge: .bottom) {
                             PaneSettings(font: $font, trying: $trying, size: $size, spacing: $spacing, perLine: $perLine,
                                          showPending: $showPending, console: $console)
                         }
-                    } else {
-                        Text(texts.count, format: .number)
-                            .font(.callout.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .help("Sentences")
                     }
                 }
                 ScrollViewReader { reader in
@@ -299,7 +307,6 @@ private struct CaptionPane: View {
                     .foregroundStyle(.tertiary)
             }
         }
-        .glassCard()
         .animation(.snappy, value: on)
     }
 }
@@ -684,6 +691,9 @@ private struct PaneSettings: View {
                 .gridCellColumns(2)
             }
             Divider().gridCellColumns(2)
+            GridRow {
+                Text("Captions").font(.headline).gridCellColumns(2)
+            }
             row("1 sentence per line", $perLine)
             row("Show unfinished captions", $showPending)
             row("Console", $console, detail: "The engine's output, under the captions")
@@ -753,7 +763,8 @@ private struct EngineConsole: View {
             }
         }
         .background(.black.opacity(0.2))
-        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 20, bottomTrailingRadius: 20, style: .continuous))
+        // The card's bottom left corner: the console is under the left pane.
+        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 20, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Engine console")
     }

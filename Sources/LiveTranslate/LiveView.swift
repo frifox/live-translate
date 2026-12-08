@@ -143,6 +143,7 @@ private struct CaptionPane: View {
     /// How this pane sets its text (the gear): its own, per stage.
     @AppStorage private var font: String
     @AppStorage private var size: Double
+    @AppStorage private var spacing: Double
     @AppStorage private var perLine: Bool
     @AppStorage private var console: Bool
     @State private var configuring = false
@@ -160,6 +161,7 @@ private struct CaptionPane: View {
         let key = PaneKey(stage)
         _font = AppStorage(wrappedValue: PaneFont.system.rawValue, key.font)
         _size = AppStorage(wrappedValue: 15, key.size)
+        _spacing = AppStorage(wrappedValue: 10, key.spacing)
         _perLine = AppStorage(wrappedValue: true, key.perLine)
         _console = AppStorage(wrappedValue: false, key.console)
     }
@@ -194,7 +196,7 @@ private struct CaptionPane: View {
                         .help("Text and console for this pane")
                         .accessibilityLabel("\(stage.rawValue) pane settings")
                         .popover(isPresented: $configuring, arrowEdge: .bottom) {
-                            PaneSettings(font: $font, size: $size, perLine: $perLine,
+                            PaneSettings(font: $font, size: $size, spacing: $spacing, perLine: $perLine,
                                          showPending: $showPending, console: $console)
                         }
                     } else {
@@ -206,7 +208,7 @@ private struct CaptionPane: View {
                 }
                 ScrollViewReader { reader in
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 10) {
+                        VStack(alignment: .leading, spacing: spacing) {
                             if perLine {
                                 ForEach(Array(texts.enumerated()), id: \.offset) { _, text in
                                     Text(text)
@@ -302,11 +304,12 @@ private struct CaptionPane: View {
 
 /// The settings keys of a pane: "pane.caption.size" and so on.
 private struct PaneKey {
-    let font, size, perLine, console: String
+    let font, size, spacing, perLine, console: String
     init(_ stage: Stage) {
         let base = "pane.\(stage.rawValue.lowercased())."
         font = base + "font"
         size = base + "size"
+        spacing = base + "spacing"
         perLine = base + "perLine"
         console = base + "console"
     }
@@ -424,6 +427,7 @@ private struct FontPopUp: NSViewRepresentable {
 private struct PaneSettings: View {
     @Binding var font: String
     @Binding var size: Double
+    @Binding var spacing: Double
     @Binding var perLine: Bool
     @Binding var showPending: Bool
     @Binding var console: Bool
@@ -433,19 +437,15 @@ private struct PaneSettings: View {
             GridRow {
                 // One cell across both columns: everything from the left.
                 HStack(spacing: 6) {
-                    Text("Font").padding(.trailing, 6)
                     // AppKit's pop-up, its long list of fonts made only when
                     // it opens: built up front, it held up the popover.
                     FontPopUp(selection: $font)
                         .frame(width: 160, alignment: .leading)
-                    TextField("Size", value: $size, format: .number)
-                        .textFieldStyle(.roundedBorder)
-                        .multilineTextAlignment(.trailing)
-                        .frame(width: 44)
-                        .onSubmit { size = min(max(size.rounded(), 8), 96) }
-                        .accessibilityLabel("Size in pixels")
-                    Stepper("Size", value: $size, in: 8 ... 96, step: 1).labelsHidden()
-                    Text("px").foregroundStyle(.secondary)
+                    number("textformat.size", "Font size in pixels", $size, 8 ... 96)
+                        .padding(.leading, 6)
+                    number("arrow.up.and.down.text.horizontal", "Space between paragraphs in pixels",
+                           $spacing, 0 ... 48)
+                        .padding(.leading, 6)
                     Spacer(minLength: 0)
                 }
                 .gridCellColumns(2)
@@ -457,8 +457,25 @@ private struct PaneSettings: View {
         }
         .padding(16)
         // A set width, so nothing chosen in it resizes it; as tall as it needs.
-        .frame(width: 360)
+        .frame(width: 420)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// A number in pixels, its icon in front: a field and a stepper.
+    private func number(_ symbol: String, _ label: String, _ value: Binding<Double>,
+                        _ range: ClosedRange<Double>) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol)
+                .foregroundStyle(.secondary)
+                .help(label)
+            TextField(label, value: value, format: .number)
+                .textFieldStyle(.roundedBorder)
+                .multilineTextAlignment(.trailing)
+                .frame(width: 40)
+                .onSubmit { value.wrappedValue = min(max(value.wrappedValue.rounded(), range.lowerBound), range.upperBound) }
+                .accessibilityLabel(label)
+            Stepper(label, value: value, in: range, step: 1).labelsHidden()
+        }
     }
 
     private func row(_ title: String, _ isOn: Binding<Bool>, detail: String? = nil) -> some View {

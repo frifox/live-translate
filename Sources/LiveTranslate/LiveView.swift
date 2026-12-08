@@ -24,16 +24,7 @@ struct LiveView: View {
             .fixedSize(horizontal: false, vertical: true)
             if let problem = session.problem { ErrorLabel(problem) }
             ForEach(session.engines.failedActivities) { ActivityCard(activity: $0) }
-            // One card, the two panes side by side with a line between.
-            HStack(spacing: 0) {
-                CaptionPane(stage: .caption, language: "Russian", texts: session.lines.map(\.source),
-                            pending: session.pending, configuring: $configuring, trying: $trying)
-                Divider()
-                CaptionPane(stage: .translate, language: Language.named(target).name,
-                            texts: session.lines.compactMap(\.translation), pending: [],
-                            configuring: $configuring, trying: $trying)
-            }
-            .glassCard()
+            CaptionCard(configuring: $configuring, trying: $trying)
             .frame(maxHeight: .infinity)
         }
         .padding(.horizontal, 20)
@@ -145,8 +136,12 @@ private struct StageCard: View {
 /// Finished sentences, newest at the bottom, with the one being spoken under
 /// them. Read only. Faded under "stopped" while its stage is stopped: the
 /// text stays until Clear Captions.
-private struct CaptionPane: View {
+/// The captions and their translation in one card: two columns, each
+/// sentence beside its translation, both starting on the same line and
+/// scrolling together.
+private struct CaptionCard: View {
     @Environment(Session.self) private var session
+    @AppStorage(SettingKey.target) private var target = "en"
     @AppStorage(SettingKey.showPending) private var showPending = true
     /// How the panes set their text (the gear): one setting for both.
     @AppStorage private var font: String
@@ -156,20 +151,10 @@ private struct CaptionPane: View {
     @AppStorage private var console: Bool
     @Binding var configuring: Bool
     @Binding var trying: String?
-    let stage: Stage
-    let language: String
-    /// What was heard: finished sentences, and those not final yet.
-    private let heard: [String]
-    private let heardPending: [String]
 
-    init(stage: Stage, language: String, texts: [String], pending: [String],
-         configuring: Binding<Bool>, trying: Binding<String?>) {
-        self.stage = stage
+    init(configuring: Binding<Bool>, trying: Binding<String?>) {
         _configuring = configuring
         _trying = trying
-        self.language = language
-        heard = texts
-        heardPending = pending
         let key = PaneKey(.caption)
         _font = AppStorage(wrappedValue: PaneFont.system.rawValue, key.font)
         _size = AppStorage(wrappedValue: 20, key.size)
@@ -182,73 +167,67 @@ private struct CaptionPane: View {
     @State private var following = true
     @State private var top: CGFloat = 0
     @State private var viewport: CGFloat = 0
-    private var space: String { "captions-\(stage.rawValue)" }
+    private let space = "captions"
 
-    /// The gear's popover open on an empty pane: sample text (Genesis 1, its
+    /// A finished sentence and, once ready, its translation.
+    private struct Row { let source: String; let translation: String? }
+
+    /// The gear's popover open on an empty card: sample text (Genesis 1, its
     /// last two sentences unfinished), so its settings show as they change.
-    private var previewing: Bool { configuring && heard.isEmpty && heardPending.isEmpty }
-    /// The sample: its finished sentences, in this pane's language (the
-    /// translation has only those).
-    private var texts: [String] {
-        guard previewing else { return heard }
-        return Array((stage == .caption ? SampleText.sentences : SampleText.english).dropLast(2))
+    private var previewing: Bool { configuring && session.lines.isEmpty && session.pending.isEmpty }
+    private var rows: [Row] {
+        guard previewing else { return session.lines.map { Row(source: $0.source, translation: $0.translation) } }
+        return zip(SampleText.sentences, SampleText.english).dropLast(2).map { Row(source: $0, translation: $1) }
     }
     /// Sentences not final yet, each its own paragraph, under the rule.
-    private var pending: [String] {
-        guard previewing else { return heardPending }
-        return stage == .caption ? Array(SampleText.sentences.suffix(2)) : []
-    }
+    private var pending: [String] { previewing ? Array(SampleText.sentences.suffix(2)) : session.pending }
 
     var body: some View {
-        let on = session.isOn(stage) || previewing
+        let rows = rows, pending = pending
+        let captionOn = session.isOn(.caption) || previewing
+        let translateOn = session.isOn(.translate) || previewing
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 8) {
-                    Image(systemName: stage.symbol).foregroundStyle(.secondary)
-                    Text(language).font(.headline)
-                    Spacer()
-                    // The panes' settings, at the card's top right.
-                    if stage == .translate {
-                        Button { configuring.toggle() } label: {
-                            Image(systemName: "gearshape").foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.borderless)
-                        .handCursor()
-                        .help("Text and console for the panes")
-                        .accessibilityLabel("Pane settings")
-                        .popover(isPresented: $configuring, arrowEdge: .bottom) {
-                            PaneSettings(font: $font, trying: $trying, size: $size, spacing: $spacing, perLine: $perLine,
-                                         showPending: $showPending, console: $console)
-                        }
-                    }
+            VStack(spacing: 10) {
+                HStack(spacing: 0) {
+                    header(.caption, "Russian")
+                    header(.translate, Language.named(target).name)
                 }
                 ScrollViewReader { reader in
                     ScrollView {
                         VStack(alignment: .leading, spacing: spacing) {
                             if perLine {
-                                ForEach(Array(texts.enumerated()), id: \.offset) { _, text in
-                                    Text(text)
+                                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                                    pair(Text(row.source), Text(row.translation ?? ""), captionOn, translateOn)
                                 }
-                            } else if !texts.isEmpty {
-                                Text(texts.joined(separator: " "))
+                            } else if !rows.isEmpty {
+                                pair(Text(rows.map(\.source).joined(separator: " ")),
+                                     Text(rows.compactMap(\.translation).joined(separator: " ")),
+                                     captionOn, translateOn)
                             }
-                            // Captions only: the rule closes the final text, when unfinished text shows.
-                            if stage == .caption && showPending && !texts.isEmpty { Divider() }
+                            // The rule closes the final captions, when unfinished ones show.
+                            if showPending && !rows.isEmpty {
+                                // A line drawn, not a Divider: in the row's HStack that stands upright.
+                                pair(Rectangle().fill(.separator).frame(height: 1), Color.clear.frame(height: 1),
+                                     captionOn, translateOn)
+                            }
                             if showPending && !pending.isEmpty {
                                 if perLine {
                                     ForEach(Array(pending.enumerated()), id: \.offset) { _, text in
-                                        Text(text).foregroundStyle(.secondary)
+                                        pair(Text(text), Color.clear,
+                                             captionOn, translateOn)
                                     }
                                 } else {
-                                    Text(pending.joined(separator: " ")).foregroundStyle(.secondary)
+                                    pair(Text(pending.joined(separator: " ")),
+                                         Color.clear, captionOn, translateOn)
                                 }
                             }
                             Color.clear.frame(height: 1).id("end")
                         }
                         .font(PaneFont.font(trying ?? font, size: size))
+                        // All of it faded, finished or not: the sentence being
+                        // spoken will be the bright one.
+                        .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        // Stopped: kept, faded under "stopped", still scrollable.
-                        .opacity(on ? 1 : 0.25)
                         .background {
                             GeometryReader { content in
                                 Color.clear.preference(key: ScrollPlace.self,
@@ -263,25 +242,26 @@ private struct CaptionPane: View {
                     .onPreferenceChange(ScrollPlace.self) { place in
                         // Only a scroll (the user's, or ours to the end) moves the
                         // top of the text: new text alone doesn't change whether
-                        // the pane follows.
+                        // the card follows.
                         if place.minY != top {
                             top = place.minY
                             following = place.maxY <= viewport + 24
                         }
                     }
-                    .onChange(of: texts.count) { _, count in
+                    .onChange(of: rows.count) { _, count in
                         // A new session (cleared text) follows again.
                         if count == 0 { following = true }
                         if following { reader.scrollTo("end", anchor: .bottom) }
                     }
                     .onChange(of: pending) { if following { reader.scrollTo("end", anchor: .bottom) } }
+                    .onChange(of: rows.last?.translation) { if following { reader.scrollTo("end", anchor: .bottom) } }
                     // The sample opens at its end, the unfinished sentences in
                     // view: a fresh scroll view, anchored at the bottom.
                     .defaultScrollAnchor(previewing ? .bottom : nil)
                     .id(previewing)
                     .onChange(of: previewing) { following = true }
                     .overlay(alignment: .bottomTrailing) {
-                        if !following && !texts.isEmpty {
+                        if !following && !rows.isEmpty {
                             Button {
                                 following = true
                                 withAnimation(.snappy) { reader.scrollTo("end", anchor: .bottom) }
@@ -291,6 +271,7 @@ private struct CaptionPane: View {
                             .glassButton()
                             .handCursor()
                             .help("Go to the newest text, and follow it again")
+                            .padding(.trailing, 16)
                             .padding(4)
                             .transition(.opacity)
                         }
@@ -298,23 +279,87 @@ private struct CaptionPane: View {
                     .animation(.snappy, value: following)
                 }
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            // The pane's footer, edge to edge.
-            if stage == .caption && console {
+            .padding(.top, 16)
+            .padding(.bottom, 16)
+            // The line between the columns, top to bottom.
+            .background {
+                HStack(spacing: 0) {
+                    Color.clear
+                    Divider()
+                    Color.clear
+                }
+            }
+            .overlay {
+                HStack(spacing: 0) {
+                    shade(.caption, on: captionOn, empty: rows.isEmpty && pending.isEmpty)
+                    shade(.translate, on: translateOn, empty: rows.allSatisfy { $0.translation == nil })
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            // The card's footer, edge to edge.
+            if console {
                 EngineConsole(lines: session.engines.chosen(.recognition)
                     .flatMap { session.engines.consoles[$0.id] } ?? [])
             }
         }
-        .overlay {
-            if !on {
-                PausedOverlay(stage: stage)
-            } else if texts.isEmpty && pending.isEmpty {
-                Text(session.listening ? "Listening…" : "Captions appear here once started")
-                    .foregroundStyle(.tertiary)
+        .glassCard()
+        .animation(.snappy, value: captionOn)
+        .animation(.snappy, value: translateOn)
+    }
+
+    private func header(_ stage: Stage, _ language: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: stage.symbol).foregroundStyle(.secondary)
+            Text(language).font(.headline)
+            Spacer()
+            // The panes' settings, at the card's top right.
+            if stage == .translate {
+                Button { configuring.toggle() } label: {
+                    Image(systemName: "gearshape").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .handCursor()
+                .help("Text and console for the panes")
+                .accessibilityLabel("Pane settings")
+                .popover(isPresented: $configuring, arrowEdge: .bottom) {
+                    PaneSettings(font: $font, trying: $trying, size: $size, spacing: $spacing, perLine: $perLine,
+                                 showPending: $showPending, console: $console)
+                }
             }
         }
-        .animation(.snappy, value: on)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// A line of the card: the Russian at the left, the English at the right,
+    /// both from the same top. Stopped: kept, faded under "stopped".
+    private func pair(_ left: some View, _ right: some View, _ leftOn: Bool, _ rightOn: Bool) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            left
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .opacity(leftOn ? 1 : 0.25)
+            right
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .opacity(rightOn ? 1 : 0.25)
+        }
+    }
+
+    /// Over a column: "stopped", or what shows before any text.
+    @ViewBuilder private func shade(_ stage: Stage, on: Bool, empty: Bool) -> some View {
+        Group {
+            if !on {
+                PausedOverlay(stage: stage)
+            } else if empty {
+                Text(session.listening ? "Listening…" : "Captions appear here once started")
+                    .foregroundStyle(.tertiary)
+            } else {
+                Color.clear
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .allowsHitTesting(false)
     }
 }
 
@@ -785,8 +830,7 @@ private struct EngineConsole: View {
             }
         }
         .background(.black.opacity(0.2))
-        // The card's bottom left corner: the console is under the left pane.
-        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 20, style: .continuous))
+        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 20, bottomTrailingRadius: 20, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Engine console")
     }

@@ -148,15 +148,15 @@ private struct CaptionPane: View {
     @State private var configuring = false
     let stage: Stage
     let language: String
-    let texts: [String]
-    /// Sentences not final yet, each its own paragraph, under the rule.
-    let pending: [String]
+    /// What was heard: finished sentences, and those not final yet.
+    private let heard: [String]
+    private let heardPending: [String]
 
     init(stage: Stage, language: String, texts: [String], pending: [String]) {
         self.stage = stage
         self.language = language
-        self.texts = texts
-        self.pending = pending
+        heard = texts
+        heardPending = pending
         let key = PaneKey(stage)
         _font = AppStorage(wrappedValue: PaneFont.system.rawValue, key.font)
         _size = AppStorage(wrappedValue: 15, key.size)
@@ -170,8 +170,15 @@ private struct CaptionPane: View {
     @State private var viewport: CGFloat = 0
     private var space: String { "captions-\(stage.rawValue)" }
 
+    /// The gear's popover open on an empty pane: sample text (Genesis 1, its
+    /// last two sentences unfinished), so its settings show as they change.
+    private var previewing: Bool { configuring && heard.isEmpty && heardPending.isEmpty }
+    private var texts: [String] { previewing ? Array(SampleText.sentences.dropLast(2)) : heard }
+    /// Sentences not final yet, each its own paragraph, under the rule.
+    private var pending: [String] { previewing ? Array(SampleText.sentences.suffix(2)) : heardPending }
+
     var body: some View {
-        let on = session.isOn(stage)
+        let on = session.isOn(stage) || previewing
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
@@ -249,6 +256,17 @@ private struct CaptionPane: View {
                         if following { reader.scrollTo("end", anchor: .bottom) }
                     }
                     .onChange(of: pending) { if following { reader.scrollTo("end", anchor: .bottom) } }
+                    // The sample opens at its end: the unfinished sentences in view.
+                    .onChange(of: previewing) { _, now in
+                        if now {
+                            following = true
+                            // Once the sample is laid out.
+                            Task {
+                                try? await Task.sleep(for: .milliseconds(400))
+                                reader.scrollTo("end", anchor: .bottom)
+                            }
+                        }
+                    }
                     .overlay(alignment: .bottomTrailing) {
                         if !following && !texts.isEmpty {
                             Button {

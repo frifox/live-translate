@@ -374,15 +374,24 @@ private struct UninstallSheet: View {
         let model = engines.modelSize(package)
         VStack(alignment: .leading, spacing: 14) {
             Text("Uninstall \(package.name)?").font(.headline)
-            Text("Its Python and engine are deleted from this Mac.")
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
+                GridRow {
+                    Text("Engine files:")
+                    Text(Self.size(engines.size(package) - model)).monospacedDigit()
+                }
+                if model > 0 {
+                    GridRow {
+                        Text("Model cache:")
+                        Text(Self.size(model)).monospacedDigit()
+                    }
+                }
+            }
+            .foregroundStyle(.secondary)
             if model > 0 {
                 Toggle(isOn: $deleteModel) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Also delete models from Hugging Face cache")
-                        Text("\(ByteCountFormatter.string(fromByteCount: model, countStyle: .file)). Other apps may use it; "
-                             + "kept, installing again needs no download.")
+                        Text("Also delete model cache.")
+                        Text("Cache is shared, other apps may be using the model")
                             .font(.callout).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -411,5 +420,9 @@ private struct UninstallSheet: View {
         }
         .padding(20)
         .frame(width: 340)
+    }
+
+    private static func size(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: max(bytes, 0), countStyle: .file)
     }
 }

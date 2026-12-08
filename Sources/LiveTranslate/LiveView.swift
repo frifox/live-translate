@@ -403,6 +403,74 @@ private struct IconNumberField: View {
     }
 }
 
+/// A tip beside the open font menu, at the pointer's height: shown at once,
+/// unlike a tooltip, and in the warning's amber.
+@MainActor private final class FontTip {
+    static let shared = FontTip()
+    private var panel: NSPanel?
+    private var host: NSHostingView<Tip>?
+
+    private struct Tip: View {
+        let text: String
+        var body: some View {
+            Label(text, systemImage: "exclamationmark.triangle.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.appAmber, in: RoundedRectangle(cornerRadius: 7))
+                .fixedSize()
+        }
+    }
+
+    func show(_ text: String) {
+        let panel = panel ?? make()
+        host?.rootView = Tip(text: text)
+        let size = host?.fittingSize ?? .zero
+        let pointer = NSEvent.mouseLocation
+        // Right of the menu when it can be found, else right of the pointer.
+        let x = (menuFrame(around: pointer)?.maxX ?? pointer.x + 12) + 6
+        panel.setFrame(NSRect(x: x, y: pointer.y - size.height / 2,
+                              width: size.width, height: size.height), display: true)
+        panel.orderFrontRegardless()
+    }
+
+    func hide() { panel?.orderOut(nil) }
+
+    private func make() -> NSPanel {
+        let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: true)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.ignoresMouseEvents = true
+        // Over the menu.
+        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.popUpMenuWindow)) + 1)
+        let host = NSHostingView(rootView: Tip(text: ""))
+        panel.contentView = host
+        self.panel = panel
+        self.host = host
+        return panel
+    }
+
+    /// The open menu's frame, in screen points (origin bottom left): this
+    /// app's pop-up-menu-level window under the pointer.
+    private func menuFrame(around pointer: NSPoint) -> NSRect? {
+        guard let infos = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]],
+              let screenTop = NSScreen.screens.first?.frame.maxY else { return nil }
+        let pid = Int(ProcessInfo.processInfo.processIdentifier)
+        let level = Int(CGWindowLevelForKey(.popUpMenuWindow))
+        for info in infos where info[kCGWindowOwnerPID as String] as? Int == pid
+            && info[kCGWindowLayer as String] as? Int == level {
+            guard let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: bounds) else { continue }
+            let frame = NSRect(x: rect.minX, y: screenTop - rect.maxY, width: rect.width, height: rect.height)
+            if frame.minY <= pointer.y && pointer.y <= frame.maxY { return frame }
+        }
+        return nil
+    }
+}
+
 /// The settings keys of a pane: "pane.caption.size" and so on.
 private struct PaneKey {
     let font, size, spacing, perLine, console: String
@@ -451,16 +519,21 @@ final class FontList {
     private static let cyrillic = CharacterSet(
         charactersIn: "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя")
 
-    nonisolated static func hasCyrillic(_ family: String) -> Bool {
+    /// Nil when the family has every Cyrillic letter, else the family macOS
+    /// substitutes for them.
+    nonisolated static func cyrillicSubstitute(_ family: String) -> String? {
         let descriptor = CTFontDescriptorCreateWithAttributes(
             [kCTFontFamilyNameAttribute: family] as CFDictionary)
         let font = CTFontCreateWithFontDescriptor(descriptor, 12, nil)
-        return (CTFontCopyCharacterSet(font) as CharacterSet).isSuperset(of: cyrillic)
+        if (CTFontCopyCharacterSet(font) as CharacterSet).isSuperset(of: cyrillic) { return nil }
+        let sample = "Бог" as CFString
+        let used = CTFontCreateForString(font, sample, CFRange(location: 0, length: CFStringGetLength(sample)))
+        return CTFontCopyFamilyName(used) as String
     }
     private(set) var families: [String] = []
-    /// Families with no Cyrillic letters: Russian in them falls back to the
-    /// system font.
-    private(set) var noCyrillic: Set<String> = []
+    /// Families with no Cyrillic letters, and the family macOS draws Russian
+    /// in for each instead.
+    private(set) var noCyrillic: [String: String] = [:]
     private var loading = false
 
     func load() {
@@ -469,7 +542,11 @@ final class FontList {
         Task {
             let (families, noCyrillic) = await Task.detached(priority: .utility) {
                 let families = NSFontManager.shared.availableFontFamilies.filter { !$0.hasPrefix(".") }
-                return (families, Set(families.filter { !FontList.hasCyrillic($0) }))
+                var noCyrillic: [String: String] = [:]
+                for family in families {
+                    if let substitute = FontList.cyrillicSubstitute(family) { noCyrillic[family] = substitute }
+                }
+                return (families, noCyrillic)
             }.value
             self.families = families
             self.noCyrillic = noCyrillic
@@ -535,10 +612,7 @@ private struct FontPopUp: NSViewRepresentable {
         private func item(_ title: String, _ value: String) -> NSMenuItem {
             let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
             item.representedObject = value
-            if FontList.shared.noCyrillic.contains(value) {
-                item.image = Self.warning
-                item.toolTip = "No Cyrillic letters: Russian shows in the system font"
-            }
+            if FontList.shared.noCyrillic[value] != nil { item.image = Self.warning }
             return item
         }
 
@@ -553,12 +627,21 @@ private struct FontPopUp: NSViewRepresentable {
 
         // The pane tries each font the pointer passes, back to the chosen one
         // when the menu closes.
+        // A font with no Cyrillic says so beside the menu at once.
         func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
-            guard let value = item?.representedObject as? String else { return }
+            guard let value = item?.representedObject as? String else { return FontTip.shared.hide() }
             parent.highlighted = value
+            if let substitute = FontList.shared.noCyrillic[value] {
+                FontTip.shared.show("No Cyrillic: substituted with \(substitute)")
+            } else {
+                FontTip.shared.hide()
+            }
         }
 
-        func menuDidClose(_ menu: NSMenu) { parent.highlighted = nil }
+        func menuDidClose(_ menu: NSMenu) {
+            parent.highlighted = nil
+            FontTip.shared.hide()
+        }
 
         func menuNeedsUpdate(_ menu: NSMenu) {
             guard menu.items.count < PaneFont.allCases.count + 1 + FontList.shared.families.count else { return }

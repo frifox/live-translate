@@ -167,6 +167,8 @@ private struct CaptionCard: View {
     @State private var following = true
     @State private var top: CGFloat = 0
     @State private var viewport: CGFloat = 0
+    /// The row under the pointer.
+    @State private var hovered: Int?
     private let space = "captions"
 
     /// A finished sentence and, once ready, its translation.
@@ -196,8 +198,18 @@ private struct CaptionCard: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: spacing) {
                             if perLine {
-                                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                                ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                                     pair(Text(row.source), Text(row.translation ?? ""), captionOn, translateOn)
+                                        // Under the pointer: a band across both
+                                        // columns, the sentence and its translation.
+                                        .background {
+                                            if hovered == index {
+                                                Color.primary.opacity(0.07).padding(.vertical, -3)
+                                            }
+                                        }
+                                        .onHover { inside in
+                                            if inside { hovered = index } else if hovered == index { hovered = nil }
+                                        }
                                 }
                             } else if !rows.isEmpty {
                                 pair(Text(rows.map(\.source).joined(separator: " ")),

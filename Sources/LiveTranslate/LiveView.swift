@@ -542,17 +542,20 @@ private struct IconNumberField: View {
     }
 }
 
-/// Makes the enclosing scroll view's scroll bar the small, thinner kind: set
-/// on AppKit's scroller, as SwiftUI has no say in its width.
+/// Makes the enclosing scroll view's scroll bar the small, thinner kind, and
+/// floating over the text rather than beside it, so a row's hover band runs
+/// to the card's edge: set on AppKit's scroller, as SwiftUI has no say in it.
 private struct SmallScroller: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { NSView() }
 
     func updateNSView(_ view: NSView, context: Context) {
         // In the scroll view only once it's in the window.
         DispatchQueue.main.async {
-            guard let scroller = view.enclosingScrollView?.verticalScroller,
-                  scroller.controlSize != .small else { return }
-            scroller.controlSize = .small
+            guard let scrollView = view.enclosingScrollView else { return }
+            if scrollView.scrollerStyle != .overlay { scrollView.scrollerStyle = .overlay }
+            if let scroller = scrollView.verticalScroller, scroller.controlSize != .small {
+                scroller.controlSize = .small
+            }
         }
     }
 }

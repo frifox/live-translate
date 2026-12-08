@@ -312,9 +312,19 @@ private struct PackageCard: View {
                         .disabled(status == .inUse || status.busy)
                         .help("Delete its files from this Mac")
                 }
+                if !setUp && engines.activity(package)?.running != true {
+                    Button(status == .stale ? "Reinstall" : "Install") { engines.setUp(package) }
+                        .glassButton(prominent: true)
+                        .disabled(engines.moving)
+                        .help(status == .stale
+                              ? "Made by an older version, before the files moved, or its model has gone: "
+                                + "quick if the model is still there"
+                              : "Downloads Python, the engine and the model"
+                                + (package.weightsBytes > 0 ? " (about \(package.weightsSize))" : ""))
+                }
             }
-            // Only when there is something to show: a run, an error, or Set Up.
-            if engines.activity(package) != nil || engines.error(package) != nil || !setUp {
+            // Only when there is something to show: a run, an error, or the token tip.
+            if engines.activity(package) != nil || engines.error(package) != nil || tokenTip(engines, setUp) {
                 Divider()
                 actions(engines, status, setUp)
             }
@@ -332,9 +342,14 @@ private struct PackageCard: View {
             let model = engines.modelSize(package)
             Text("Its Python and engine are deleted from this Mac."
                  + (model > 0 ? " Its model (\(ByteCountFormatter.string(fromByteCount: model, countStyle: .file))) "
-                    + "is in Hugging Face's cache, which other apps may use: keep it to set up again "
+                    + "is in Hugging Face's cache, which other apps may use: keep it to install again "
                     + "without downloading it." : ""))
         }
+    }
+
+    /// Before its first install: a token makes the download faster.
+    private func tokenTip(_ engines: EngineCenter, _ setUp: Bool) -> Bool {
+        !setUp && package.weightsBytes > 0 && engines.tokenHint == nil
     }
 
     @ViewBuilder
@@ -346,22 +361,9 @@ private struct PackageCard: View {
             }
             if engines.activity(package)?.running != true {
                 VStack(alignment: .leading, spacing: 10) {
-                    if !setUp, package.weightsBytes > 0, engines.tokenHint == nil { TokenPrompt() }
+                    if tokenTip(engines, setUp) { TokenPrompt() }
                     if let error = engines.error(package), engines.activity(package)?.failed != true {
                         ErrorLabel(error)
-                    }
-                    if !setUp {
-                        HStack(spacing: 10) {
-                            Button(status == .stale ? "Set Up Again" : "Set Up") { engines.setUp(package) }
-                                .glassButton(prominent: true)
-                                .disabled(engines.moving)
-                            Text(status == .stale
-                                 ? "Made by an older version, before the files moved, or its model has gone. Quick if the model is there."
-                                 : "Downloads Python, the engine and the model"
-                                    + (package.weightsBytes > 0 ? " (about \(package.weightsSize))" : "")
-                                    + ". Nothing is installed outside the app's folder.")
-                                .font(.callout).foregroundStyle(.secondary)
-                        }
                     }
                 }
             }

@@ -292,6 +292,13 @@ private struct PackageCard: View {
                         fromByteCount: engines.size(package), countStyle: .file), name: "On this Mac")
                 }
                 Spacer()
+                let folder = engines.store.folder(package)
+                if FileManager.default.fileExists(atPath: folder.path) {
+                    Button("Open in Finder") { NSWorkspace.shared.open(folder) }
+                        .buttonStyle(.link)
+                        .handCursor()
+                        .help(folder.path)
+                }
                 if let source = package.source {
                     Link("Source", destination: source).handCursor()
                 }

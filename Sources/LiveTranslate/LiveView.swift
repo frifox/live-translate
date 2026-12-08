@@ -153,6 +153,10 @@ private struct CaptionCard: View {
     @AppStorage(SettingKey.console(.caption)) private var captionConsole = false
     @AppStorage(SettingKey.console(.translate)) private var translateConsole = false
     @AppStorage(SettingKey.console(.voice)) private var voiceConsole = false
+    /// The consoles' height, set by dragging their top edge.
+    @AppStorage("consoleHeight") private var consoleHeight = 130.0
+    /// The height when the drag began.
+    @State private var dragFrom: Double?
     @Binding var configuring: Bool
     @Binding var trying: String?
 
@@ -337,11 +341,31 @@ private struct CaptionCard: View {
                                           lines: engine.flatMap { session.engines.consoles[$0.id] } ?? [])
                         }
                     }
-                    .frame(height: 130)
+                    .frame(height: consoleHeight)
                 }
                 .background(.black.opacity(0.2))
                 .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 20, bottomTrailingRadius: 20,
                                                   style: .continuous))
+                // The top edge drags to resize.
+                .overlay(alignment: .top) {
+                    Color.clear
+                        .frame(height: 8)
+                        .contentShape(Rectangle())
+                        .offset(y: -4)
+                        .onHover { inside in
+                            if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() }
+                        }
+                        .gesture(
+                            DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                                .onChanged { drag in
+                                    let from = dragFrom ?? consoleHeight
+                                    dragFrom = from
+                                    consoleHeight = min(max(from - drag.translation.height, 60), 600)
+                                }
+                                .onEnded { _ in dragFrom = nil }
+                        )
+                        .help("Drag to resize the consoles")
+                }
             }
         }
         .glassCard()

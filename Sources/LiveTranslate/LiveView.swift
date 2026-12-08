@@ -186,6 +186,10 @@ private struct CaptionCard: View {
     @State private var glide: CGFloat = 0
     @State private var lift: CGFloat = 0
     @State private var liftFrom = Int.max
+    /// The rule's and the unfinished text's own way to their places, on top
+    /// of `glide`: the rule moves down past the sentences just finished.
+    @State private var ruleGlide: CGFloat = 0
+    @State private var pendingGlide: CGFloat = 0
     /// The heights of unfinished sentences as last laid out, by their text:
     /// kept after they finish, which may be laid out before it's seen.
     @State private var pendingHeights: [String: CGFloat] = [:]
@@ -252,6 +256,7 @@ private struct CaptionCard: View {
                                 // A line drawn, not a Divider: in the row's HStack that stands upright.
                                 pair(Rectangle().fill(.separator).frame(height: 1), Color.clear.frame(height: 1),
                                      captionOn, translateOn)
+                                    .offset(y: glide + ruleGlide)
                             }
                             if showPending {
                                 // The bottom quarter is the unfinished text's,
@@ -282,7 +287,7 @@ private struct CaptionCard: View {
                                     }
                                 }
                                 .frame(minHeight: reserved, alignment: .top)
-                                .offset(y: glide)
+                                .offset(y: glide + pendingGlide)
                             }
                             Color.clear.frame(height: 1).id("end")
                         }
@@ -424,30 +429,42 @@ private struct CaptionCard: View {
     /// The bottom quarter, kept for the unfinished text.
     private var reserved: CGFloat { max(viewport / 4 - spacing, 0) }
 
-    /// Sentences just finished, once the rule rests three quarters down: the
-    /// text is shown where it was and glides up to its place over 0.2s, the
-    /// rule still, the finished sentences passing it.
+    /// Sentences just finished: everything is shown where it was and glides
+    /// to its place over 0.2s. Once the rule rests three quarters down, the
+    /// text rises past the still rule; before, the finished sentences rise
+    /// into place above it and the rule moves down below them.
     private func glideUp(finished: [Row], of rowsBefore: Int) {
         let heights = finished.compactMap { pendingHeights[$0.source] }
         guard perLine, showPending, !previewing, heights.count == finished.count else { return }
         // The text rises by the finished sentences; they, by the rule as well.
         let rise = heights.reduce(0, +) + spacing * CGFloat(heights.count)
-        // The text is laid out anew by now: the rule rested three quarters
-        // down before, and still does, the unfinished text within its quarter.
+        // The text is laid out anew by now: how much taller it was made says
+        // how far it scrolled up, if it fills the card.
+        func block(_ heights: [CGFloat]) -> CGFloat {
+            let tall = heights.reduce(0, +) + spacing * CGFloat(max(heights.count - 1, 0))
+            return max(reserved, tall)
+        }
         let stillPending = pending.map { pendingHeights[$0] ?? 0 }
-        let unfinished = stillPending.reduce(0, +) + spacing * CGFloat(max(stillPending.count - 1, 0))
-        guard contentHeight - rise >= viewport - 1, unfinished <= reserved + 0.5 else { return }
+        let before = contentHeight - rise - block(stillPending) + block(heights + stillPending)
+            // The first sentence brings the rule.
+            - (rowsBefore == 0 ? 1 + spacing : 0)
+        let scrolled = max(contentHeight - viewport, 0) - max(before - viewport, 0)
         var still = Transaction()
         still.disablesAnimations = true
         withTransaction(still) {
-            glide = rise
-            lift = 1 + spacing
+            glide = scrolled
             liftFrom = rowsBefore
+            // Below the rule they were, past it as well; the first had none.
+            lift = rowsBefore > 0 ? 1 + spacing : 0
+            ruleGlide = -rise
+            pendingGlide = rowsBefore > 0 ? 0 : -(1 + spacing)
         }
         Task { @MainActor in
             withAnimation(.easeInOut(duration: ChangeGlow.glides)) {
                 glide = 0
                 lift = 0
+                ruleGlide = 0
+                pendingGlide = 0
             }
         }
     }

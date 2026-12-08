@@ -259,7 +259,15 @@ private struct PackageCard: View {
                         Badge(text: "\(package.engine.name) engine", tint: package.engine == .swift ? .appAmber : .blue)
                         StatusBadge(package: package)
                     }
-                    Text(package.detail).font(.callout).foregroundStyle(.secondary)
+                    if let source = package.source {
+                        // Where it comes from, in the subtitle's own look.
+                        Link(source.host().map { $0 + source.path() } ?? source.absoluteString, destination: source)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.middle)
+                            .handCursor()
+                            .help(source.absoluteString)
+                    }
                 }
                 Spacer(minLength: 4)
                 if setUp {
@@ -294,7 +302,7 @@ private struct PackageCard: View {
                 Spacer()
                 let folder = engines.store.folder(package)
                 if FileManager.default.fileExists(atPath: folder.path) {
-                    Button("Open in Finder", systemImage: "folder") { NSWorkspace.shared.open(folder) }
+                    Button("Open in Finder") { NSWorkspace.shared.open(folder) }
                         .glassButton()
                         .help(folder.path)
                 }
@@ -325,19 +333,7 @@ private struct PackageCard: View {
                         ErrorLabel(error)
                     }
                     HStack(spacing: 10) {
-                        if setUp {
-                            if let source = package.source {
-                                // Where the model comes from, as an address.
-                                Link(destination: source) {
-                                    Label(source.host().map { $0 + source.path() } ?? source.absoluteString,
-                                          systemImage: "link")
-                                        .lineLimit(1).truncationMode(.middle)
-                                }
-                                .font(.callout)
-                                .handCursor()
-                                .help(source.absoluteString)
-                            }
-                        } else {
+                        if !setUp {
                             Button(status == .stale ? "Set Up Again" : "Set Up") { engines.setUp(package) }
                                 .glassButton(prominent: true)
                                 .disabled(engines.moving)

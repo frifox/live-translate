@@ -178,9 +178,17 @@ private struct CaptionCard: View {
     /// Kept at the newest text while true: scrolling up to read stops it,
     /// scrolling back to the end starts it again.
     @State private var following = true
-    /// Our own scroll to a just finished sentence is under way: it doesn't
-    /// stop the card following.
-    @State private var settling = false
+    /// How far below its place the text still is, gliding up to it after a
+    /// sentence finished; the sentences just finished, from `liftFrom` on, are
+    /// `lift` further down: they glide past the rule.
+    @State private var glide: CGFloat = 0
+    @State private var lift: CGFloat = 0
+    @State private var liftFrom = Int.max
+    /// The heights of unfinished sentences as last laid out, by their text:
+    /// kept after they finish, which may be laid out before it's seen.
+    @State private var pendingHeights: [String: CGFloat] = [:]
+    /// The text's height, as last laid out.
+    @State private var contentHeight: CGFloat = 0
     @State private var top: CGFloat = 0
     @State private var viewport: CGFloat = 0
     /// The row under the pointer.
@@ -220,6 +228,7 @@ private struct CaptionCard: View {
                             if perLine {
                                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                                     pair(Text(row.source), Text(row.translation ?? ""), captionOn, translateOn)
+                                        .offset(y: glide + (index >= liftFrom ? lift : 0))
                                         // Under the pointer: a band across both
                                         // columns, the sentence and its translation.
                                         .background {
@@ -257,6 +266,12 @@ private struct CaptionCard: View {
                                                 // would stretch into the reserved quarter.
                                                 pair(unfinished(text, from: starts[index], at: timeline.date),
                                                      Color.clear.frame(height: 0), captionOn, translateOn)
+                                                    .background {
+                                                        GeometryReader {
+                                                            Color.clear.preference(key: PendingHeights.self,
+                                                                                   value: [text: $0.size.height])
+                                                        }
+                                                    }
                                             }
                                         } else if !pending.isEmpty {
                                             pair(unfinished(pending.joined(separator: " "), from: 0, at: timeline.date),
@@ -264,7 +279,8 @@ private struct CaptionCard: View {
                                         }
                                     }
                                 }
-                                .frame(minHeight: max(viewport / 4 - spacing, 0), alignment: .top)
+                                .frame(minHeight: reserved, alignment: .top)
+                                .offset(y: glide)
                             }
                             Color.clear.frame(height: 1).id("end")
                         }
@@ -284,33 +300,26 @@ private struct CaptionCard: View {
                     .coordinateSpace(name: space)
                     .background { GeometryReader { Color.clear.preference(key: ViewportHeight.self, value: $0.size.height) } }
                     .onPreferenceChange(ViewportHeight.self) { viewport = $0 }
+                    .onPreferenceChange(PendingHeights.self) { heights in
+                        if pendingHeights.count > 40 { pendingHeights = [:] }
+                        pendingHeights.merge(heights) { $1 }
+                    }
                     .onPreferenceChange(ScrollPlace.self) { place in
+                        contentHeight = place.height
                         // Only a scroll (the user's, or ours to the end) moves the
                         // top of the text: new text alone doesn't change whether
                         // the card follows.
                         if place.minY != top {
                             top = place.minY
-                            if !settling { following = place.maxY <= viewport + 24 }
+                            following = place.maxY <= viewport + 24
                         }
                     }
-                    // One place scrolls for new text, finished or not: a sentence
-                    // just finished glides up, so the eye can follow it.
                     .onChange(of: TextShape(rows: rows.count, pending: pending)) { old, new in
                         // A new session (cleared text) follows again.
                         if new.rows == 0 { following = true }
                         guard following else { return }
-                        if new.rows > old.rows {
-                            settling = true
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                reader.scrollTo("end", anchor: .bottom)
-                            } completion: {
-                                settling = false
-                                // Whatever arrived meanwhile.
-                                if following { reader.scrollTo("end", anchor: .bottom) }
-                            }
-                        } else if !settling {
-                            reader.scrollTo("end", anchor: .bottom)
-                        }
+                        if new.rows > old.rows { glideUp(finished: Array(rows.suffix(new.rows - old.rows)), of: old.rows) }
+                        reader.scrollTo("end", anchor: .bottom)
                     }
                     .onChange(of: pending) { _, now in
                         let at = Date()
@@ -408,6 +417,37 @@ private struct CaptionCard: View {
         .glassCard()
         .animation(.snappy, value: captionOn)
         .animation(.snappy, value: translateOn)
+    }
+
+    /// The bottom quarter, kept for the unfinished text.
+    private var reserved: CGFloat { max(viewport / 4 - spacing, 0) }
+
+    /// Sentences just finished, once the rule rests three quarters down: the
+    /// text is shown where it was and glides up to its place over 0.2s, the
+    /// rule still, the finished sentences passing it.
+    private func glideUp(finished: [Row], of rowsBefore: Int) {
+        let heights = finished.compactMap { pendingHeights[$0.source] }
+        guard perLine, showPending, !previewing, heights.count == finished.count else { return }
+        // The text rises by the finished sentences; they, by the rule as well.
+        let rise = heights.reduce(0, +) + spacing * CGFloat(heights.count)
+        // The text is laid out anew by now: the rule rested three quarters
+        // down before, and still does, the unfinished text within its quarter.
+        let stillPending = pending.map { pendingHeights[$0] ?? 0 }
+        let unfinished = stillPending.reduce(0, +) + spacing * CGFloat(max(stillPending.count - 1, 0))
+        guard contentHeight - rise >= viewport - 1, unfinished <= reserved + 0.5 else { return }
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) {
+            glide = rise
+            lift = 1 + spacing
+            liftFrom = rowsBefore
+        }
+        Task { @MainActor in
+            withAnimation(.easeInOut(duration: ChangeGlow.glides)) {
+                glide = 0
+                lift = 0
+            }
+        }
     }
 
     /// A highlight is fading somewhere in the unfinished text.
@@ -699,6 +739,8 @@ private struct TextShape: Equatable {
 /// fading out over half a second.
 private enum ChangeGlow {
     static let holds = 0.5, fades = 0.5
+    /// A finished sentence's glide up past the rule.
+    static let glides = 0.2
     static var lasts: Double { holds + fades }
     static let color = Color.yellow
     /// Its strongest: faint.
@@ -1041,6 +1083,14 @@ private struct ScrollPlace: PreferenceKey {
     static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
         let next = nextValue()
         if next != .zero { value = next }
+    }
+}
+
+/// The heights of the unfinished sentences, by their text.
+private struct PendingHeights: PreferenceKey {
+    static let defaultValue: [String: CGFloat] = [:]
+    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+        value.merge(nextValue()) { $1 }
     }
 }
 

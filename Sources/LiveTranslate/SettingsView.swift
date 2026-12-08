@@ -4,22 +4,34 @@ import SwiftUI
 
 /// The General page of the Settings window: built like the stage pages (the
 /// same tab bar, sections of glass cards), so moving between them doesn't
-/// shift the window.
+/// shift the window. Its second tab is Hugging Face: the token, and where
+/// the files are.
 struct SettingsView: View {
+    private enum Tab { case general, huggingFace }
+    @State private var tab = Tab.general
+
     var body: some View {
         CardPage {
-            LanguageSettings()
-            CaptionSettings()
-            HuggingFaceSettings()
-            StorageSettings()
-            DevelopmentSettings()
+            switch tab {
+            case .general:
+                LanguageSettings()
+                CaptionSettings()
+                DevelopmentSettings()
+            case .huggingFace:
+                HuggingFaceSettings()
+                StorageSettings()
+            }
         }
+        .id(tab)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Picker("Tab", selection: .constant(0)) { Text("General").tag(0) }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
+                Picker("Tab", selection: $tab) {
+                    Text("General").tag(Tab.general)
+                    Text("Hugging Face").tag(Tab.huggingFace)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
             }
         }
     }
@@ -125,11 +137,18 @@ private struct HuggingFaceSettings: View {
     @State private var problem: String?
     @State private var owner: String?
     @State private var checking = false
+    /// What the last Check found, shown beside its button for a few seconds.
+    @State private var checked: Checked?
+
+    private struct Checked: Equatable {
+        let ok: Bool
+        let text: String
+    }
 
     var body: some View {
         let engines = session.engines
         VStack(alignment: .leading, spacing: 10) {
-            SettingsSection(symbol: "key", title: "Hugging Face",
+            SettingsSection(symbol: "key", title: "Token",
                             footer: "Optional. Models download without a token, but more slowly and with lower "
                                 + "limits. It is kept in your Mac's Keychain and sent only to Hugging Face.") {
                 if let hint = engines.tokenHint {
@@ -138,10 +157,31 @@ private struct HuggingFaceSettings: View {
                         if checking { ProgressView().controlSize(.small) }
                         Button("Check") { check() }.glassButton().disabled(checking)
                             .help("Ask Hugging Face whether it accepts the token")
+                            .overlay(alignment: .topTrailing) {
+                                // A tooltip of the result, above the button, for a few seconds.
+                                if let checked {
+                                    Label(checked.text, systemImage: checked.ok ? "checkmark.circle.fill"
+                                          : "exclamationmark.triangle.fill")
+                                        .font(.callout)
+                                        .foregroundStyle(checked.ok ? Color.appGreen : Color.appRed)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.12)))
+                                        .shadow(color: .black.opacity(0.3), radius: 6, y: 2)
+                                        .fixedSize()
+                                        .offset(y: -36)
+                                        .transition(.opacity)
+                                        .allowsHitTesting(false)
+                                        .accessibilityAddTraits(.updatesFrequently)
+                                }
+                            }
+                            .animation(.easeOut(duration: 0.2), value: checked)
                         Button("Remove", role: .destructive) {
                             engines.removeToken()
                             owner = nil
                             problem = nil
+                            checked = nil
                         }
                         .glassButton()
                     }
@@ -182,9 +222,20 @@ private struct HuggingFaceSettings: View {
         guard let token = HuggingFace.token else { return }
         checking = true
         problem = nil
+        checked = nil
         Task {
-            do { owner = try await HuggingFace.owner(of: token) } catch { problem = error.localizedDescription }
+            let result: Checked
+            do {
+                let name = try await HuggingFace.owner(of: token)
+                owner = name
+                result = Checked(ok: true, text: "Valid: belongs to \(name)")
+            } catch {
+                result = Checked(ok: false, text: error.localizedDescription)
+            }
             checking = false
+            checked = result
+            try? await Task.sleep(for: .seconds(4))
+            if checked == result { checked = nil }
         }
     }
 }

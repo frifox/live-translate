@@ -147,6 +147,8 @@ private struct CaptionPane: View {
     @AppStorage private var perLine: Bool
     @AppStorage private var console: Bool
     @State private var configuring = false
+    /// The font under the pointer in the open font menu: shown until it closes.
+    @State private var trying: String?
     let stage: Stage
     let language: String
     /// What was heard: finished sentences, and those not final yet.
@@ -196,7 +198,7 @@ private struct CaptionPane: View {
                         .help("Text and console for this pane")
                         .accessibilityLabel("\(stage.rawValue) pane settings")
                         .popover(isPresented: $configuring, arrowEdge: .bottom) {
-                            PaneSettings(font: $font, size: $size, spacing: $spacing, perLine: $perLine,
+                            PaneSettings(font: $font, trying: $trying, size: $size, spacing: $spacing, perLine: $perLine,
                                          showPending: $showPending, console: $console)
                         }
                     } else {
@@ -229,7 +231,7 @@ private struct CaptionPane: View {
                             }
                             Color.clear.frame(height: 1).id("end")
                         }
-                        .font(PaneFont.font(font, size: size))
+                        .font(PaneFont.font(trying ?? font, size: size))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         // Stopped: kept, faded under "stopped", still scrollable.
                         .opacity(on ? 1 : 0.25)
@@ -445,17 +447,32 @@ private enum PaneFont: String, CaseIterable {
 @MainActor @Observable
 final class FontList {
     static let shared = FontList()
+
+    private static let cyrillic = CharacterSet(
+        charactersIn: "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя")
+
+    nonisolated static func hasCyrillic(_ family: String) -> Bool {
+        let descriptor = CTFontDescriptorCreateWithAttributes(
+            [kCTFontFamilyNameAttribute: family] as CFDictionary)
+        let font = CTFontCreateWithFontDescriptor(descriptor, 12, nil)
+        return (CTFontCopyCharacterSet(font) as CharacterSet).isSuperset(of: cyrillic)
+    }
     private(set) var families: [String] = []
+    /// Families with no Cyrillic letters: Russian in them falls back to the
+    /// system font.
+    private(set) var noCyrillic: Set<String> = []
     private var loading = false
 
     func load() {
         guard !loading else { return }
         loading = true
         Task {
-            let families = await Task.detached(priority: .utility) {
-                NSFontManager.shared.availableFontFamilies.filter { !$0.hasPrefix(".") }
+            let (families, noCyrillic) = await Task.detached(priority: .utility) {
+                let families = NSFontManager.shared.availableFontFamilies.filter { !$0.hasPrefix(".") }
+                return (families, Set(families.filter { !FontList.hasCyrillic($0) }))
             }.value
             self.families = families
+            self.noCyrillic = noCyrillic
         }
     }
 }
@@ -465,6 +482,8 @@ final class FontList {
 /// opens; the families are added then, as AppKit asks for them.
 private struct FontPopUp: NSViewRepresentable {
     @Binding var selection: String
+    /// The family under the pointer while the menu is open, else nil.
+    @Binding var highlighted: String?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -516,8 +535,30 @@ private struct FontPopUp: NSViewRepresentable {
         private func item(_ title: String, _ value: String) -> NSMenuItem {
             let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
             item.representedObject = value
+            if FontList.shared.noCyrillic.contains(value) {
+                item.image = Self.warning
+                item.toolTip = "No Cyrillic letters: Russian shows in the system font"
+            }
             return item
         }
+
+        private static let warning: NSImage? = {
+            let amber = NSColor(red: 0xC3 / 255, green: 0x7D / 255, blue: 0x1F / 255, alpha: 1)
+            let config = NSImage.SymbolConfiguration(pointSize: 11, weight: .regular)
+                .applying(NSImage.SymbolConfiguration(paletteColors: [amber]))
+            return NSImage(systemSymbolName: "exclamationmark.triangle.fill",
+                           accessibilityDescription: "No Cyrillic")?
+                .withSymbolConfiguration(config)
+        }()
+
+        // The pane tries each font the pointer passes, back to the chosen one
+        // when the menu closes.
+        func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+            guard let value = item?.representedObject as? String else { return }
+            parent.highlighted = value
+        }
+
+        func menuDidClose(_ menu: NSMenu) { parent.highlighted = nil }
 
         func menuNeedsUpdate(_ menu: NSMenu) {
             guard menu.items.count < PaneFont.allCases.count + 1 + FontList.shared.families.count else { return }
@@ -534,6 +575,7 @@ private struct FontPopUp: NSViewRepresentable {
 /// The gear's popover: how a pane sets its text, and its console.
 private struct PaneSettings: View {
     @Binding var font: String
+    @Binding var trying: String?
     @Binding var size: Double
     @Binding var spacing: Double
     @Binding var perLine: Bool
@@ -547,7 +589,7 @@ private struct PaneSettings: View {
                 HStack(spacing: 6) {
                     // AppKit's pop-up, its long list of fonts made only when
                     // it opens: built up front, it held up the popover.
-                    FontPopUp(selection: $font)
+                    FontPopUp(selection: $font, highlighted: $trying)
                         .frame(width: 160, alignment: .leading)
                     number("textformat.size", "Font size in pixels", $size, 8 ... 96)
                         .padding(.leading, 6)

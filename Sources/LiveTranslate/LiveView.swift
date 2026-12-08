@@ -658,7 +658,7 @@ private enum PaneFont: String, CaseIterable {
 final class FontList {
     static let shared = FontList()
 
-    private static let cyrillic = CharacterSet(
+    nonisolated private static let cyrillic = CharacterSet(
         charactersIn: "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя")
 
     /// Nil when the family has every Cyrillic letter, else the family macOS

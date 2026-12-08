@@ -44,7 +44,10 @@ public final class AudioCapture: @unchecked Sendable {
                                               kAudioUnitScope_Global, 0, &id, UInt32(MemoryLayout<AudioDeviceID>.size))
             guard status == noErr else { throw CaptureError.deviceNotSet(status) }
         }
-        let format = input.outputFormat(forBus: 0)
+        // The device's own format: the node's output format still describes
+        // the default input after a switch (1 ch 48 kHz for a 2 ch 44.1 kHz
+        // Loopback device), and a tap in it never gets a buffer.
+        let format = input.inputFormat(forBus: 0)
         guard format.channelCount > 0, format.sampleRate > 0 else { throw CaptureError.noInput }
         guard let converter = AVAudioConverter(from: format, to: target) else { throw CaptureError.noConverter }
         converter.downmix = true

@@ -101,22 +101,6 @@ extension CardTitle where Trailing == EmptyView {
     }
 }
 
-struct Stat: View {
-    let symbol: String
-    let value: String
-    let name: String
-
-    var body: some View {
-        Label(value, systemImage: symbol)
-            .font(.callout.monospacedDigit())
-            .foregroundStyle(.secondary)
-            .labelStyle(.titleAndIcon)
-            .lineLimit(1)
-            .help(name)
-            .accessibilityLabel("\(name): \(value)")
-    }
-}
-
 /// A small word on a capsule of its colour.
 struct Badge: View {
     let text: String

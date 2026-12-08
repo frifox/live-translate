@@ -292,13 +292,7 @@ private struct PackageCard: View {
             }
             Divider()
             HStack(spacing: 24) {
-                Stat(symbol: "arrow.down.circle", value: package.weightsBytes > 0 ? package.weightsSize : "None",
-                     name: "Model download")
-                Stat(symbol: "doc.text", value: package.license, name: "License")
-                if setUp || status == .stale {
-                    Stat(symbol: "internaldrive", value: ByteCountFormatter.string(
-                        fromByteCount: engines.size(package), countStyle: .file), name: "On this Mac")
-                }
+                Sizes(package: package, engines: engines)
                 Spacer()
                 // Close together: they act on the same files.
                 HStack(spacing: 8) {
@@ -420,6 +414,39 @@ private struct UninstallSheet: View {
         }
         .padding(20)
         .frame(width: 340)
+    }
+
+    private static func size(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: max(bytes, 0), countStyle: .file)
+    }
+}
+
+/// On disk: the engine's files, if installed, and its model, in the cache or
+/// (not downloaded yet) to download.
+private struct Sizes: View {
+    let package: EnginePackage
+    let engines: EngineCenter
+
+    var body: some View {
+        let model = engines.modelSize(package)
+        let installed = FileManager.default.fileExists(atPath: engines.store.folder(package).path)
+        HStack(spacing: 6) {
+            Image(systemName: "internaldrive")
+            HStack(spacing: 14) {
+                if installed {
+                    Text("Engine \(Self.size(engines.size(package) - model))")
+                        .help("Its Python and packages, in the app's folder")
+                }
+                if model > 0 {
+                    Text("Model \(Self.size(model))").help("In Hugging Face's cache")
+                } else if package.weightsBytes > 0 {
+                    Text("Model \(package.weightsSize)").help("To download on Install")
+                }
+            }
+        }
+        .font(.callout.monospacedDigit())
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
     }
 
     private static func size(_ bytes: Int64) -> String {

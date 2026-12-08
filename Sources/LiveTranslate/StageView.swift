@@ -302,7 +302,7 @@ private struct PackageCard: View {
                 Spacer()
                 let folder = engines.store.folder(package)
                 if FileManager.default.fileExists(atPath: folder.path) {
-                    Button("Open in Finder") { NSWorkspace.shared.open(folder) }
+                    Button("Show in Finder") { NSWorkspace.shared.open(folder) }
                         .glassButton()
                         .help(folder.path)
                 }

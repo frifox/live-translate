@@ -112,7 +112,15 @@ struct ActivityCard: View {
                 .onChange(of: activity.output.count) { reader.scrollTo("end", anchor: .bottom) }
             }
         } label: {
-            Text("Output (\(activity.output.count) lines)").font(.callout).foregroundStyle(.secondary)
+            // The whole label toggles it, not just the arrow.
+            Button {
+                withAnimation(.snappy) { showsOutput.toggle() }
+            } label: {
+                Text("Output (\(activity.output.count) lines)").font(.callout).foregroundStyle(.secondary)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .handCursor()
         }
         .handCursor()
     }

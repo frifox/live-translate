@@ -390,8 +390,8 @@ private struct UninstallSheet: View {
             if model > 0 {
                 Toggle(isOn: $deleteModel) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Also delete model cache.")
-                        Text("Note: other apps may be using the model")
+                        Text("Also delete model files.")
+                        Text("NOTE: other apps may be using the files")
                             .font(.callout).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }

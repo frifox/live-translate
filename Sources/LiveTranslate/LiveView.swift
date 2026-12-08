@@ -256,17 +256,11 @@ private struct CaptionPane: View {
                         if following { reader.scrollTo("end", anchor: .bottom) }
                     }
                     .onChange(of: pending) { if following { reader.scrollTo("end", anchor: .bottom) } }
-                    // The sample opens at its end: the unfinished sentences in view.
-                    .onChange(of: previewing) { _, now in
-                        if now {
-                            following = true
-                            // Once the sample is laid out.
-                            Task {
-                                try? await Task.sleep(for: .milliseconds(400))
-                                reader.scrollTo("end", anchor: .bottom)
-                            }
-                        }
-                    }
+                    // The sample opens at its end, the unfinished sentences in
+                    // view: a fresh scroll view, anchored at the bottom.
+                    .defaultScrollAnchor(previewing ? .bottom : nil)
+                    .id(previewing)
+                    .onChange(of: previewing) { following = true }
                     .overlay(alignment: .bottomTrailing) {
                         if !following && !texts.isEmpty {
                             Button {

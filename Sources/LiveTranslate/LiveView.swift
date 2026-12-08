@@ -222,16 +222,24 @@ private struct CaptionCard: View {
                                 pair(Rectangle().fill(.separator).frame(height: 1), Color.clear.frame(height: 1),
                                      captionOn, translateOn)
                             }
-                            if showPending && !pending.isEmpty {
-                                if perLine {
-                                    ForEach(Array(pending.enumerated()), id: \.offset) { _, text in
-                                        pair(Text(text), Color.clear,
-                                             captionOn, translateOn)
+                            if showPending {
+                                // The bottom quarter is the unfinished text's,
+                                // even while there's less of it: it grows there
+                                // without moving the text above, and at the end
+                                // the rule rests at three quarters down.
+                                VStack(alignment: .leading, spacing: spacing) {
+                                    if perLine {
+                                        ForEach(Array(pending.enumerated()), id: \.offset) { _, text in
+                                            // An empty cell of no height: a bare Color.clear
+                                            // would stretch into the reserved quarter.
+                                            pair(Text(text), Color.clear.frame(height: 0), captionOn, translateOn)
+                                        }
+                                    } else if !pending.isEmpty {
+                                        pair(Text(pending.joined(separator: " ")),
+                                             Color.clear.frame(height: 0), captionOn, translateOn)
                                     }
-                                } else {
-                                    pair(Text(pending.joined(separator: " ")),
-                                         Color.clear, captionOn, translateOn)
                                 }
+                                .frame(minHeight: max(viewport / 4 - spacing, 0), alignment: .top)
                             }
                             Color.clear.frame(height: 1).id("end")
                         }

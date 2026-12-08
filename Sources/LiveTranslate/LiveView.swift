@@ -313,7 +313,8 @@ private struct IconNumberField: View {
     @FocusState private var focused: Bool
     @State private var text = ""
     @State private var hovering = false
-    @State private var scrolled: CGFloat = 0
+    /// This trackpad swipe has stepped already.
+    @State private var swiped = false
     @State private var monitor: Any?
 
     var body: some View {
@@ -352,6 +353,7 @@ private struct IconNumberField: View {
         .onHover { hovering = $0 }
         .onAppear {
             text = shown(value)
+            if let monitor { NSEvent.removeMonitor(monitor) }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
                 guard hovering else { return event }
                 scroll(event)
@@ -381,21 +383,21 @@ private struct IconNumberField: View {
         text = shown(value)
     }
 
-    /// Away from you (wheel or fingers, either scrolling direction) is up.
-    /// A wheel's notch is a step; a trackpad steps every few points.
+    /// One step a scroll: a wheel's notch, or a trackpad swipe (its glide
+    /// after the fingers lift adds nothing). Away from you is up, whichever
+    /// way scrolling is set.
     private func scroll(_ event: NSEvent) {
         var dy = event.scrollingDeltaY
         if event.isDirectionInvertedFromDevice { dy = -dy }
-        guard event.hasPreciseScrollingDeltas else {
+        if event.phase.isEmpty && event.momentumPhase.isEmpty {
+            // A wheel: each notch is an event of its own.
             if dy != 0 { step(dy > 0 ? 1 : -1) }
             return
         }
-        if event.phase == .began { scrolled = 0 }
-        scrolled += dy
-        while abs(scrolled) >= 6 {
-            step(scrolled > 0 ? 1 : -1)
-            scrolled -= scrolled > 0 ? 6 : -6
-        }
+        if event.phase.contains(.began) { swiped = false }
+        guard !event.phase.isEmpty, !swiped, dy != 0 else { return }
+        swiped = true
+        step(dy > 0 ? 1 : -1)
     }
 }
 

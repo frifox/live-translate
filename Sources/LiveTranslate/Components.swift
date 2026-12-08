@@ -72,12 +72,9 @@ struct CardTitle<Trailing: View>: View {
         HStack(alignment: .top, spacing: 12) {
             if let tileView { tileView } else { IconTile(symbol: symbol, level: level) }
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(title).font(.headline).lineLimit(1)
-                    Circle().fill(state.color).frame(width: 8, height: 8)
-                        .help(state.words)
-                        .accessibilityLabel(state.words)
-                }
+                // The state no longer shows as a dot: still said to VoiceOver.
+                Text(title).font(.headline).lineLimit(1)
+                    .accessibilityValue(state.words)
                 if let subtitleView {
                     subtitleView
                 } else {

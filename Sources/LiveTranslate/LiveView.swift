@@ -178,6 +178,9 @@ private struct CaptionCard: View {
     /// Kept at the newest text while true: scrolling up to read stops it,
     /// scrolling back to the end starts it again.
     @State private var following = true
+    /// Our own scroll to a just finished sentence is under way: it doesn't
+    /// stop the card following.
+    @State private var settling = false
     @State private var top: CGFloat = 0
     @State private var viewport: CGFloat = 0
     /// The row under the pointer.
@@ -287,16 +290,29 @@ private struct CaptionCard: View {
                         // the card follows.
                         if place.minY != top {
                             top = place.minY
-                            following = place.maxY <= viewport + 24
+                            if !settling { following = place.maxY <= viewport + 24 }
                         }
                     }
-                    .onChange(of: rows.count) { _, count in
+                    // One place scrolls for new text, finished or not: a sentence
+                    // just finished glides up, so the eye can follow it.
+                    .onChange(of: TextShape(rows: rows.count, pending: pending)) { old, new in
                         // A new session (cleared text) follows again.
-                        if count == 0 { following = true }
-                        if following { reader.scrollTo("end", anchor: .bottom) }
+                        if new.rows == 0 { following = true }
+                        guard following else { return }
+                        if new.rows > old.rows {
+                            settling = true
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                reader.scrollTo("end", anchor: .bottom)
+                            } completion: {
+                                settling = false
+                                // Whatever arrived meanwhile.
+                                if following { reader.scrollTo("end", anchor: .bottom) }
+                            }
+                        } else if !settling {
+                            reader.scrollTo("end", anchor: .bottom)
+                        }
                     }
                     .onChange(of: pending) { _, now in
-                        if following { reader.scrollTo("end", anchor: .bottom) }
                         let at = Date()
                         marks.update(now, at: at)
                         lastChange = at
@@ -671,6 +687,12 @@ private struct SmallScroller: NSViewRepresentable {
             }
         }
     }
+}
+
+/// What of the caption text changed: a finished sentence, or unfinished text.
+private struct TextShape: Equatable {
+    let rows: Int
+    let pending: [String]
 }
 
 /// The highlight behind rewritten words: shown at once, held half a second, then

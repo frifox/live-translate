@@ -96,6 +96,12 @@ final class Session {
     /// Every launch starts with none running: nothing listens until asked to.
     private var stages: Set<Stage> = []
     private var feeding: Task<Void, Never>?
+    /// Captioning hears the input itself, and gives its level.
+    private var capturing = false
+    /// Hears the chosen input only for its level, while nothing captions:
+    /// shows that the input works before Start.
+    private var metering: AudioCapture?
+    private var meteredDevice = ""
     private let defaults: UserDefaults
     let engines: EngineCenter
 
@@ -147,6 +153,35 @@ final class Session {
         if !on { markInUse() }
         if listening && !was { begin() }
         if !listening && was { end() }
+        meter()
+    }
+
+    /// Meters the chosen input whenever captioning doesn't hear it (stopped,
+    /// or still loading its engine), once the microphone is allowed: asking
+    /// is left to Start. Called again when the input changes.
+    func meter() {
+        let device = defaults.string(forKey: SettingKey.input) ?? ""
+        let wanted = !capturing && !(demo && listening)
+            && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        if wanted, metering != nil, meteredDevice == device { return }
+        metering?.stop()
+        metering = nil
+        if !capturing && !(demo && listening) { inputLevel = 0 }
+        guard wanted else { return }
+        let capture = AudioCapture()
+        do {
+            try capture.start(deviceUID: device.isEmpty ? nil : device, samples: { _ in },
+                              level: { level in Task { @MainActor in self.showMetered(level, from: capture) } })
+            metering = capture
+            meteredDevice = device
+        } catch {
+            // No level then: Start says what's wrong.
+        }
+    }
+
+    /// A metered level, unless that metering has stopped since.
+    private func showMetered(_ level: Float, from capture: AudioCapture) {
+        if metering === capture { inputLevel = level }
     }
 
     func binding(_ stage: Stage) -> Binding<Bool> {
@@ -215,6 +250,8 @@ final class Session {
             try capture.start(deviceUID: device.isEmpty ? nil : device,
                               samples: { transcript.add($0) },
                               level: { level in Task { @MainActor in self.inputLevel = level } })
+            capturing = true
+            meter()
             starting = false
             while true {
                 try await Task.sleep(for: .milliseconds(500))
@@ -232,9 +269,11 @@ final class Session {
             }
         }
         capture.stop()
+        capturing = false
         lines += transcript.flush().map { CaptionLine(source: $0.text) }
         pending = []
         inputLevel = 0
+        meter()
         if !Task.isCancelled { set(.caption, on: false) }
     }
 

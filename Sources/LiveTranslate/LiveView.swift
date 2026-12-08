@@ -75,6 +75,8 @@ private struct StageCard: View {
                   subtitle: subtitle, level: level, tile: tile) {
             StageButton(stage: stage)
         }
+        // The input's level shows even before Start: it works.
+        .onChange(of: input, initial: true) { if stage == .caption { session.meter() } }
         .padding(12)
         // No minimum from the content: the three cards always split the row
         // evenly, whatever the device or engine names (those truncate).

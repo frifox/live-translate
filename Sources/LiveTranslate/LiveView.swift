@@ -673,10 +673,10 @@ private struct SmallScroller: NSViewRepresentable {
     }
 }
 
-/// The highlight behind rewritten words: shown at once, held a second, then
+/// The highlight behind rewritten words: shown at once, held half a second, then
 /// fading out over half a second.
 private enum ChangeGlow {
-    static let holds = 1.0, fades = 0.5
+    static let holds = 0.5, fades = 0.5
     static var lasts: Double { holds + fades }
     static let color = Color.yellow
     /// Its strongest: faint.

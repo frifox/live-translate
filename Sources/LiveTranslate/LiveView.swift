@@ -249,6 +249,7 @@ private struct CaptionPane: View {
                                                        value: content.frame(in: .named(space)))
                             }
                         }
+                        .background(SmallScroller())
                     }
                     .coordinateSpace(name: space)
                     .background { GeometryReader { Color.clear.preference(key: ViewportHeight.self, value: $0.size.height) } }
@@ -475,6 +476,21 @@ private struct IconNumberField: View {
             if frame.minY <= pointer.y && pointer.y <= frame.maxY { return frame }
         }
         return nil
+    }
+}
+
+/// Makes the enclosing scroll view's scroll bar the small, thinner kind: set
+/// on AppKit's scroller, as SwiftUI has no say in its width.
+private struct SmallScroller: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        // In the scroll view only once it's in the window.
+        DispatchQueue.main.async {
+            guard let scroller = view.enclosingScrollView?.verticalScroller,
+                  scroller.controlSize != .small else { return }
+            scroller.controlSize = .small
+        }
     }
 }
 

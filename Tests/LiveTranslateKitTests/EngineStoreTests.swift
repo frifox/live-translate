@@ -66,4 +66,31 @@ final class EngineStoreTests: XCTestCase {
             }
         }
     }
+
+    func testHubCacheFollowsHuggingFace() {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        XCTAssertEqual(EngineStore.hubCache([:]).path, home + "/.cache/huggingface/hub")
+        XCTAssertEqual(EngineStore.hubCache(["HF_HOME": "/x/hf"]).path, "/x/hf/hub")
+        XCTAssertEqual(EngineStore.hubCache(["HF_HOME": "/x/hf", "HF_HUB_CACHE": "~/models"]).path, home + "/models")
+    }
+
+    func testModelInTheSharedCache() throws {
+        let hub = temp.appendingPathComponent("hub")
+        let store = EngineStore(root: temp.appendingPathComponent("a"), hub: hub)
+        let package = EngineCatalog.gigaamV4
+        XCTAssertEqual(store.weights(package)?.lastPathComponent, "models--aystream--GigaAM-v4-e2e-rnnt-mlx")
+        XCTAssertEqual(store.environment(package, offline: true)["HF_HUB_CACHE"], hub.path)
+        try fakeSetUp(package, in: store)
+        // Set up, but its model isn't in the cache: Set Up again.
+        XCTAssertEqual(store.installed(package), .stale)
+        let snapshot = store.weights(package)!.appendingPathComponent("snapshots/abc")
+        try FileManager.default.createDirectory(at: snapshot, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: snapshot.appendingPathComponent("w").path, contents: Data(count: 10))
+        XCTAssertEqual(store.installed(package), .yes)
+        // Removing the engine keeps the model; asked, removes it too.
+        try store.remove(package)
+        XCTAssertTrue(store.hasWeights(package))
+        try store.remove(package, model: true)
+        XCTAssertFalse(store.hasWeights(package))
+    }
 }

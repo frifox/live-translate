@@ -322,9 +322,18 @@ private struct PackageCard: View {
         .padding(16)
         .glassCard()
         .confirmationDialog("Remove \(package.name)?", isPresented: $removing) {
-            Button("Remove", role: .destructive) { Task { await engines.remove(package) } }
+            Button("Remove Engine", role: .destructive) { Task { await engines.remove(package) } }
+            if engines.modelSize(package) > 0 {
+                Button("Remove Engine and Model", role: .destructive) {
+                    Task { await engines.remove(package, model: true) }
+                }
+            }
         } message: {
-            Text("Its Python, engine and model are deleted from this Mac. Set it up again to use it.")
+            let model = engines.modelSize(package)
+            Text("Its Python and engine are deleted from this Mac."
+                 + (model > 0 ? " Its model (\(ByteCountFormatter.string(fromByteCount: model, countStyle: .file))) "
+                    + "is in Hugging Face's cache, which other apps may use: keep it to set up again "
+                    + "without downloading it." : ""))
         }
     }
 
@@ -347,7 +356,7 @@ private struct PackageCard: View {
                                 .glassButton(prominent: true)
                                 .disabled(engines.moving)
                             Text(status == .stale
-                                 ? "Made by an older version or before the files moved. Quick: the model is kept."
+                                 ? "Made by an older version, before the files moved, or its model has gone. Quick if the model is there."
                                  : "Downloads Python, the engine and the model"
                                     + (package.weightsBytes > 0 ? " (about \(package.weightsSize))" : "")
                                     + ". Nothing is installed outside the app's folder.")

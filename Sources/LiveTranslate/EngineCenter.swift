@@ -248,6 +248,7 @@ final class EngineCenter {
 
     /// Bytes on disk, for its tab and Remove's question.
     func size(_ package: EnginePackage) -> Int64 { store.size(package) }
+    func modelSize(_ package: EnginePackage) -> Int64 { store.modelSize(package) }
 
     // MARK: Setup
 
@@ -291,13 +292,14 @@ final class EngineCenter {
 
     func cancelSetUp(_ package: EnginePackage) { setups[package.id]?.cancel() }
 
-    /// Deletes its environment and weights. Not while it runs.
-    func remove(_ package: EnginePackage) async {
+    /// Deletes its environment; its model too if `model` (the model is in
+    /// Hugging Face's cache, which other apps may share). Not while it runs.
+    func remove(_ package: EnginePackage, model: Bool = false) async {
         guard !inUse.contains(package.id) else { return }
         setups[package.id]?.cancel()
         await unload(package)
         do {
-            try store.remove(package)
+            try store.remove(package, model: model)
             errors[package.id] = nil
         } catch {
             errors[package.id] = "Could not remove its files: \(error.localizedDescription)"

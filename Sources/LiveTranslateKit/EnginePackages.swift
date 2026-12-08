@@ -116,17 +116,34 @@ public enum EngineCatalog {
     public static func named(_ id: String) -> EnginePackage? { all.first { $0.id == id } }
 }
 
-/// Where the app keeps what it sets up, all under one folder the user picks:
+/// Where the app keeps what it sets up, under one folder the user picks:
 ///
 ///     engines/<package id>/venv          its Python environment
-///     engines/<package id>/huggingface   its weights
 ///     engines/<package id>/setup.json    what was set up, and where
 ///     python/                            the Pythons the environments use
 ///     cache/                             downloaded packages, reused
+///
+/// The weights are not there: they go to Hugging Face's own cache (`hub`),
+/// where `hf` and other apps keep theirs, so a model is on disk once.
 public struct EngineStore: Sendable {
     public let root: URL
+    /// Hugging Face's cache of models, shared with other apps.
+    public let hub: URL
 
-    public init(root: URL) { self.root = root }
+    public init(root: URL, hub: URL = EngineStore.hubCache()) {
+        self.root = root
+        self.hub = hub
+    }
+
+    /// Where Hugging Face's own tools keep models: $HF_HUB_CACHE, else
+    /// $HF_HOME/hub, else ~/.cache/huggingface/hub.
+    public static func hubCache(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+        let path = { (value: String) in URL(fileURLWithPath: (value as NSString).expandingTildeInPath, isDirectory: true) }
+        if let cache = environment["HF_HUB_CACHE"], !cache.isEmpty { return path(cache) }
+        if let home = environment["HF_HOME"], !home.isEmpty { return path(home).appendingPathComponent("hub", isDirectory: true) }
+        return FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".cache/huggingface/hub", isDirectory: true)
+    }
 
     public static var defaultRoot: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -141,8 +158,19 @@ public struct EngineStore: Sendable {
         folder(package).appendingPathComponent("venv/bin/python")
     }
 
-    public func weights(_ package: EnginePackage) -> URL {
-        folder(package).appendingPathComponent("huggingface", isDirectory: true)
+    /// Its model's folder in Hugging Face's cache, if it has one:
+    /// models--<owner>--<name>, as Hugging Face names it.
+    public func weights(_ package: EnginePackage) -> URL? {
+        guard let repository = package.runtime?.weights else { return nil }
+        return hub.appendingPathComponent("models--" + repository.replacingOccurrences(of: "/", with: "--"),
+                                          isDirectory: true)
+    }
+
+    /// Whether its model is in the cache (or it needs none).
+    public func hasWeights(_ package: EnginePackage) -> Bool {
+        guard let weights = weights(package) else { return true }
+        let snapshots = weights.appendingPathComponent("snapshots")
+        return !((try? FileManager.default.contentsOfDirectory(atPath: snapshots.path)) ?? []).isEmpty
     }
 
     private func record(_ package: EnginePackage) -> URL { folder(package).appendingPathComponent("setup.json") }
@@ -156,8 +184,8 @@ public struct EngineStore: Sendable {
 
     public enum Installed: Equatable, Sendable {
         case no
-        /// Set up, but by an older app or in another folder: Set Up again
-        /// (quick: the weights are kept).
+        /// Set up, but by an older app, in another folder, or its model has
+        /// gone from the cache: Set Up again (quick if the model is there).
         case stale
         case yes
     }
@@ -165,7 +193,7 @@ public struct EngineStore: Sendable {
     public func installed(_ package: EnginePackage) -> Installed {
         guard let data = try? Data(contentsOf: record(package)),
               let record = try? JSONDecoder().decode(Record.self, from: data) else { return .no }
-        guard FileManager.default.isExecutableFile(atPath: python(package).path) else { return .stale }
+        guard FileManager.default.isExecutableFile(atPath: python(package).path), hasWeights(package) else { return .stale }
         return record.setup == package.setup && record.root == root.path ? .yes : .stale
     }
 
@@ -174,9 +202,14 @@ public struct EngineStore: Sendable {
         try data.write(to: record(package), options: .atomic)
     }
 
-    public func remove(_ package: EnginePackage) throws {
-        let folder = folder(package)
-        if FileManager.default.fileExists(atPath: folder.path) { try FileManager.default.removeItem(at: folder) }
+    /// Deletes its environment and setup; its model too if `model`, which
+    /// other apps may share.
+    public func remove(_ package: EnginePackage, model: Bool = false) throws {
+        var folders = [folder(package)]
+        if model, let weights = weights(package) { folders.append(weights) }
+        for folder in folders where FileManager.default.fileExists(atPath: folder.path) {
+            try FileManager.default.removeItem(at: folder)
+        }
     }
 
     /// Bytes on disk under `url`.
@@ -190,7 +223,13 @@ public struct EngineStore: Sendable {
         return total
     }
 
-    public func size(_ package: EnginePackage) -> Int64 { Self.size(of: folder(package)) }
+    /// Its environment and its model.
+    public func size(_ package: EnginePackage) -> Int64 {
+        Self.size(of: folder(package)) + (weights(package).map(Self.size(of:)) ?? 0)
+    }
+
+    /// Its model alone, in the shared cache.
+    public func modelSize(_ package: EnginePackage) -> Int64 { weights(package).map(Self.size(of:)) ?? 0 }
 
     /// What a worker runs with. Offline once set up: the weights are here, and
     /// nothing is fetched while the app runs. Downloading (setup), Hugging
@@ -200,7 +239,7 @@ public struct EngineStore: Sendable {
     /// token, if they gave one: higher limits, faster downloads.
     public func environment(_ package: EnginePackage, offline: Bool, token: String? = nil) -> [String: String] {
         var environment = [
-            "HF_HOME": weights(package).path,
+            "HF_HUB_CACHE": hub.path,
             "HF_HUB_OFFLINE": offline ? "1" : "0",
             "HF_HUB_DISABLE_TELEMETRY": "1",
             "PYTHONNOUSERSITE": "1",

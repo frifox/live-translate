@@ -123,8 +123,9 @@ class Worker:
 
 
 def fetch(repository: str) -> None:
-    """Downloads a package's weights into its HF_HOME, which the app set; done
-    once, at setup. Loading then reads them offline."""
+    """Downloads a package's weights into Hugging Face's cache (HF_HUB_CACHE,
+    which the app set), shared with other apps; done at setup. Loading then
+    reads them offline."""
     from huggingface_hub import snapshot_download
 
     snapshot_download(repository)

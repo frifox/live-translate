@@ -218,7 +218,8 @@ struct TokenSteps: View {
     }
 }
 
-/// Where the engines' Python, packages and models are kept.
+/// Where the engines' Python and packages are kept (models are in Hugging
+/// Face's cache).
 private struct StorageSettings: View {
     @Environment(Session.self) private var session
     @State private var problem: String?
@@ -229,8 +230,9 @@ private struct StorageSettings: View {
             SettingsSection(symbol: "internaldrive", title: "Files",
                             footer: engines.busy
                                 ? "Stop and unload every engine, and let any setup finish, to move the files."
-                                : "Each engine's Python, packages and model. Moving them takes a quick Set Up of "
-                                    + "each engine afterwards; models are not downloaded again.") {
+                                : "Each engine's Python and packages. Moving them takes a quick Set Up of each "
+                                    + "engine afterwards. Models stay in Hugging Face's cache, shared with other "
+                                    + "apps; set HF_HUB_CACHE or HF_HOME to keep them elsewhere.") {
                 SettingRow(name: "Saved in") {
                     Text(engines.store.root.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
                         .lineLimit(1).truncationMode(.middle)
@@ -240,6 +242,19 @@ private struct StorageSettings: View {
                     Button("Show in Finder") {
                         try? FileManager.default.createDirectory(at: engines.store.root, withIntermediateDirectories: true)
                         NSWorkspace.shared.activateFileViewerSelecting([engines.store.root])
+                    }
+                    .glassButton()
+                }
+                RowDivider()
+                SettingRow(name: "Models in", detail: "Hugging Face's cache") {
+                    Text(engines.store.hub.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+                        .lineLimit(1).truncationMode(.middle)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .help(engines.store.hub.path)
+                    Button("Show in Finder") {
+                        try? FileManager.default.createDirectory(at: engines.store.hub, withIntermediateDirectories: true)
+                        NSWorkspace.shared.activateFileViewerSelecting([engines.store.hub])
                     }
                     .glassButton()
                 }

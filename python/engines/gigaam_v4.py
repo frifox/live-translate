@@ -38,7 +38,7 @@ class Engine:
 
         print(f"mlx {mx.__version__}, device {mx.default_device()}", file=sys.stderr, flush=True)
         step("weights")
-        # From the package's HF_HOME, downloaded at setup; offline now.
+        # From Hugging Face's cache, downloaded at setup; offline now.
         self.model, self.tokenizer = load_model("v4_rnnt", repo_id=header.get("text"))
         step("warmup")
         # A second of faint noise (silence is skipped) warms up MLX's kernels

@@ -82,8 +82,12 @@ on a second display. No network.
 ## Engines
 
 An **engine package** is one model on one engine, kept on its own like a
-container: its own Python environment and its own copy of the weights, in
-`engines/<id>` of the folder chosen in General. A new version of a model
+container: its own Python environment, in `engines/<id>` of the folder
+chosen in General. Its weights go to Hugging Face's own cache
+(`$HF_HUB_CACHE`, else `$HF_HOME/hub`, else `~/.cache/huggingface/hub`), where
+`hf` and other apps keep theirs, so a model already downloaded isn't fetched
+again and none is on disk twice. Remove deletes the engine, and the model
+only if asked: other apps may use it. A new version of a model
 (GigaAM-v3 → v4) or another model (Qwen3-TTS → another voice) comes as a new
 package in a new version of the app, beside the old one; the user sets it up
 from its tab, switches on the Live page, and removes the old one when done.
@@ -113,11 +117,12 @@ suggests adding one before its first setup.
 **Set Up** needs nothing on the Mac: uv, in the app, downloads a standalone
 Python (into `python/`) and the package's requirements (into its environment;
 prebuilt wheels or pure-Python archives, never git or a compiler), then the
-package's worker downloads its weights from Hugging Face (plain downloads,
+package's worker downloads its weights from Hugging Face into that cache (plain downloads,
 not Xet, whose files appear only when complete: a plain download grows on
 disk, which is how its progress and speed are shown). After that a worker
 runs offline. Moving the folder (General) makes each package need a quick Set
-Up again: its environment points at the old place, its weights moved with it.
+Up again: its environment points at the old place; the weights stay where
+they are. A model deleted from the cache also asks for Set Up again.
 
 Today: **GigaAM-v4** for Caption (gigaam-mlx, MIT; about 476 MB) and **Test
 words** (Show test engines: no model, one word a second). Translate and Voice

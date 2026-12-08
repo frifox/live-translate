@@ -123,7 +123,7 @@ public struct EngineSetup: Sendable {
                                   name: "setup.\(package.id)")
         worker.output = output
         defer { worker.stop() }
-        let watch = Self.watch([store.weights(package)], total: max(package.weightsBytes, 1), step: .weights,
+        let watch = Self.watch(store.weights(package).map { [$0] } ?? [], total: max(package.weightsBytes, 1), step: .weights,
                                progress: progress)
         defer { watch.cancel() }
         do {

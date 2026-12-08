@@ -50,7 +50,9 @@ private struct ConsoleToggle: View {
             Toggle("Console", isOn: $shown)
                 .labelsHidden()
                 .toggleStyle(GreenSwitch())
-            Text("Console")
+            // The label switches it too.
+            Button("Console") { shown.toggle() }
+                .buttonStyle(.plain)
         }
         .help("The engine's output, under the captions")
     }

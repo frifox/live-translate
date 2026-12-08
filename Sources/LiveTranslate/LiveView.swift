@@ -303,13 +303,18 @@ private struct CaptionPane: View {
 }
 
 /// A number field with its icon inside at the left: the text has its own room
-/// after the icon, so what's typed never runs under it.
+/// after the icon, so what's typed never runs under it. Three digits at most;
+/// up and down arrows, and the scroll wheel over it, step the value.
 private struct IconNumberField: View {
     let symbol: String
     let label: String
     @Binding var value: Double
     let range: ClosedRange<Double>
     @FocusState private var focused: Bool
+    @State private var text = ""
+    @State private var hovering = false
+    @State private var scrolled: CGFloat = 0
+    @State private var monitor: Any?
 
     var body: some View {
         HStack(spacing: 4) {
@@ -317,11 +322,21 @@ private struct IconNumberField: View {
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .help(label)
-            TextField(label, value: $value, format: .number)
+            TextField(label, text: $text)
                 .textFieldStyle(.plain)
                 .multilineTextAlignment(.trailing)
                 .focused($focused)
-                .onSubmit { value = min(max(value.rounded(), range.lowerBound), range.upperBound) }
+                .onChange(of: text) { _, new in
+                    let digits = String(new.filter(\.isNumber).prefix(3))
+                    if digits != new { text = digits; return }
+                    // Kept while typed out of range ("1" on the way to "12"),
+                    // fitted to it once done.
+                    if let typed = Double(digits), range.contains(typed) { value = typed }
+                }
+                .onSubmit(settle)
+                .onChange(of: focused) { if !focused { settle() } }
+                .onKeyPress(.upArrow) { step(1); return .handled }
+                .onKeyPress(.downArrow) { step(-1); return .handled }
                 .accessibilityLabel(label)
         }
         .padding(.horizontal, 6)
@@ -334,6 +349,53 @@ private struct IconNumberField: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { focused = true }
+        .onHover { hovering = $0 }
+        .onAppear {
+            text = shown(value)
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+                guard hovering else { return event }
+                scroll(event)
+                return nil
+            }
+        }
+        .onDisappear {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+        // The stepper, the wheel, the arrows: the field shows what they set.
+        .onChange(of: value) { _, new in
+            if Double(text) != new { text = shown(new) }
+        }
+    }
+
+    private func shown(_ number: Double) -> String { String(Int(number.rounded())) }
+
+    private func settle() {
+        let typed = Double(text) ?? value
+        value = min(max(typed.rounded(), range.lowerBound), range.upperBound)
+        text = shown(value)
+    }
+
+    private func step(_ by: Double) {
+        value = min(max(value.rounded() + by, range.lowerBound), range.upperBound)
+        text = shown(value)
+    }
+
+    /// Away from you (wheel or fingers, either scrolling direction) is up.
+    /// A wheel's notch is a step; a trackpad steps every few points.
+    private func scroll(_ event: NSEvent) {
+        var dy = event.scrollingDeltaY
+        if event.isDirectionInvertedFromDevice { dy = -dy }
+        guard event.hasPreciseScrollingDeltas else {
+            if dy != 0 { step(dy > 0 ? 1 : -1) }
+            return
+        }
+        if event.phase == .began { scrolled = 0 }
+        scrolled += dy
+        while abs(scrolled) >= 6 {
+            step(scrolled > 0 ? 1 : -1)
+            scrolled -= scrolled > 0 ? 6 : -6
+        }
     }
 }
 

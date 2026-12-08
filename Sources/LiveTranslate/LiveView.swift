@@ -214,8 +214,8 @@ private struct CaptionPane: View {
                             } else if !texts.isEmpty {
                                 Text(texts.joined(separator: " "))
                             }
-                            // Captions only: the rule always closes the final text.
-                            if stage == .caption && !texts.isEmpty { Divider() }
+                            // Captions only: the rule closes the final text, when unfinished text shows.
+                            if stage == .caption && showPending && !texts.isEmpty { Divider() }
                             if showPending && !pending.isEmpty {
                                 if perLine {
                                     ForEach(Array(pending.enumerated()), id: \.offset) { _, text in

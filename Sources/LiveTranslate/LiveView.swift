@@ -186,12 +186,18 @@ private struct CaptionPane: View {
 
     /// The gear's popover open on an empty pane: sample text (Genesis 1, its
     /// last two sentences unfinished), so its settings show as they change.
-    private var previewing: Bool {
-        stage == .caption && configuring && heard.isEmpty && heardPending.isEmpty
+    private var previewing: Bool { configuring && heard.isEmpty && heardPending.isEmpty }
+    /// The sample: its finished sentences, in this pane's language (the
+    /// translation has only those).
+    private var texts: [String] {
+        guard previewing else { return heard }
+        return Array((stage == .caption ? SampleText.sentences : SampleText.english).dropLast(2))
     }
-    private var texts: [String] { previewing ? Array(SampleText.sentences.dropLast(2)) : heard }
     /// Sentences not final yet, each its own paragraph, under the rule.
-    private var pending: [String] { previewing ? Array(SampleText.sentences.suffix(2)) : heardPending }
+    private var pending: [String] {
+        guard previewing else { return heardPending }
+        return stage == .caption ? Array(SampleText.sentences.suffix(2)) : []
+    }
 
     var body: some View {
         let on = session.isOn(stage) || previewing

@@ -148,6 +148,7 @@ private struct CaptionCard: View {
     @AppStorage private var size: Double
     @AppStorage private var spacing: Double
     @AppStorage private var perLine: Bool
+    @AppStorage private var highlight: Bool
     /// The stages whose engine consoles show, each its own toggle (in its
     /// engine menu).
     @AppStorage(SettingKey.console(.caption)) private var captionConsole = false
@@ -168,6 +169,7 @@ private struct CaptionCard: View {
         _size = AppStorage(wrappedValue: 20, key.size)
         _spacing = AppStorage(wrappedValue: 10, key.spacing)
         _perLine = AppStorage(wrappedValue: true, key.perLine)
+        _highlight = AppStorage(wrappedValue: false, key.highlight)
     }
     private var consoles: [Stage] {
         [(Stage.caption, captionConsole), (.translate, translateConsole), (.voice, voiceConsole)]
@@ -180,6 +182,10 @@ private struct CaptionCard: View {
     @State private var viewport: CGFloat = 0
     /// The row under the pointer.
     @State private var hovered: Int?
+    /// The unfinished words, and when each last changed (Highlight changes).
+    @State private var marks = ChangedWords()
+    /// When the unfinished text last changed: highlights fade after it.
+    @State private var lastChange = Date.distantPast
     private let space = "captions"
 
     /// A finished sentence and, once ready, its translation.
@@ -238,16 +244,21 @@ private struct CaptionCard: View {
                                 // even while there's less of it: it grows there
                                 // without moving the text above, and at the end
                                 // the rule rests at three quarters down.
-                                VStack(alignment: .leading, spacing: spacing) {
-                                    if perLine {
-                                        ForEach(Array(pending.enumerated()), id: \.offset) { _, text in
-                                            // An empty cell of no height: a bare Color.clear
-                                            // would stretch into the reserved quarter.
-                                            pair(Text(text), Color.clear.frame(height: 0), captionOn, translateOn)
+                                // Redrawn while a highlight fades, still otherwise.
+                                TimelineView(.animation(paused: !glowing)) { timeline in
+                                    VStack(alignment: .leading, spacing: spacing) {
+                                        if perLine {
+                                            let starts = wordStarts(pending)
+                                            ForEach(Array(pending.enumerated()), id: \.offset) { index, text in
+                                                // An empty cell of no height: a bare Color.clear
+                                                // would stretch into the reserved quarter.
+                                                pair(unfinished(text, from: starts[index], at: timeline.date),
+                                                     Color.clear.frame(height: 0), captionOn, translateOn)
+                                            }
+                                        } else if !pending.isEmpty {
+                                            pair(unfinished(pending.joined(separator: " "), from: 0, at: timeline.date),
+                                                 Color.clear.frame(height: 0), captionOn, translateOn)
                                         }
-                                    } else if !pending.isEmpty {
-                                        pair(Text(pending.joined(separator: " ")),
-                                             Color.clear.frame(height: 0), captionOn, translateOn)
                                     }
                                 }
                                 .frame(minHeight: max(viewport / 4 - spacing, 0), alignment: .top)
@@ -284,7 +295,17 @@ private struct CaptionCard: View {
                         if count == 0 { following = true }
                         if following { reader.scrollTo("end", anchor: .bottom) }
                     }
-                    .onChange(of: pending) { if following { reader.scrollTo("end", anchor: .bottom) } }
+                    .onChange(of: pending) { _, now in
+                        if following { reader.scrollTo("end", anchor: .bottom) }
+                        let at = Date()
+                        marks.update(now, at: at)
+                        lastChange = at
+                    }
+                    // Still again once the last highlight has faded.
+                    .task(id: lastChange) {
+                        try? await Task.sleep(for: .seconds(ChangeGlow.lasts + 0.1))
+                        if Date().timeIntervalSince(lastChange) >= ChangeGlow.lasts { lastChange = .distantPast }
+                    }
                     .onChange(of: rows.last?.translation) { if following { reader.scrollTo("end", anchor: .bottom) } }
                     // The sample opens at its end, the unfinished sentences in
                     // view: a fresh scroll view, anchored at the bottom.
@@ -373,6 +394,44 @@ private struct CaptionCard: View {
         .animation(.snappy, value: translateOn)
     }
 
+    /// A highlight is fading somewhere in the unfinished text.
+    private var glowing: Bool {
+        highlight && !previewing && Date().timeIntervalSince(lastChange) < ChangeGlow.lasts
+    }
+
+    /// Where each unfinished sentence's words start among all of theirs.
+    private func wordStarts(_ sentences: [String]) -> [Int] {
+        var starts: [Int] = [], at = 0
+        for sentence in sentences {
+            starts.append(at)
+            at += ChangedWords.words(sentence).count
+        }
+        return starts
+    }
+
+    /// Unfinished text, its words just rewritten on a faint highlight when
+    /// Highlight changes is on.
+    private func unfinished(_ text: String, from start: Int, at now: Date) -> Text {
+        let words = ChangedWords.words(text)
+        guard highlight, !previewing, start + words.count <= marks.words.count,
+              Array(marks.words[start..<start + words.count]) == words else { return Text(text) }
+        var marked = AttributedString()
+        for (offset, word) in words.enumerated() {
+            let strength = ChangeGlow.strength(since: marks.changed[start + offset], at: now)
+            var piece = AttributedString(word)
+            if strength > 0 { piece.backgroundColor = ChangeGlow.color.opacity(strength) }
+            marked += piece
+            if offset < words.count - 1 {
+                // The space between two marked words is marked too: one band.
+                let next = ChangeGlow.strength(since: marks.changed[start + offset + 1], at: now)
+                var space = AttributedString(" ")
+                if min(strength, next) > 0 { space.backgroundColor = ChangeGlow.color.opacity(min(strength, next)) }
+                marked += space
+            }
+        }
+        return Text(marked)
+    }
+
     private func header(_ stage: Stage, _ language: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: stage.symbol).foregroundStyle(.secondary)
@@ -389,7 +448,7 @@ private struct CaptionCard: View {
                 .accessibilityLabel("Pane settings")
                 .popover(isPresented: $configuring, arrowEdge: .bottom) {
                     PaneSettings(font: $font, trying: $trying, size: $size, spacing: $spacing, perLine: $perLine,
-                                 showPending: $showPending)
+                                 showPending: $showPending, highlight: $highlight)
                 }
             }
         }
@@ -614,15 +673,33 @@ private struct SmallScroller: NSViewRepresentable {
     }
 }
 
+/// The highlight behind rewritten words: shown at once, held a second, then
+/// fading out over half a second.
+private enum ChangeGlow {
+    static let holds = 1.0, fades = 0.5
+    static var lasts: Double { holds + fades }
+    static let color = Color.yellow
+    /// Its strongest: faint.
+    static let peak = 0.28
+
+    static func strength(since changed: Date, at now: Date) -> Double {
+        let age = now.timeIntervalSince(changed)
+        if age < 0 || age >= lasts { return 0 }
+        if age < holds { return peak }
+        return peak * (1 - (age - holds) / fades)
+    }
+}
+
 /// The settings keys of a pane: "pane.caption.size" and so on.
 private struct PaneKey {
-    let font, size, spacing, perLine: String
+    let font, size, spacing, perLine, highlight: String
     init(_ stage: Stage) {
         let base = "pane.\(stage.rawValue.lowercased())."
         font = base + "font"
         size = base + "size"
         spacing = base + "spacing"
         perLine = base + "perLine"
+        highlight = base + "highlightChanges"
     }
 }
 
@@ -805,6 +882,7 @@ private struct PaneSettings: View {
     @Binding var spacing: Double
     @Binding var perLine: Bool
     @Binding var showPending: Bool
+    @Binding var highlight: Bool
 
     var body: some View {
         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
@@ -830,6 +908,7 @@ private struct PaneSettings: View {
             }
             row("1 sentence per line", $perLine)
             row("Show unfinished captions", $showPending)
+            row("Highlight changes", $highlight, detail: "Marks the words of unfinished captions as they're rewritten")
         }
         .padding(16)
         // A set width, so nothing chosen in it resizes it; as tall as it needs.

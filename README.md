@@ -60,7 +60,9 @@ The main window is the **Live** page:
   looks for devices again and leaves the popover open); the tile fills from
   the bottom with the device's level.
 - The Russian and translated caption panes, read only, each paused while its
-  stage is stopped.
+  stage is stopped. The Russian pane's gear sets its font, size (px), one
+  sentence per line or running text, whether unfinished text shows, and a
+  console: the engine's output under the captions.
 - In the toolbar: **Clear Captions** (⌘K) and **Settings** (⌘,).
 
 **Audience Display** (Window menu, ⇧⌘A) is a window of large captions on black, to put full screen

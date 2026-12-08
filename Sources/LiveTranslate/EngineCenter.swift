@@ -79,6 +79,11 @@ final class EngineCenter {
     private var loading: [String: Task<Bool, Never>] = [:]
     private var loaded: [String: PythonRecognitionEngine] = [:]
     private var errors: [String: String] = [:]
+    /// What each worker has written (stderr), from its load on: the last
+    /// lines, for a caption pane's console. Kept across loads.
+    private(set) var consoles: [String: [String]] = [:]
+    private var consoleSinks: [String: AsyncStream<String>.Continuation] = [:]
+    private static let consoleLines = 300
     private var enabledIDs: Set<String>
     private var chosen: [Model: String]
     private let defaults: UserDefaults
@@ -328,11 +333,16 @@ final class EngineCenter {
         activity.begin(EnginePackage.LoadStep.start.id)
         activities[package.id] = activity
         let sink = channel(for: activity.id, package)
+        let console = consoleSink(package)
         let engine = PythonRecognitionEngine(
             python: store.python(package), script: tools.worker, engine: runtime.worker,
             weights: runtime.weights ?? "", environment: store.environment(package, offline: true),
-            output: { sink.yield(.line($0)) })
+            output: { line in
+                sink.yield(.line(line))
+                console.yield(line)
+            })
         sink.yield(.line("$ python worker.py \(runtime.worker)"))
+        console.yield("$ python worker.py \(runtime.worker)")
         let task = Task<Bool, Never> {
             var failure: Error?
             do {
@@ -362,6 +372,26 @@ final class EngineCenter {
     func unload(_ package: EnginePackage) async {
         guard !inUse.contains(package.id), let engine = loaded.removeValue(forKey: package.id) else { return }
         await engine.unload()
+        if let console = consoleSinks.removeValue(forKey: package.id) {
+            console.yield("(unloaded)")
+            console.finish()
+        }
+    }
+
+    /// Lines for `package`'s console, from any thread, kept in order.
+    private func consoleSink(_ package: EnginePackage) -> AsyncStream<String>.Continuation {
+        consoleSinks.removeValue(forKey: package.id)?.finish()
+        let (lines, sink) = AsyncStream.makeStream(of: String.self)
+        consoleSinks[package.id] = sink
+        Task { @MainActor in
+            for await line in lines {
+                var console = consoles[package.id] ?? []
+                console.append(line)
+                if console.count > Self.consoleLines { console.removeFirst(console.count - Self.consoleLines) }
+                consoles[package.id] = console
+            }
+        }
+        return sink
     }
 
     /// The loaded recognizer of `package`, for the session.

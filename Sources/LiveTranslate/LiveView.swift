@@ -1,3 +1,4 @@
+import AppKit
 import LiveTranslateKit
 import SwiftUI
 
@@ -139,11 +140,29 @@ private struct StageCard: View {
 private struct CaptionPane: View {
     @Environment(Session.self) private var session
     @AppStorage(SettingKey.showPending) private var showPending = true
+    /// How this pane sets its text (the gear): its own, per stage.
+    @AppStorage private var font: String
+    @AppStorage private var size: Double
+    @AppStorage private var perLine: Bool
+    @AppStorage private var console: Bool
+    @State private var configuring = false
     let stage: Stage
     let language: String
     let texts: [String]
     /// Sentences not final yet, each its own paragraph, under the rule.
     let pending: [String]
+
+    init(stage: Stage, language: String, texts: [String], pending: [String]) {
+        self.stage = stage
+        self.language = language
+        self.texts = texts
+        self.pending = pending
+        let key = PaneKey(stage)
+        _font = AppStorage(wrappedValue: PaneFont.system.rawValue, key.font)
+        _size = AppStorage(wrappedValue: 15, key.size)
+        _perLine = AppStorage(wrappedValue: true, key.perLine)
+        _console = AppStorage(wrappedValue: false, key.console)
+    }
     /// Kept at the newest text while true: scrolling up to read stops it,
     /// scrolling back to the end starts it again.
     @State private var following = true
@@ -158,27 +177,49 @@ private struct CaptionPane: View {
                 Image(systemName: stage.symbol).foregroundStyle(.secondary)
                 Text(language).font(.headline)
                 Spacer()
-                Text(texts.count, format: .number)
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .help("Sentences")
+                if stage == .caption {
+                    Button { configuring.toggle() } label: {
+                        Image(systemName: "gearshape").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .handCursor()
+                    .help("Text and console for this pane")
+                    .accessibilityLabel("\(stage.rawValue) pane settings")
+                    .popover(isPresented: $configuring, arrowEdge: .bottom) {
+                        PaneSettings(font: $font, size: $size, perLine: $perLine,
+                                     showPending: $showPending, console: $console)
+                    }
+                } else {
+                    Text(texts.count, format: .number)
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .help("Sentences")
+                }
             }
             ScrollViewReader { reader in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
-                        ForEach(Array(texts.enumerated()), id: \.offset) { _, text in
-                            Text(text)
+                        if perLine {
+                            ForEach(Array(texts.enumerated()), id: \.offset) { _, text in
+                                Text(text)
+                            }
+                        } else if !texts.isEmpty {
+                            Text(texts.joined(separator: " "))
                         }
                         // Captions only: the rule always closes the final text.
                         if stage == .caption && !texts.isEmpty { Divider() }
                         if showPending && !pending.isEmpty {
-                            ForEach(Array(pending.enumerated()), id: \.offset) { _, text in
-                                Text(text).foregroundStyle(.secondary)
+                            if perLine {
+                                ForEach(Array(pending.enumerated()), id: \.offset) { _, text in
+                                    Text(text).foregroundStyle(.secondary)
+                                }
+                            } else {
+                                Text(pending.joined(separator: " ")).foregroundStyle(.secondary)
                             }
                         }
                         Color.clear.frame(height: 1).id("end")
                     }
-                    .font(.title3)
+                    .font(PaneFont.font(font, size: size))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     // Stopped: kept, faded under "stopped", still scrollable.
                     .opacity(on ? 1 : 0.25)
@@ -224,6 +265,10 @@ private struct CaptionPane: View {
                 }
                 .animation(.snappy, value: following)
             }
+            if stage == .caption && console {
+                EngineConsole(lines: session.engines.chosen(.recognition)
+                    .flatMap { session.engines.consoles[$0.id] } ?? [])
+            }
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -237,6 +282,136 @@ private struct CaptionPane: View {
         }
         .glassCard()
         .animation(.snappy, value: on)
+    }
+}
+
+/// The settings keys of a pane: "pane.caption.size" and so on.
+private struct PaneKey {
+    let font, size, perLine, console: String
+    init(_ stage: Stage) {
+        let base = "pane.\(stage.rawValue.lowercased())."
+        font = base + "font"
+        size = base + "size"
+        perLine = base + "perLine"
+        console = base + "console"
+    }
+}
+
+/// A pane's typeface: the system's four designs, or any installed family by
+/// name.
+private enum PaneFont: String, CaseIterable {
+    case system, rounded, serif, monospaced
+
+    var title: String {
+        switch self {
+        case .system: "System"
+        case .rounded: "Rounded"
+        case .serif: "Serif"
+        case .monospaced: "Monospaced"
+        }
+    }
+
+    static func font(_ name: String, size: Double) -> Font {
+        switch PaneFont(rawValue: name) {
+        case .system: .system(size: size)
+        case .rounded: .system(size: size, design: .rounded)
+        case .serif: .system(size: size, design: .serif)
+        case .monospaced: .system(size: size, design: .monospaced)
+        case nil: .custom(name, size: size)
+        }
+    }
+
+    static let families = NSFontManager.shared.availableFontFamilies.filter { !$0.hasPrefix(".") }
+}
+
+/// The gear's popover: how a pane sets its text, and its console.
+private struct PaneSettings: View {
+    @Binding var font: String
+    @Binding var size: Double
+    @Binding var perLine: Bool
+    @Binding var showPending: Bool
+    @Binding var console: Bool
+
+    var body: some View {
+        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
+            GridRow {
+                Text("Font")
+                Picker("Font", selection: $font) {
+                    ForEach(PaneFont.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
+                    Divider()
+                    ForEach(PaneFont.families, id: \.self) { Text($0).tag($0) }
+                }
+                .labelsHidden()
+                .fixedSize()
+                .gridColumnAlignment(.trailing)
+            }
+            GridRow {
+                Text("Size (px)")
+                HStack(spacing: 6) {
+                    TextField("Size", value: $size, format: .number)
+                        .textFieldStyle(.roundedBorder)
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 52)
+                        .onSubmit { size = min(max(size.rounded(), 8), 96) }
+                    Stepper("Size", value: $size, in: 8 ... 96, step: 1).labelsHidden()
+                }
+            }
+            Divider().gridCellColumns(2)
+            row("1 sentence per line", $perLine)
+            row("Show unfinished captions", $showPending)
+            row("Console", $console, detail: "The engine's output, under the captions")
+        }
+        .padding(16)
+        // As wide as its labels need: none cut short.
+        .fixedSize()
+    }
+
+    private func row(_ title: String, _ isOn: Binding<Bool>, detail: String? = nil) -> some View {
+        GridRow {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                if let detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
+            }
+            Toggle(title, isOn: isOn)
+                .labelsHidden()
+                .toggleStyle(GreenSwitch())
+                .gridColumnAlignment(.trailing)
+        }
+    }
+}
+
+/// The engine's output, newest at the bottom: a pane's footer.
+private struct EngineConsole: View {
+    let lines: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Divider()
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 1) {
+                        if lines.isEmpty {
+                            Text("No engine output yet: it starts when the engine loads.")
+                                .foregroundStyle(.tertiary)
+                        }
+                        ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                            Text(line).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        Color.clear.frame(height: 1).id("end")
+                    }
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .padding(8)
+                }
+                .frame(height: 110)
+                .background(.black.opacity(0.2), in: RoundedRectangle(cornerRadius: 8))
+                .onAppear { reader.scrollTo("end", anchor: .bottom) }
+                .onChange(of: lines.count) { reader.scrollTo("end", anchor: .bottom) }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Engine console")
     }
 }
 

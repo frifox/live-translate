@@ -430,20 +430,18 @@ private struct Sizes: View {
     var body: some View {
         let model = engines.modelSize(package)
         let installed = FileManager.default.fileExists(atPath: engines.store.folder(package).path)
-        HStack(spacing: 6) {
-            Image(systemName: "internaldrive")
-            HStack(spacing: 14) {
-                if installed {
-                    Text("Engine \(Self.size(engines.size(package) - model))")
-                        .help("Its Python and packages, in the app's folder")
-                }
-                if model > 0 {
-                    Text("Model \(Self.size(model))").help("In Hugging Face's cache")
-                } else if package.weightsBytes > 0 {
-                    Text("Model \(package.weightsSize)").help("To download on Install")
-                }
+        HStack(spacing: 14) {
+            if installed {
+                Label("Engine \(Self.size(engines.size(package) - model))", systemImage: "internaldrive")
+                    .help("Its Python and packages, in the app's folder")
+            }
+            if model > 0 {
+                Label("Model \(Self.size(model))", systemImage: "cube").help("In Hugging Face's cache")
+            } else if package.weightsBytes > 0 {
+                Label("Model \(package.weightsSize)", systemImage: "cube").help("To download on Install")
             }
         }
+        .labelStyle(.titleAndIcon)
         .font(.callout.monospacedDigit())
         .foregroundStyle(.secondary)
         .lineLimit(1)

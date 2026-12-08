@@ -294,13 +294,9 @@ private struct PackageCard: View {
                 Spacer()
                 let folder = engines.store.folder(package)
                 if FileManager.default.fileExists(atPath: folder.path) {
-                    Button("Open in Finder") { NSWorkspace.shared.open(folder) }
-                        .buttonStyle(.link)
-                        .handCursor()
+                    Button("Open in Finder", systemImage: "folder") { NSWorkspace.shared.open(folder) }
+                        .glassButton()
                         .help(folder.path)
-                }
-                if let source = package.source {
-                    Link("Source", destination: source).handCursor()
                 }
             }
             Divider()
@@ -330,10 +326,17 @@ private struct PackageCard: View {
                     }
                     HStack(spacing: 10) {
                         if setUp {
-                            Text(status == .inUse ? "Running for \(stage.rawValue)"
-                                 : status == .loaded ? "In memory: Start begins at once"
-                                 : "Set up: Start loads it")
-                                .font(.callout).foregroundStyle(.secondary)
+                            if let source = package.source {
+                                // Where the model comes from, as an address.
+                                Link(destination: source) {
+                                    Label(source.host().map { $0 + source.path() } ?? source.absoluteString,
+                                          systemImage: "link")
+                                        .lineLimit(1).truncationMode(.middle)
+                                }
+                                .font(.callout)
+                                .handCursor()
+                                .help(source.absoluteString)
+                            }
                         } else {
                             Button(status == .stale ? "Set Up Again" : "Set Up") { engines.setUp(package) }
                                 .glassButton(prominent: true)

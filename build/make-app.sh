@@ -3,7 +3,11 @@
 #
 #   build/make-app.sh [--notarize]
 #
-# The app is ad-hoc signed, for use on this Mac. With --notarize it is signed
+# For use on this Mac, the app is signed with an Apple Development identity:
+# DEV_IDENTITY if set, else the first "Apple Development" one in the keychain,
+# else ad-hoc. A certificate keeps the app the same app across builds, so the
+# Keychain (the Hugging Face token) and the microphone permission don't ask
+# again after each one; ad-hoc, every build is new to them. With --notarize it is signed
 # with a Developer ID, sent to Apple for notarization, and has the ticket
 # stapled to it. That needs APPLE_IDENTITY and NOTARY_PROFILE, from the
 # environment or signing.env beside this script (see signing.env.example).
@@ -38,6 +42,11 @@ setting() {
     printf '%s' "$value"
 }
 identity=$(setting APPLE_IDENTITY)
+dev_identity=$(setting DEV_IDENTITY)
+if [ -z "$dev_identity" ]; then
+    dev_identity=$(security find-identity -v -p codesigning 2>/dev/null |
+        sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) "Apple Development: .*/\1/p' | head -1)
+fi
 profile=$(setting NOTARY_PROFILE)
 if [ -n "$notarize" ] && { [ -z "$identity" ] || [ -z "$profile" ]; }; then
     echo "ERROR: --notarize needs APPLE_IDENTITY and NOTARY_PROFILE in $here/signing.env" >&2
@@ -74,10 +83,15 @@ cp "$uv" "$app/Contents/Helpers/uv"
 xattr -cr "$app"
 
 if [ -z "$notarize" ]; then
-    codesign --force --timestamp=none -s - "$app/Contents/Helpers/uv"
-    codesign --force --timestamp=none -s - "$app"
+    sign=${dev_identity:--}
+    codesign --force --timestamp=none -s "$sign" "$app/Contents/Helpers/uv"
+    codesign --force --timestamp=none -s "$sign" "$app"
     codesign --verify --deep --strict "$app"
-    echo "built $app (ad-hoc signed)"
+    if [ "$sign" = "-" ]; then
+        echo "built $app (ad-hoc signed: no Apple Development identity)"
+    else
+        echo "built $app (signed for development)"
+    fi
     exit 0
 fi
 codesign --force --options runtime --timestamp --sign "$identity" "$app/Contents/Helpers/uv"

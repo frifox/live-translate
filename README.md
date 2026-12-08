@@ -5,7 +5,7 @@ Swift and SwiftUI. Ported from the Python app (`~/projects/sts`), which stays
 the specification. The plan is [docs/hybrid-swift-python.md](docs/hybrid-swift-python.md).
 
 ```bash
-build/make-app.sh                 # dist/Live Translate.app, ad-hoc signed
+build/make-app.sh                 # dist/Live Translate.app, signed for development
 build/make-app.sh --notarize      # signed, notarized, and dist/LiveTranslate.zip for a release
 open "dist/Live Translate.app" --args --demo
 swift test
@@ -14,7 +14,10 @@ swift test
 Build with `make-app.sh`, not `swift run`: SwiftPM records the minimum macOS as
 the SDK version, and macOS then gives the app its old look, without Liquid
 Glass. The script records the real SDK. `--notarize` needs `build/signing.env`
-(copy `build/signing.env.example`). The build puts uv in the app: it takes
+(copy `build/signing.env.example`). Everyday builds are signed with your
+Apple Development identity (or `DEV_IDENTITY`), so the Keychain and the
+microphone permission keep trusting the app across builds; without one,
+ad-hoc. The build puts uv in the app: it takes
 `UV`, else `uv` on the PATH, else `~/.local/bin/uv`.
 
 People get the app from a GitHub release (the notarized zip) and need nothing

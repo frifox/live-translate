@@ -190,6 +190,8 @@ private struct CaptionCard: View {
     /// of `glide`: the rule moves down past the sentences just finished.
     @State private var ruleGlide: CGFloat = 0
     @State private var pendingGlide: CGFloat = 0
+    /// The rule fades in under the first sentence, rather than gliding there.
+    @State private var ruleOpacity = 1.0
     /// The heights of unfinished sentences as last laid out, by their text:
     /// kept after they finish, which may be laid out before it's seen.
     @State private var pendingHeights: [String: CGFloat] = [:]
@@ -257,6 +259,7 @@ private struct CaptionCard: View {
                                 pair(Rectangle().fill(.separator).frame(height: 1), Color.clear.frame(height: 1),
                                      captionOn, translateOn)
                                     .offset(y: glide + ruleGlide)
+                                    .opacity(ruleOpacity)
                             }
                             if showPending {
                                 // The bottom quarter is the unfinished text's,
@@ -456,7 +459,9 @@ private struct CaptionCard: View {
             liftFrom = rowsBefore
             // Below the rule they were, past it as well; the first had none.
             lift = rowsBefore > 0 ? 1 + spacing : 0
-            ruleGlide = -rise
+            // The first sentence brings the rule: it fades in where it rests.
+            ruleGlide = rowsBefore > 0 ? -rise : -scrolled
+            ruleOpacity = rowsBefore > 0 ? 1 : 0
             pendingGlide = rowsBefore > 0 ? 0 : -(1 + spacing)
         }
         Task { @MainActor in
@@ -465,6 +470,7 @@ private struct CaptionCard: View {
                 lift = 0
                 ruleGlide = 0
                 pendingGlide = 0
+                ruleOpacity = 1
             }
         }
     }

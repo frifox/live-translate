@@ -213,13 +213,10 @@ private struct CaptionCard: View {
         let translation: String?
         var fellBack = false
 
-        /// Its translation, after a warning sign when it fell back to the
-        /// sentence alone.
+        /// Its translation, ending in "*" when it fell back to the sentence alone.
         var translated: Text {
             guard let translation else { return Text("") }
-            guard fellBack else { return Text(translation) }
-            return Text(Image(systemName: "exclamationmark.triangle.fill")).foregroundStyle(Color.yellow)
-                + Text(" ") + Text(translation)
+            return Text(fellBack ? translation + "*" : translation)
         }
     }
 

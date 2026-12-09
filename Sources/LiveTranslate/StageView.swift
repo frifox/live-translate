@@ -397,28 +397,26 @@ private struct WeightsRow: View {
         let busy = engines.activity(package)?.running == true
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
+                // Its name and what sets it apart, then its sizes.
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(weights.name).fontWeight(.medium)
+                    Text(weights.detail).font(.callout).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.tail)
+                        .help(weights.detail)
                     if engines.isLoaded(package, weights) { Badge(text: "Loaded", tint: .appGreen) }
                 }
-                Text(weights.detail).font(.callout).foregroundStyle(.secondary)
-                    .lineLimit(1).truncationMode(.tail)
-                    .help(weights.detail)
+                HStack(spacing: 14) {
+                    Label(has ? PackageCard.size(engines.size(weights)) : weights.size, systemImage: "cube")
+                        .help(has ? "In Hugging Face's cache" : "To download on Install")
+                    Label(weights.memorySize ?? "—", systemImage: "memorychip")
+                        .help(weights.memorySize.map { "About \($0) of GPU memory while it runs" } ?? "")
+                }
+                .labelStyle(.titleAndIcon)
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
             }
             Spacer(minLength: 8)
-            HStack(spacing: 14) {
-                // Fixed widths: every row's sizes line up in columns.
-                Label(has ? PackageCard.size(engines.size(weights)) : weights.size, systemImage: "cube")
-                    .frame(width: 82, alignment: .leading)
-                    .help(has ? "In Hugging Face's cache" : "To download on Install")
-                Label(weights.memorySize ?? "—", systemImage: "memorychip")
-                    .frame(width: 76, alignment: .leading)
-                    .help(weights.memorySize.map { "About \($0) of GPU memory while it runs" } ?? "")
-            }
-            .labelStyle(.titleAndIcon)
-            .font(.callout.monospacedDigit())
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
             HStack(spacing: 8) {
                 if has {
                     if selected {

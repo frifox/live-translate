@@ -165,19 +165,40 @@ private struct SecondsRow: View {
     }
 }
 
+/// The voices the app comes with, as the Live page's voice picker offers them.
 private struct VoicesCard: View {
+    @Environment(Session.self) private var session
+
     var body: some View {
+        let voices = session.engines.voices
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(symbol: "person.wave.2", title: "Voices")
-            VStack(spacing: 8) {
-                Text("No voices yet").font(.headline)
-                Text("Presets and cloned voices appear here once a voice engine is set up.")
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
+            if voices.isEmpty {
+                VStack(spacing: 8) {
+                    Text("No voices yet").font(.headline)
+                    Text("Presets and cloned voices appear here once a voice engine is set up.")
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(24)
+                .frame(maxWidth: .infinity)
+                .glassCard()
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(voices.enumerated()), id: \.element.id) { index, voice in
+                        if index > 0 { Divider().padding(.leading, 16) }
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(voice.name)
+                            Text("Cloned from a short clip, \(voice.pause, specifier: "%.2g") s between sentences")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 11)
+                    }
+                }
+                .glassCard()
             }
-            .padding(24)
-            .frame(maxWidth: .infinity)
-            .glassCard()
         }
     }
 }

@@ -46,8 +46,6 @@ struct CaptionLine: Identifiable, Equatable {
 enum SettingKey {
     static let target = "targetLanguage"
     static let showPending = "showPendingText"
-    static let audienceSize = "audienceTextSize"
-    static let audienceShows = "audienceShows"
     static let input = "inputDevice"
     static let output = "outputDevice"
     static let demo = "demoMode"

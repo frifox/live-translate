@@ -102,29 +102,11 @@ private struct LanguageSettings: View {
 
 private struct CaptionSettings: View {
     @AppStorage(SettingKey.showPending) private var showPending = true
-    @AppStorage(SettingKey.audienceSize) private var size = 54.0
-    @AppStorage(SettingKey.audienceShows) private var shows = "translation"
 
     var body: some View {
         SettingsSection(symbol: "captions.bubble", title: "Captions") {
             SettingRow(name: "Show unfinished text", detail: "The sentence being spoken, under the finished ones") {
                 Toggle("Show unfinished text", isOn: $showPending).labelsHidden().toggleStyle(GreenSwitch())
-            }
-            RowDivider()
-            SettingRow(name: "Audience display shows") {
-                Picker("Audience display shows", selection: $shows) {
-                    Text("Translation").tag("translation")
-                    Text("Original").tag("source")
-                }
-                .labelsHidden()
-                .fixedSize()
-                .handCursor()
-            }
-            RowDivider()
-            SettingRow(name: "Audience text size") {
-                Slider(value: $size, in: 28 ... 120, step: 2).frame(width: 160).handCursor()
-                Text("\(Int(size)) pt").monospacedDigit().foregroundStyle(.secondary)
-                    .frame(width: 48, alignment: .trailing)
             }
         }
     }

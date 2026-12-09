@@ -38,7 +38,7 @@ struct LiveView: View {
                 Button("Clear Captions", systemImage: "eraser") { session.clear() }
                     .disabled(session.lines.isEmpty)
                     .handCursor()
-                    .help("Clear the captions on this page and the audience display")
+                    .help("Clear the captions")
             }
             ToolbarItem(placement: .primaryAction) {
                 Button("Settings", systemImage: "gearshape") { openWindow(id: "settings") }

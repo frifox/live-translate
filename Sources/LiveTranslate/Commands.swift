@@ -12,9 +12,6 @@ struct AppCommands: Commands {
         CommandMenu("Live") {
             LiveMenu(session: session)
         }
-        CommandGroup(after: .windowArrangement) {
-            AudienceMenuItem()
-        }
         // There is no help book to open.
         CommandGroup(replacing: .help) {}
     }
@@ -35,15 +32,6 @@ private struct LiveMenu: View {
             Toggle(stage.rawValue, isOn: session.binding(stage))
                 .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: [.command, .option])
         }
-    }
-}
-
-private struct AudienceMenuItem: View {
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        Button("Audience Display") { openWindow(id: "audience") }
-            .keyboardShortcut("a", modifiers: [.command, .shift])
     }
 }
 

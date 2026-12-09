@@ -34,14 +34,6 @@ struct LiveTranslateApp: App {
                 .frame(minWidth: 720, minHeight: 480)
         }
         .defaultSize(width: 900, height: 620)
-
-        // Captions for the room, full screen on a second display.
-        Window("Audience", id: "audience") {
-            AudienceView()
-                .environment(session)
-        }
-        .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 1280, height: 720)
     }
 }
 

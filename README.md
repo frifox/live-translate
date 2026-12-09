@@ -65,12 +65,9 @@ The main window is the **Live** page:
   console: the engine's output under the captions.
 - In the toolbar: **Clear Captions** (⌘K) and **Settings** (⌘,).
 
-**Audience Display** (Window menu, ⇧⌘A) is a window of large captions on black, to put full screen
-on a second display. No network.
-
 **Settings** is a window of its own, with a sidebar:
 
-- **General**: target language, captions, audience display, **Files** (where
+- **General**: target language, captions, **Files** (where
   everything the engines need is saved, default
   `~/Library/Application Support/LiveTranslate`; Show in Finder, move it), and
   Development (Demo mode, Show test engines).

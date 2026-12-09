@@ -74,6 +74,7 @@ cp "$here/AppIcon.icns" "$app/Contents/Resources/"
 mkdir -p "$app/Contents/Resources/python/engines" "$app/Contents/Helpers"
 cp "$pkg/python/worker.py" "$app/Contents/Resources/python/"
 cp "$pkg"/python/engines/*.py "$app/Contents/Resources/python/engines/"
+cp -R "$pkg/python/voices" "$app/Contents/Resources/python/"
 uv=${UV:-$(command -v uv || echo "$HOME/.local/bin/uv")}
 if [ ! -x "$uv" ]; then
     echo "ERROR: no uv to put in the app (set UV=/path/to/uv)" >&2

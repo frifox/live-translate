@@ -40,7 +40,7 @@ public enum Model: String, CaseIterable, Identifiable, Sendable, Codable {
         switch self {
         case .recognition: "236M parameters, RNN-T"
         case .translation: "3B to 10B parameters, bf16"
-        case .voice: "1.7B parameters, CustomVoice"
+        case .voice: "1.7B parameters, Base"
         }
     }
 

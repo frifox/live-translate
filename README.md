@@ -128,7 +128,7 @@ they are. A model deleted from the cache also asks for Set Up again.
 
 Today: **GigaAM-v4** for Caption (gigaam-mlx, MIT; about 476 MB), **MADLAD-400-MT**
 for Translate (PyTorch on Metal; 3B to 10B), **Qwen3-TTS** for Voice (the 1.7B
-CustomVoice model on MLX, mlx-audio; about 4.5 GB) and **Test words** (Show
+Base model on MLX, mlx-audio; about 4.5 GB) and **Test words** (Show
 test engines: no model, one word a second).
 
 For development, `LT_UV` and `LT_WORKER` point the app at another uv or
@@ -148,8 +148,10 @@ open.
 Start loads Qwen3-TTS if it isn't, and speaks each translation finished from
 then on, in order, on the chosen output: a sentence's audio plays as it is
 generated (a piece a second; the first in about 0.3 s), after the one before.
-The voice is the model's preset speaker Aiden, asked for a calm, warm sermon
-tone. The "*" a fallback translation shows is not spoken. Ukrainian and
+It speaks in one of three voices from the Python app, cloned from a short
+clip (`python/voices`): Default, Default 1.15 (the standard) and Default 1.25,
+chosen at the translation pane's top right; a change applies from the next
+sentence. Each keeps its own pause between sentences (1.0, 0.87 and 0.8 s). The "*" a fallback translation shows is not spoken. Ukrainian and
 Romanian aren't among the languages it speaks.
 
 **Demo mode** (General, or `--demo`) plays sample captions and translations to

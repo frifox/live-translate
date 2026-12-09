@@ -178,16 +178,18 @@ public enum EngineCatalog {
                                    .init("warmup", "Warming up")]),
         developer: false)
 
-    /// Qwen's CustomVoice model converted to MLX, as the Python app ran it, on
+    /// Qwen's Base model converted to MLX, speaking in cloned voices, as the
+    /// Python app ran it, on
     /// mlx-audio's release (the commit that app pinned won't install: uv
     /// rejects its archive, which has a file with ":" in its name). 1.7B
-    /// measured on MLX: 4,920 MB loaded, 5,590 MB at its peak speaking.
+    /// measured on MLX (CustomVoice, the same size): 4,920 MB loaded, 5,590
+    /// MB at its peak speaking.
     public static let qwen3TTS = EnginePackage(
         id: "qwen3-tts-1.7b", model: .voice, name: "Qwen3-TTS",
-        detail: "Voice, 1.7B parameters, preset speakers, on MLX", engine: .python, acceleration: .mlx, setup: 1,
+        detail: "Voice, 1.7B parameters, cloned voices, on MLX", engine: .python, acceleration: .mlx, setup: 1,
         license: "Apache-2.0", source: URL(string: "https://huggingface.co/collections/Qwen/qwen3-tts"),
-        weights: [.init("1.7b-customvoice", "1.7B CustomVoice", detail: "Preset speakers, steered by a style",
-                        repository: "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-bf16", bytes: 4_520_000_000,
+        weights: [.init("1.7b-base", "1.7B Base", detail: "Speaks in a voice cloned from a short clip",
+                        repository: "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16", bytes: 4_540_000_000,
                         memoryBytes: 5_600_000_000, standard: true)],
         runtime: .init(python: "3.12",
                        requirements: ["mlx-audio==0.6.10", "mlx==0.32.5", "transformers==5.27.0"],

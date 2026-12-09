@@ -53,3 +53,24 @@ public final class PythonSpeechEngine: SpeechEngine, WorkerEngine, @unchecked Se
         }
     }
 }
+
+/// A voice the app comes with: a reference clip and the words said in it, in
+/// python/voices/<id> (voice.json and reference.wav), from the Python app.
+public struct BundledVoice: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let name: String
+    /// Seconds of silence between its sentences at the least: its own pace.
+    public let pause: Double
+
+    /// Each voice in `folder`, by name.
+    public static func all(in folder: URL) -> [BundledVoice] {
+        struct File: Decodable { let name: String; let pause: Double? }
+        let items = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        return items.compactMap { item in
+            guard let data = try? Data(contentsOf: item.appendingPathComponent("voice.json")),
+                  let file = try? JSONDecoder().decode(File.self, from: data) else { return nil }
+            return BundledVoice(id: item.lastPathComponent, name: file.name, pause: file.pause ?? 0)
+        }
+        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+}

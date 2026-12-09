@@ -533,8 +533,9 @@ private struct CaptionCard: View {
             Image(systemName: stage.symbol).foregroundStyle(.secondary)
             Text(language).font(.headline)
             Spacer()
+            if stage == .translate { VoicePicker() }
             // The panes' settings, at the card's top right.
-            if stage == .translate {
+            if stage == .caption {
                 Button { configuring.toggle() } label: {
                     Image(systemName: "gearshape").foregroundStyle(.secondary)
                 }
@@ -979,6 +980,24 @@ private struct FontPopUp: NSViewRepresentable {
 }
 
 /// The gear's popover: how the panes set their text.
+/// The voice Voice speaks in, at the translation's top right.
+private struct VoicePicker: View {
+    @Environment(Session.self) private var session
+    @AppStorage(SettingKey.voice) private var voice = SettingKey.standardVoice
+
+    var body: some View {
+        Picker("Voice", selection: $voice) {
+            ForEach(session.engines.voices) { Text($0.name).tag($0.id) }
+        }
+        .labelsHidden()
+        .pickerStyle(.menu)
+        .buttonStyle(.borderless)
+        .fixedSize()
+        .handCursor()
+        .help("The voice Voice speaks the translation in")
+    }
+}
+
 private struct PaneSettings: View {
     @Binding var font: String
     @Binding var trying: String?

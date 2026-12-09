@@ -1,33 +1,41 @@
-"""Qwen3-TTS 1.7B CustomVoice on MLX (mlx-audio): the package qwen3-tts-1.7b.
+"""Qwen3-TTS 1.7B Base on MLX (mlx-audio): the package qwen3-tts-1.7b.
 
 The MLX conversion of Qwen's model (mlx-community/Qwen3-TTS-12Hz-1.7B-
-CustomVoice-bf16), as the Python app ran it: there, on Apple Silicon, it
-generated at about 0.25-0.29x real time, against 0.71x on PyTorch (Metal).
+Base-bf16), as the Python app ran it: there, on Apple Silicon, it generated
+at about 0.25-0.29x real time, against 0.71x on PyTorch (Metal).
 
-Speaks with one of the model's preset speakers ("Aiden"), steered by a short
-style instruction. Audio is streamed: a piece about every STREAM_INTERVAL
-seconds of speech, as it is generated, at the model's 24 kHz.
+Speaks with a cloned voice: a reference clip and the words said in it, from
+python/voices/<id> (the app's bundled voices, from the Python app). Audio is
+streamed: a piece about every STREAM_INTERVAL seconds of speech, as it is
+generated, at the model's 24 kHz.
 """
 
+import json
 import sys
+import threading
+from pathlib import Path
 
 # Seconds of audio in each streamed piece: the first can play that soon.
 STREAM_INTERVAL = 1.0
 
-# How the preset speaks: the Python app's, for a sermon.
-STYLE = "Speak in a calm, warm, measured tone, like a gentle preacher delivering a sermon."
-ACCENT = {"English": " American English accent."}
+# The Python app's sampling: steadier delivery than the model's default
+# temperature 0.9, from one sentence to the next.
+SAMPLING = {"temperature": 0.6, "top_k": 30}
 
 # The model makes about 12.5 codec frames a second, and speech takes at most
 # about 0.16 s a character: a cap relative to the text stops a runaway take.
 FRAMES_PER_SECOND = 12.5
 MOST_SECONDS_PER_CHARACTER = 0.16
 
+VOICES = Path(__file__).resolve().parent.parent / "voices"
+STANDARD_VOICE = "default-1-15"
+
 
 class Engine:
     def __init__(self):
         self.model = None
         self.sample_rate = 24_000
+        self.voices = {}
 
     def load(self, header, audio, reply, check):
         """Reports each step as it begins: the ids are the package's
@@ -46,9 +54,9 @@ class Engine:
         # From Hugging Face's cache, downloaded at setup; offline now.
         self.model = load_model(header.get("text"))
         self.sample_rate = int(getattr(self.model, "sample_rate", 24_000))
-        print(f"speakers: {', '.join(self.model.get_supported_speakers())}", file=sys.stderr, flush=True)
+        install_prime_hook()
         step("warmup")
-        for _ in self.pieces("Good morning.", "English", "Aiden", {}, lambda: None):
+        for _ in self.pieces("Good morning.", "English", STANDARD_VOICE, {}, lambda: None):
             pass
         reply({"type": "progress", "progress": {"phase": "ready", "fraction": 1}})
 
@@ -58,22 +66,41 @@ class Engine:
         text = (header.get("text") or "").strip()
         if not text:
             return
-        speaker = preset(header.get("voice")) or "Aiden"
-        for samples in self.pieces(text, header.get("language") or "English", speaker,
+        voice = cloned(header.get("voice")) or STANDARD_VOICE
+        for samples in self.pieces(text, header.get("language") or "English", voice,
                                    header.get("sampling") or {}, check):
             reply({"type": "audio", "sampleRate": self.sample_rate}, samples.tobytes())
 
-    def pieces(self, text, language, speaker, sampling, check):
-        """`text` spoken by `speaker`, as float32 samples in pieces, as they
-        are generated; `check` raises once the app cancels, which stops it."""
+    def voice(self, name):
+        """The voice's reference clip at the model's rate, its words, and the
+        clip as codec tokens; read once."""
+        if name not in self.voices:
+            import mlx.core as mx
+            from mlx_audio.utils import load_audio
+
+            folder = VOICES / name
+            if not (folder / "voice.json").is_file():
+                raise RuntimeError(f"No voice named {name!r}")
+            words = json.loads((folder / "voice.json").read_text())["text"]
+            clip = load_audio(str(folder / "reference.wav"), sample_rate=self.sample_rate)
+            codes = self.model.speech_tokenizer.encode(clip.reshape(1, 1, -1))
+            mx.eval(codes)
+            self.voices[name] = (clip, words, codes)
+        return self.voices[name]
+
+    def pieces(self, text, language, voice, sampling, check):
+        """`text` spoken in `voice`, as float32 samples in pieces, as they are
+        generated; `check` raises once the app cancels, which stops it."""
         import numpy as np
 
-        options = {key: sampling[key] for key in ("temperature", "top_k", "top_p") if key in sampling}
-        if "top_k" in options:
-            options["top_k"] = int(options["top_k"])
+        clip, words, codes = self.voice(voice)
+        options = dict(SAMPLING)
+        options.update({key: sampling[key] for key in ("temperature", "top_k", "top_p") if key in sampling})
+        options["top_k"] = int(options["top_k"])
         frames = int(len(text) * MOST_SECONDS_PER_CHARACTER * FRAMES_PER_SECOND) + 25
-        results = self.model.generate_custom_voice(
-            text=text, speaker=speaker, language=language, instruct=STYLE + ACCENT.get(language, ""),
+        prime.codes = codes
+        results = self.model.generate(
+            text=text, ref_audio=clip, ref_text=words, lang_code=language.lower(), split_pattern="",
             max_tokens=min(4096, frames), stream=True, streaming_interval=STREAM_INTERVAL, **options,
         )
         try:
@@ -84,11 +111,39 @@ class Engine:
                     yield samples.astype("<f4", copy=False)
         finally:
             results.close()
+            prime.codes = None
 
 
-def preset(voice):
-    """The speaker of the app's VoiceChoice, as Swift encodes it:
-    {"preset": {"_0": "Aiden"}}. None for a cloned voice: not supported yet."""
-    if isinstance(voice, dict) and isinstance(voice.get("preset"), dict):
-        return voice["preset"].get("_0")
+def cloned(voice):
+    """The voice of the app's VoiceChoice, as Swift encodes it:
+    {"cloned": {"_0": "default-1-15"}}."""
+    if isinstance(voice, dict) and isinstance(voice.get("cloned"), dict):
+        return voice["cloned"].get("_0")
     return None
+
+
+# The Python app's fix: unstreamed, mlx-audio decodes a clone's tokens after
+# the reference clip's own, so the codec decoder already has the voice when
+# the sentence starts; streamed, it resets the decoder and starts cold, and
+# the first second or so comes out with the pitch wavering in small, sudden
+# steps. So the reset that starts a stream decodes the reference clip's
+# tokens first, and throws that audio away.
+prime = threading.local()
+
+
+def install_prime_hook():
+    import mlx.core as mx
+    from mlx_audio.tts.models.qwen3_tts.speech_tokenizer import Qwen3TTSSpeechTokenizerDecoder as Decoder
+
+    if getattr(Decoder, "_primes", False):
+        return
+    reset = Decoder.reset_streaming_state
+
+    def reset_streaming_state(self):
+        reset(self)
+        codes, prime.codes = getattr(prime, "codes", None), None
+        if codes is not None:
+            mx.eval(self.streaming_step(codes))
+
+    Decoder.reset_streaming_state = reset_streaming_state
+    Decoder._primes = True

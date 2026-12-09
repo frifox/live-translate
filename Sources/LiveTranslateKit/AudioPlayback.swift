@@ -30,6 +30,8 @@ public final class AudioPlayback: @unchecked Sendable {
     /// Pieces scheduled and not played yet.
     private var queued = 0
     private var waiting: [CheckedContinuation<Void, Never>] = []
+    /// When the last of what was given to play finished.
+    private var finished = Date.distantPast
 
     public init() {}
 
@@ -70,6 +72,16 @@ public final class AudioPlayback: @unchecked Sendable {
         player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in self?.played() }
     }
 
+    /// Silence enough that what plays next starts at least `seconds` after
+    /// what played before: none if that ended long enough ago.
+    public func pause(_ seconds: Double) {
+        guard let format, seconds > 0 else { return }
+        let (busy, since) = lock.withLock { (queued > 0, Date().timeIntervalSince(finished)) }
+        let silence = busy ? seconds : seconds - since
+        guard silence > 0.01 else { return }
+        play([Float](repeating: 0, count: Int(silence * format.sampleRate)))
+    }
+
     /// Returns once everything given to play has played.
     public func drained() async {
         await withCheckedContinuation { continuation in
@@ -98,6 +110,7 @@ public final class AudioPlayback: @unchecked Sendable {
         let done = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
             queued = max(0, queued - 1)
             guard queued == 0 else { return [] }
+            finished = Date()
             defer { waiting = [] }
             return waiting
         }

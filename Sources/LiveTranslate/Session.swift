@@ -48,8 +48,9 @@ enum SettingKey {
     static let showPending = "showPendingText"
     static let input = "inputDevice"
     static let output = "outputDevice"
-    /// The Qwen3-TTS preset speaker Voice speaks with.
-    static let speaker = "voice.speaker"
+    /// The bundled voice Voice speaks in (BundledVoice's id).
+    static let voice = "voice.voice"
+    static let standardVoice = "default-1-15"
     static let demo = "demoMode"
     /// Whether the stage's engine console shows under the captions.
     static func console(_ stage: Stage) -> String { "console.\(stage.rawValue.lowercased())" }
@@ -436,9 +437,18 @@ final class Session {
                 // adds to it: those are for the eye.
                 guard let text = lines.first(where: { $0.id == id })?.translation, !text.isEmpty,
                       let language = targetLanguage.voice else { continue }
-                let request = SpeechRequest(text: text, language: language,
-                                            voice: .preset(defaults.string(forKey: SettingKey.speaker) ?? "Aiden"))
-                for try await piece in speaker.synthesize(request) { playback.play(piece) }
+                // The voice chosen now: a change applies from the next sentence.
+                let voice = defaults.string(forKey: SettingKey.voice) ?? SettingKey.standardVoice
+                let request = SpeechRequest(text: text, language: language, voice: .cloned(voice))
+                var first = true
+                for try await piece in speaker.synthesize(request) {
+                    if first {
+                        // Its own pause after the sentence before, if that is still playing or just ended.
+                        playback.pause(engines.voices.first { $0.id == voice }?.pause ?? 0)
+                        first = false
+                    }
+                    playback.play(piece)
+                }
                 try Task.checkCancellation()
             }
         } catch is CancellationError {

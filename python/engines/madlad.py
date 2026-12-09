@@ -2,8 +2,10 @@
 
 The weights are Google's own (google/madlad400-10b-mt, fp32 on disk), cast to
 bf16 as they load, as the Python app did: not fp16, which T5 was not trained
-in and whose activations overflow. Generation is the Python app's: greedy, no
-4-gram repeated, at most about twice the source's length.
+in and whose activations overflow. Generation is greedy, at most about twice
+the source's length. Not the Python app's "no 4-gram repeated": it mangled a
+phrase said twice in one sentence ("I don't…, I don's appreciate it"); a
+runaway loop is stopped by the length cap and the app's repetition patch.
 """
 
 import sys
@@ -79,7 +81,6 @@ class Engine:
                 # Translations are about as long as their source; a cap
                 # relative to the input stops a runaway loop early.
                 max_new_tokens=min(256, length * 2 + 10),
-                no_repeat_ngram_size=4,
                 do_sample=False,
                 num_beams=1,
                 streamer=Pieces(self.tokenizer, skip_prompt=True, skip_special_tokens=True),

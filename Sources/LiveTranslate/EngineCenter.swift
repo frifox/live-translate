@@ -327,9 +327,9 @@ final class EngineCenter {
 
     // MARK: Setup
 
-    /// The voices the app comes with, beside its worker.
-    @ObservationIgnored private(set) lazy var voices: [BundledVoice] = BundledVoice.all(
-        in: tools.worker.deletingLastPathComponent().appendingPathComponent("voices"))
+    /// The voices Voice speaks in: the app's own, beside its worker, and the user's.
+    @ObservationIgnored private(set) lazy var voices = VoiceLibrary(
+        bundled: tools.worker.deletingLastPathComponent().appendingPathComponent("voices"))
 
     private var tools: (uv: URL, worker: URL) {
         let env = ProcessInfo.processInfo.environment

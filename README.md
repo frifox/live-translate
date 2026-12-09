@@ -153,7 +153,11 @@ clip (`python/voices`): Default, Default 1.15 (the standard) and Default 1.25,
 chosen at the translation pane's top right; a change applies from the next
 sentence. Each keeps its own pause between sentences (1.0, 0.87 and 0.8 s). The
 sentence being heard shows white, its Russian and its translation. Settings,
-Voice lists the voices, each with a button that plays it saying Genesis 1:1. The "*" a fallback translation shows is not spoken. Ukrainian and
+Voice lists the voices, each with a button that plays it saying Genesis 1:1
+and one that deletes it. **+** adds a voice from a recording (3 to 30 s of one
+person, any format macOS reads, and the words said in it), kept as 24 kHz mono
+in Application Support, LiveTranslate/Voices. Deleting one of the app's own
+voices only hides it: **↺** beside Voices brings them back. The "*" a fallback translation shows is not spoken. Ukrainian and
 Romanian aren't among the languages it speaks.
 
 **Demo mode** (General, or `--demo`) plays sample captions and translations to

@@ -54,23 +54,54 @@ public final class PythonSpeechEngine: SpeechEngine, WorkerEngine, @unchecked Se
     }
 }
 
-/// A voice the app comes with: a reference clip and the words said in it, in
-/// python/voices/<id> (voice.json and reference.wav), from the Python app.
-public struct BundledVoice: Identifiable, Hashable, Sendable {
+/// A voice cloned from a short recording: its clip and the words said in it,
+/// in a folder of its own (voice.json and reference.wav). The app comes with
+/// some (python/voices, from the Python app); the user adds others.
+public struct ClonedVoice: Identifiable, Hashable, Sendable {
     public let id: String
     public let name: String
     /// Seconds of silence between its sentences at the least: its own pace.
     public let pause: Double
+    public let folder: URL
+    /// Came with the app: deleting it only hides it.
+    public let builtIn: Bool
 
-    /// Each voice in `folder`, by name.
-    public static func all(in folder: URL) -> [BundledVoice] {
-        struct File: Decodable { let name: String; let pause: Double? }
+    struct File: Codable {
+        var name: String
+        var text: String
+        var pause: Double?
+    }
+
+    /// Each voice in `folder`'s subfolders, by name.
+    public static func all(in folder: URL, builtIn: Bool) -> [ClonedVoice] {
         let items = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         return items.compactMap { item in
             guard let data = try? Data(contentsOf: item.appendingPathComponent("voice.json")),
-                  let file = try? JSONDecoder().decode(File.self, from: data) else { return nil }
-            return BundledVoice(id: item.lastPathComponent, name: file.name, pause: file.pause ?? 0)
+                  let file = try? JSONDecoder().decode(File.self, from: data),
+                  FileManager.default.fileExists(atPath: item.appendingPathComponent("reference.wav").path)
+            else { return nil }
+            return ClonedVoice(id: item.lastPathComponent, name: file.name, pause: file.pause ?? 1,
+                               folder: item, builtIn: builtIn)
         }
         .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// Makes a voice in a new folder in `parent`: `clip` (any audio file
+    /// AVFoundation reads) as 24 kHz mono, and the words said in it.
+    public static func create(named name: String, clip: URL, words: String, pause: Double = 1,
+                              in parent: URL) throws -> ClonedVoice {
+        let folder = parent.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        do {
+            try VoiceClip.convert(clip, to: folder.appendingPathComponent("reference.wav"))
+            let file = File(name: name, text: words, pause: pause)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try encoder.encode(file).write(to: folder.appendingPathComponent("voice.json"))
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            throw error
+        }
+        return ClonedVoice(id: folder.lastPathComponent, name: name, pause: pause, folder: folder, builtIn: false)
     }
 }

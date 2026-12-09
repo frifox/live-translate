@@ -165,18 +165,42 @@ private struct SecondsRow: View {
     }
 }
 
-/// The voices the app comes with, as the Live page's voice picker offers them.
+/// The voices Voice speaks in, as the Live page's voice picker offers them:
+/// each to hear or delete, a new one to add from a recording, and the app's
+/// own back once any is deleted.
 private struct VoicesCard: View {
     @Environment(Session.self) private var session
+    @State private var adding = false
+    @State private var deleting: ClonedVoice?
 
     var body: some View {
-        let voices = session.engines.voices
+        let library = session.engines.voices
         VStack(alignment: .leading, spacing: 10) {
-            SectionTitle(symbol: "person.wave.2", title: "Voices")
-            if voices.isEmpty {
+            HStack(spacing: 10) {
+                SectionTitle(symbol: "person.wave.2", title: "Voices")
+                Spacer()
+                Group {
+                    if library.defaultsHidden {
+                        Button { library.restoreDefaults() } label: {
+                            Image(systemName: "arrow.counterclockwise")
+                        }
+                        .help("Bring back the voices the app comes with")
+                        .accessibilityLabel("Restore default voices")
+                    }
+                    Button { adding = true } label: { Image(systemName: "plus") }
+                        .help("Add a voice from a recording")
+                        .accessibilityLabel("Add voice")
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .handCursor()
+                .padding(.top, 6)
+                .padding(.trailing, 4)
+            }
+            if library.voices.isEmpty {
                 VStack(spacing: 8) {
-                    Text("No voices yet").font(.headline)
-                    Text("Presets and cloned voices appear here once a voice engine is set up.")
+                    Text("No voices").font(.headline)
+                    Text("Add one from a recording of a few seconds of speech.")
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
@@ -185,16 +209,25 @@ private struct VoicesCard: View {
                 .glassCard()
             } else {
                 VStack(spacing: 0) {
-                    ForEach(Array(voices.enumerated()), id: \.element.id) { index, voice in
+                    ForEach(Array(library.voices.enumerated()), id: \.element.id) { index, voice in
                         if index > 0 { Divider().padding(.leading, 16) }
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(voice.name)
-                                Text("Cloned from a short clip, \(voice.pause, specifier: "%.2g") s between sentences")
+                                Text(verbatim: (voice.builtIn ? "Comes with the app" : "Added")
+                                     + ", \(voice.pause.formatted()) s between sentences")
                                     .font(.callout).foregroundStyle(.secondary)
                             }
                             Spacer(minLength: 8)
                             SampleButton(voice: voice)
+                            Button {
+                                if voice.builtIn { library.delete(voice) } else { deleting = voice }
+                            } label: {
+                                Image(systemName: "trash").frame(width: 14, height: 14)
+                            }
+                            .glassButton()
+                            .help(voice.builtIn ? "Delete: the ↺ by Voices brings it back" : "Delete this voice")
+                            .accessibilityLabel("Delete voice")
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 11)
@@ -203,13 +236,114 @@ private struct VoicesCard: View {
                 .glassCard()
             }
         }
+        .sheet(isPresented: $adding) { AddVoiceSheet() }
+        .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(
+            get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
+            Button("Delete", role: .destructive) {
+                if let deleting { library.delete(deleting) }
+                deleting = nil
+            }
+        } message: {
+            Text("Its recording is deleted from this Mac.")
+        }
+    }
+}
+
+/// A new voice: a name, a recording, and the words said in it.
+private struct AddVoiceSheet: View {
+    @Environment(Session.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var clip: URL?
+    @State private var seconds: Double?
+    @State private var words = ""
+    @State private var problem: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Add Voice").font(.headline)
+                Text(verbatim: "Qwen3-TTS speaks in the voice of a recording: \(Int(VoiceClip.shortest)) to "
+                     + "\(Int(VoiceClip.longest)) s of one person speaking clearly, with no music or noise, "
+                     + "and the words they say, exactly.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 10) {
+                GridRow {
+                    Text("Name").foregroundStyle(.secondary)
+                    TextField("Voice name", text: $name).textFieldStyle(.roundedBorder)
+                }
+                GridRow {
+                    Text("Recording").foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        Button("Choose…") { choose() }.glassButton()
+                        if let clip {
+                            Text(clip.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                            if let seconds {
+                                Text("\(seconds, specifier: "%.1f") s").monospacedDigit().foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                GridRow(alignment: .top) {
+                    Text("Words said").foregroundStyle(.secondary)
+                    TextEditor(text: $words)
+                        .font(.body)
+                        .frame(height: 80)
+                        .scrollContentBackground(.hidden)
+                        .padding(4)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
+                }
+            }
+            if let problem {
+                Text(problem).font(.callout).foregroundStyle(.red)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .glassButton()
+                Button("Add") { add() }
+                    .keyboardShortcut(.defaultAction)
+                    .glassButton(prominent: true)
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || clip == nil
+                              || words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 480)
+    }
+
+    private func choose() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.audio]
+        panel.allowsMultipleSelection = false
+        panel.message = "Choose a recording of the voice"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        clip = url
+        seconds = try? VoiceClip.duration(url)
+        problem = nil
+        if name.isEmpty { name = url.deletingPathExtension().lastPathComponent }
+    }
+
+    private func add() {
+        guard let clip else { return }
+        do {
+            try session.engines.voices.add(
+                named: name.trimmingCharacters(in: .whitespaces), clip: clip,
+                words: words.trimmingCharacters(in: .whitespacesAndNewlines))
+            dismiss()
+        } catch {
+            problem = error.localizedDescription
+        }
     }
 }
 
 /// Plays a voice saying Genesis 1:1; while it plays, stops it.
 private struct SampleButton: View {
     @Environment(Session.self) private var session
-    let voice: BundledVoice
+    let voice: ClonedVoice
 
     var body: some View {
         let engines = session.engines

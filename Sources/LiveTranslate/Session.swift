@@ -48,7 +48,7 @@ enum SettingKey {
     static let showPending = "showPendingText"
     static let input = "inputDevice"
     static let output = "outputDevice"
-    /// The bundled voice Voice speaks in (BundledVoice's id).
+    /// The voice Voice speaks in (ClonedVoice's id).
     static let voice = "voice.voice"
     static let standardVoice = "default-1-15"
     static let demo = "demoMode"
@@ -154,6 +154,7 @@ final class Session {
             if earlier == .voice, targetLanguage.voice == nil {
                 return "\(package.name) doesn't speak \(targetLanguage.name)"
             }
+            if earlier == .voice, engines.voices.voices.isEmpty { return "Add a voice in Settings, Voice" }
         }
         return nil
     }
@@ -448,13 +449,13 @@ final class Session {
                 guard let text = lines.first(where: { $0.id == id })?.translation, !text.isEmpty,
                       let language = targetLanguage.voice else { continue }
                 // The voice chosen now: a change applies from the next sentence.
-                let voice = defaults.string(forKey: SettingKey.voice) ?? SettingKey.standardVoice
-                let request = SpeechRequest(text: text, language: language, voice: .cloned(voice))
+                guard let voice = engines.voices.chosen(defaults.string(forKey: SettingKey.voice)) else { continue }
+                let request = SpeechRequest(text: text, language: language, voice: .cloned(voice.folder.path))
                 var first = true
                 for try await piece in speaker.synthesize(request) {
                     if first {
                         // Its own pause after the sentence before, if that is still playing or just ended.
-                        playback.pause(engines.voices.first { $0.id == voice }?.pause ?? 0)
+                        playback.pause(voice.pause)
                         first = false
                     }
                     playback.play(piece, tag: id)
@@ -481,7 +482,7 @@ final class Session {
 
     /// Plays `voice` saying the sample on the chosen output, loading the voice
     /// engine if it isn't; again for the same voice, stops it.
-    func audition(_ voice: BundledVoice) {
+    func audition(_ voice: ClonedVoice) {
         let same = auditioning == voice.id
         audition?.cancel()
         audition = nil
@@ -497,13 +498,13 @@ final class Session {
         }
     }
 
-    private func play(_ text: String, in voice: BundledVoice, on package: EnginePackage) async {
+    private func play(_ text: String, in voice: ClonedVoice, on package: EnginePackage) async {
         guard await engines.load(package), let speaker = engines.speaker(package), !Task.isCancelled else { return }
         let playback = AudioPlayback()
         let device = defaults.string(forKey: SettingKey.output) ?? ""
         do {
             try playback.start(deviceUID: device.isEmpty ? nil : device, sampleRate: speaker.sampleRate, level: { _ in })
-            let request = SpeechRequest(text: text, language: "English", voice: .cloned(voice.id))
+            let request = SpeechRequest(text: text, language: "English", voice: .cloned(voice.folder.path))
             for try await piece in speaker.synthesize(request) { playback.play(piece) }
             try Task.checkCancellation()
             await withTaskCancellationHandler { await playback.drained() } onCancel: { playback.stop() }

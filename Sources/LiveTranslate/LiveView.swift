@@ -996,10 +996,13 @@ private struct VoicePicker: View {
     @AppStorage(SettingKey.voice) private var voice = SettingKey.standardVoice
 
     var body: some View {
+        let library = session.engines.voices
         HStack(spacing: 4) {
             Image(systemName: "person.wave.2").foregroundStyle(.secondary)
-            Picker("Voice", selection: $voice) {
-                ForEach(session.engines.voices) { Text($0.name).tag($0.id) }
+            // A voice deleted in Settings: the first there is shows, as Voice speaks in it.
+            Picker("Voice", selection: Binding(get: { library.chosen(voice)?.id ?? "" }, set: { voice = $0 })) {
+                ForEach(library.voices) { Text($0.name).tag($0.id) }
+                if library.voices.isEmpty { Text("No voices").tag("") }
             }
             .labelsHidden()
             .pickerStyle(.menu)

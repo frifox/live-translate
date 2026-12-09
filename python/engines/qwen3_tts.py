@@ -78,7 +78,8 @@ class Engine:
             import mlx.core as mx
             from mlx_audio.utils import load_audio
 
-            folder = VOICES / name
+            # The app sends a voice's folder; a bare name is one of python/voices.
+            folder = Path(name) if Path(name).is_absolute() else VOICES / name
             if not (folder / "voice.json").is_file():
                 raise RuntimeError(f"No voice named {name!r}")
             words = json.loads((folder / "voice.json").read_text())["text"]
@@ -116,7 +117,7 @@ class Engine:
 
 def cloned(voice):
     """The voice of the app's VoiceChoice, as Swift encodes it:
-    {"cloned": {"_0": "default-1-15"}}."""
+    {"cloned": {"_0": "/path/to/voice"}}: its folder, or a name in python/voices."""
     if isinstance(voice, dict) and isinstance(voice.get("cloned"), dict):
         return voice["cloned"].get("_0")
     return None

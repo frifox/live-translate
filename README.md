@@ -4,6 +4,8 @@ Live Translate listens to someone speaking Russian, shows what they say as capti
 
 ![Live Translate: Russian captions on the left, the English translation on the right, the sentence being spoken in white](docs/screenshot.png)
 
+## Download
+
 **[Download Live Translate](https://github.com/frifox/live-translate/releases/latest/download/LiveTranslate-arm64.zip)** for Macs with Apple silicon. Unzip it and move **Live Translate** to your Applications folder. ([All releases](https://github.com/frifox/live-translate/releases))
 
 ## What it does

@@ -11,6 +11,8 @@ public enum HuggingFace {
     private static let service = "com.frifox.livetranslate.huggingface"
     private static let account = "token"
 
+    /// The token itself. Reading it may make macOS ask to allow the Keychain
+    /// access, so it is read only to download a model or to check the token.
     public static var token: String? {
         var item: CFTypeRef?
         let query: [String: Any] = [
@@ -25,6 +27,25 @@ public enum HuggingFace {
         return String(data: data, encoding: .utf8)
     }
 
+    /// The saved token's hint ("hf_…k3Qz"), "hf_…" for a token saved before
+    /// hints were kept, or nil for none. Only the item's attributes are read,
+    /// not the token, so macOS doesn't ask for Keychain access.
+    public static var savedHint: String? {
+        var item: CFTypeRef?
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let attributes = item as? [String: Any] else { return nil }
+        guard let data = attributes[kSecAttrGeneric as String] as? Data,
+              let hint = String(data: data, encoding: .utf8) else { return "hf_…" }
+        return hint
+    }
+
     public static func save(_ token: String) throws {
         remove()
         let item: [String: Any] = [
@@ -32,6 +53,7 @@ public enum HuggingFace {
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
             kSecAttrLabel as String: "Live Translate: Hugging Face token",
+            kSecAttrGeneric as String: Data(hint(token).utf8),
             kSecValueData as String: Data(token.utf8),
         ]
         let status = SecItemAdd(item as CFDictionary, nil)

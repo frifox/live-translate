@@ -66,8 +66,9 @@ final class EngineCenter {
 
     private(set) var store: EngineStore
     private(set) var moving = false
-    /// The saved Hugging Face token, as a hint ("hf_…k3Qz"), or nil.
-    private(set) var tokenHint: String? = HuggingFace.token.map(HuggingFace.hint)
+    /// The saved Hugging Face token, as a hint ("hf_…k3Qz"), or nil. Read
+    /// without the token itself, so launching doesn't ask for Keychain access.
+    private(set) var tokenHint: String? = HuggingFace.savedHint
     /// What the session is running: switched only when stopped.
     var inUse: Set<String> = []
 
@@ -353,7 +354,7 @@ final class EngineCenter {
         let activity = Activity(.setup, package: package, steps: steps)
         activities[package.id] = activity
         let sink = channel(for: activity.id, package)
-        let setup = EngineSetup(store: store, uv: tools.uv, worker: tools.worker, token: HuggingFace.token)
+        let setup = EngineSetup(store: store, uv: tools.uv, worker: tools.worker, token: weights == nil ? nil : token())
         installing[package.id] = weights?.id
         setups[package.id] = Task {
             var failure: Error?
@@ -508,6 +509,14 @@ final class EngineCenter {
     }
 
     // MARK: Hugging Face
+
+    /// The saved token, read from the Keychain (macOS may ask to allow it):
+    /// only to download a model, or to check the token.
+    func token() -> String? {
+        guard tokenHint != nil, let token = HuggingFace.token else { return nil }
+        tokenHint = HuggingFace.hint(token)
+        return token
+    }
 
     func saveToken(_ token: String) throws {
         try HuggingFace.save(token)

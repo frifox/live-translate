@@ -197,7 +197,7 @@ private struct HuggingFaceSettings: View {
     }
 
     private func check() {
-        guard let token = HuggingFace.token else { return }
+        guard let token = session.engines.token() else { return }
         checking = true
         problem = nil
         checked = nil

@@ -341,7 +341,7 @@ final class Session {
         }
         let adapter = TranslationAdapter(engine: translator, splits: on("translation.split"),
                                          short: on("translation.short"), repetition: on("translation.repetition"),
-                                         verses: on("translation.verse"),
+                                         verses: on("translation.verse"), god: on("translation.god"),
                                          context: Patches.named("translation.context").map { patch in
                                              on(patch.id) ? patch.amount?.value(defaults) ?? 0 : 0
                                          } ?? 0)

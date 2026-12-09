@@ -100,6 +100,18 @@ struct TranslationTests {
         #expect(TranslationAdapter.withoutVerseNumber("Many came.", source: source) == "Many came.")
     }
 
+    @Test func writesGodForAllah() async throws {
+        #expect(TranslationAdapter.godForAllah("Allah loves you. Allah's word, by Allah.")
+            == "God loves you. God's word, by God.")
+        // A word that only starts with it stays.
+        #expect(TranslationAdapter.godForAllah("Allahabad") == "Allahabad")
+        let engine = EchoTranslator { _ in "Allah is love." }
+        #expect(try await TranslationAdapter(engine: engine).translate("Бог есть любовь.", to: "en").text
+            == "[en] God is love.")
+        #expect(try await TranslationAdapter(engine: engine, god: false).translate("Бог есть любовь.", to: "en").text
+            == "[en] Allah is love.")
+    }
+
     @Test func verseNumbersNeverShow() async throws {
         let bare = TranslatorWithoutTag()
         let shown = Pieces()

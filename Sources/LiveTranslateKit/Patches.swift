@@ -105,6 +105,8 @@ public enum Patches {
             "Fixed translations for short replies it would turn into an invented sentence"),
         Patch("translation.verse", EngineCatalog.madlad, "Verse numbers",
             "Removes a Bible verse number it adds to a sentence that matches a verse", cause: .model),
+        Patch("translation.god", EngineCatalog.madlad, "Allah as God",
+            "Writes \"God\" wherever it writes \"Allah\""),
         Patch("translation.context", EngineCatalog.madlad, "Sentences before",
             "Translates each sentence with those said before it, for who \"he\" is; if the output doesn't split "
                 + "into as many sentences, translates it again alone, marked with a warning. Waits for each "

@@ -79,6 +79,8 @@ public struct TranslationAdapter: Sendable {
     public var repetition: Bool
     /// translation.verse: a verse number the model added, removed.
     public var verses: Bool
+    /// translation.god: "Allah" written as "God".
+    public var god: Bool
     /// translation.context: how many sentences before each one are fed with
     /// it, for what they say about it (who "he" is); 0 for none. Its own
     /// translation is then the output's last sentence, if the output has as
@@ -86,12 +88,13 @@ public struct TranslationAdapter: Sendable {
     public var context: Int
 
     public init(engine: any TranslationEngine, splits: Bool = true, short: Bool = true, repetition: Bool = true,
-                verses: Bool = true, context: Int = 0) {
+                verses: Bool = true, god: Bool = true, context: Int = 0) {
         self.engine = engine
         self.splits = splits
         self.short = short
         self.repetition = repetition
         self.verses = verses
+        self.god = god
         self.context = context
     }
 
@@ -117,8 +120,9 @@ public struct TranslationAdapter: Sendable {
                 translated = try await whole(sentence, to: language) { pieces in
                     // A number alone may be a verse number about to go: held
                     // back until the word after it shows.
-                    let shown = verses && pieces.allSatisfy({ $0.isNumber || $0.isWhitespace }) ? ""
+                    var shown = verses && pieces.allSatisfy({ $0.isNumber || $0.isWhitespace }) ? ""
                         : verses ? Self.withoutVerseNumber(pieces, source: sentence) : pieces
+                    if god { shown = Self.godForAllah(shown) }
                     partial((done + [shown]).joined(separator: " "))
                 }
             } else {
@@ -132,6 +136,7 @@ public struct TranslationAdapter: Sendable {
                 }
             }
             if verses { translated = Self.withoutVerseNumber(translated, source: sentence) }
+            if god { translated = Self.godForAllah(translated) }
             done.append(repetition ? TextClean.collapseRepeats(translated) : translated)
             if context == 0 { partial(done.joined(separator: " ")) }
         }
@@ -184,6 +189,14 @@ public struct TranslationAdapter: Sendable {
         guard !numbers.contains(String(translation[number])) else { return translation }
         return String(translation[rest.upperBound...])
     }
+
+    /// "Allah" as "God", wherever it stands as a word ("Allah's" too): MADLAD
+    /// writes «Бог» as "Allah" now and then.
+    public static func godForAllah(_ text: String) -> String {
+        TextClean.replace(allah, in: text, with: "God")
+    }
+
+    private static let allah = try! NSRegularExpression(pattern: #"\bAllah\b"#)
 
     private static let verseNumber = try! NSRegularExpression(pattern: #"^\s*(\d{1,3})\s+(?=\p{Lu})"#)
 

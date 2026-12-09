@@ -14,7 +14,7 @@ struct SettingsView: View {
         CardPage {
             switch tab {
             case .general:
-                LanguageSettings()
+                AppStartSettings()
                 CaptionSettings()
                 DevelopmentSettings()
             case .huggingFace:
@@ -79,24 +79,33 @@ struct SettingRow<Control: View>: View {
     }
 }
 
-private struct LanguageSettings: View {
-    @AppStorage(SettingKey.target) private var target = "en"
-
+/// What happens when the app opens.
+private struct AppStartSettings: View {
     var body: some View {
-        let language = Language.named(target)
-        SettingsSection(symbol: "globe", title: "Languages",
-                        footer: language.voice == nil ? "The voice does not speak \(language.name): captions only." : nil) {
-            SettingRow(name: "Spoken") { Text("Russian").foregroundStyle(.secondary) }
-            RowDivider()
-            SettingRow(name: "Translate into") {
-                Picker("Translate into", selection: $target) {
-                    ForEach(Language.targets) { Text($0.name).tag($0.tag) }
+        SettingsSection(symbol: "power", title: "App Start") {
+            SettingRow(name: "Automatically load models") {
+                HStack(spacing: 14) {
+                    ForEach(Stage.allCases, id: \.self) { LoadAtStartBox(stage: $0) }
                 }
-                .labelsHidden()
-                .fixedSize()
-                .handCursor()
             }
         }
+    }
+}
+
+private struct LoadAtStartBox: View {
+    @AppStorage private var on: Bool
+    let stage: Stage
+
+    init(stage: Stage) {
+        self.stage = stage
+        _on = AppStorage(wrappedValue: SettingKey.loadsAtStartByDefault(stage), SettingKey.loadAtStart(stage))
+    }
+
+    var body: some View {
+        Toggle(stage.rawValue, isOn: $on)
+            .toggleStyle(.checkbox)
+            .handCursor()
+            .help("Load \(stage.rawValue)'s engine when the app opens")
     }
 }
 

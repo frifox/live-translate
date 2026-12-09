@@ -48,6 +48,9 @@ enum SettingKey {
     static let showPending = "showPendingText"
     static let input = "inputDevice"
     static let output = "outputDevice"
+    /// Whether the stage's engine is loaded when the app starts.
+    static func loadAtStart(_ stage: Stage) -> String { "appStart.load.\(stage.rawValue.lowercased())" }
+    static func loadsAtStartByDefault(_ stage: Stage) -> Bool { stage != .voice }
     /// The voice Voice speaks in (ClonedVoice's id).
     static let voice = "voice.voice"
     static let standardVoice = "default-1-15"
@@ -405,6 +408,18 @@ final class Session {
     }
 
     // MARK: Voice
+
+    /// Loads, one after another, the engine of each stage set to load when
+    /// the app starts (Settings, General): ready for Start, nothing started.
+    func loadAtStart() async {
+        guard !demo else { return }
+        for stage in Stage.allCases {
+            let key = SettingKey.loadAtStart(stage)
+            let on = defaults.object(forKey: key) as? Bool ?? SettingKey.loadsAtStartByDefault(stage)
+            guard on, let package = engines.chosen(stage.model), engines.isSetUp(package) else { continue }
+            _ = await engines.load(package)
+        }
+    }
 
     /// Lets the sentence being spoken finish, then stops Voice: no sentence
     /// after it is generated or played.

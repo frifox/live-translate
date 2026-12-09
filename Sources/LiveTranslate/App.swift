@@ -9,6 +9,7 @@ struct LiveTranslateApp: App {
     @State private var session = Session(engines: EngineCenter())
     @State private var devices = AudioDeviceList()
     @State private var patches = PatchBook()
+    @State private var launched = false
 
     var body: some Scene {
         Window("Live Translate", id: "main") {
@@ -21,6 +22,9 @@ struct LiveTranslateApp: App {
                     devices.watch()
                     // Ready before a pane's gear is first opened.
                     FontList.shared.load()
+                    guard !launched else { return }
+                    launched = true
+                    Task { await session.loadAtStart() }
                 }
         }
         .defaultSize(width: 1000, height: 720)

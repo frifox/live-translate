@@ -536,7 +536,29 @@ private struct CaptionCard: View {
     private func header(_ stage: Stage, _ language: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: stage.symbol).foregroundStyle(.secondary)
-            Text(language).font(.headline)
+            if stage == .translate {
+                // The language translated into: a change applies from the next sentence.
+                // A menu, not a pop-up: its title bold like the caption's language.
+                Menu {
+                    Picker("Translate into", selection: $target) {
+                        ForEach(Language.targets) { Text($0.name).tag($0.tag) }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } label: {
+                    // One text: the menu puts a separate image first.
+                    (Text(language).font(.headline) + Text(" ")
+                        + Text(Image(systemName: "chevron.up.chevron.down")).font(.caption2.weight(.semibold)))
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .handCursor()
+                .help("The language the translation is in")
+                .accessibilityLabel("Translate into")
+            } else {
+                Text(language).font(.headline)
+            }
             Spacer()
             if stage == .translate { VoicePicker() }
             // The panes' settings, at the card's top right.

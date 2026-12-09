@@ -187,12 +187,15 @@ private struct VoicesCard: View {
                 VStack(spacing: 0) {
                     ForEach(Array(voices.enumerated()), id: \.element.id) { index, voice in
                         if index > 0 { Divider().padding(.leading, 16) }
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(voice.name)
-                            Text("Cloned from a short clip, \(voice.pause, specifier: "%.2g") s between sentences")
-                                .font(.callout).foregroundStyle(.secondary)
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(voice.name)
+                                Text("Cloned from a short clip, \(voice.pause, specifier: "%.2g") s between sentences")
+                                    .font(.callout).foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 8)
+                            SampleButton(voice: voice)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 11)
                     }
@@ -200,6 +203,27 @@ private struct VoicesCard: View {
                 .glassCard()
             }
         }
+    }
+}
+
+/// Plays a voice saying Genesis 1:1; while it plays, stops it.
+private struct SampleButton: View {
+    @Environment(Session.self) private var session
+    let voice: BundledVoice
+
+    var body: some View {
+        let engines = session.engines
+        let playing = session.auditioning == voice.id
+        let ready = engines.chosen(.voice).map(engines.isSetUp) ?? false
+        Button { session.audition(voice) } label: {
+            Image(systemName: playing ? "stop.fill" : "play.fill")
+                .frame(width: 14, height: 14)
+        }
+        .glassButton()
+        .disabled(!ready)
+        .help(!ready ? "Set up a voice engine to hear it"
+              : playing ? "Stop" : "Hear \(voice.name) say \"\(Session.sample)\"")
+        .accessibilityLabel(playing ? "Stop sample" : "Play sample")
     }
 }
 

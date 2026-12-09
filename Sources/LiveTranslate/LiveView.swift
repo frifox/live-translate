@@ -209,6 +209,7 @@ private struct CaptionCard: View {
 
     /// A finished sentence and, once ready, its translation.
     private struct Row {
+        var id: UUID?
         let source: String
         let translation: String?
         var fellBack = false
@@ -225,7 +226,9 @@ private struct CaptionCard: View {
     private var previewing: Bool { configuring && session.lines.isEmpty && session.pending.isEmpty }
     private var rows: [Row] {
         guard previewing else {
-            return session.lines.map { Row(source: $0.source, translation: $0.translation, fellBack: $0.fellBack) }
+            return session.lines.map {
+                Row(id: $0.id, source: $0.source, translation: $0.translation, fellBack: $0.fellBack)
+            }
         }
         return zip(SampleText.sentences, SampleText.english).dropLast(2).map { Row(source: $0, translation: $1) }
     }
@@ -247,7 +250,7 @@ private struct CaptionCard: View {
                         VStack(alignment: .leading, spacing: spacing) {
                             if perLine {
                                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                                    pair(Text(row.source), row.translated, captionOn, translateOn)
+                                    pair(spoken(Text(row.source), row), spoken(row.translated, row), captionOn, translateOn)
                                         .offset(y: glide + (index >= liftFrom ? lift : 0))
                                         // Under the pointer: a band across both
                                         // columns, the sentence and its translation.
@@ -261,9 +264,11 @@ private struct CaptionCard: View {
                                         }
                                 }
                             } else if !rows.isEmpty {
-                                pair(Text(rows.map(\.source).joined(separator: " ")),
+                                pair(rows.enumerated().reduce(Text("")) { text, item in
+                                         text + Text(item.offset > 0 ? " " : "") + spoken(Text(item.element.source), item.element)
+                                     },
                                      rows.filter { $0.translation != nil }.enumerated().reduce(Text("")) { text, item in
-                                         text + Text(item.offset > 0 ? " " : "") + item.element.translated
+                                         text + Text(item.offset > 0 ? " " : "") + spoken(item.element.translated, item.element)
                                      },
                                      captionOn, translateOn)
                             }
@@ -551,6 +556,11 @@ private struct CaptionCard: View {
         }
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity)
+    }
+
+    /// The sentence whose translation is being heard: white, both its sides.
+    private func spoken(_ text: Text, _ row: Row) -> Text {
+        row.id != nil && row.id == session.speaking ? text.foregroundColor(.white) : text
     }
 
     /// A line of the card: the Russian at the left, the English at the right,
@@ -1034,7 +1044,7 @@ private struct PaneSettings: View {
             }
             row("1 sentence per line", $perLine)
             row("Show unfinished captions", $showPending)
-            row("Highlight changes", $highlight, detail: "Marks the words of unfinished captions as they're rewritten")
+            row("Highlight changes", $highlight)
         }
         .padding(16)
         // A set width, so nothing chosen in it resizes it; as tall as it needs.

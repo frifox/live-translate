@@ -151,7 +151,9 @@ generated (a piece a second; the first in about 0.3 s), after the one before.
 It speaks in one of three voices from the Python app, cloned from a short
 clip (`python/voices`): Default, Default 1.15 (the standard) and Default 1.25,
 chosen at the translation pane's top right; a change applies from the next
-sentence. Each keeps its own pause between sentences (1.0, 0.87 and 0.8 s). The "*" a fallback translation shows is not spoken. Ukrainian and
+sentence. Each keeps its own pause between sentences (1.0, 0.87 and 0.8 s). The
+sentence being heard shows white, its Russian and its translation. Settings,
+Voice lists the voices, each with a button that plays it saying Genesis 1:1. The "*" a fallback translation shows is not spoken. Ukrainian and
 Romanian aren't among the languages it speaks.
 
 **Demo mode** (General, or `--demo`) plays sample captions and translations to

@@ -101,6 +101,11 @@ final class Session {
     private(set) var translateStarting = false
     /// Voice started, its engine still loading.
     private(set) var voiceStarting = false
+    /// The line whose translation is being heard now.
+    private(set) var speaking: UUID?
+    /// The bundled voice whose sample is playing (Settings, Voice).
+    private(set) var auditioning: String?
+    private var audition: Task<Void, Never>?
     /// Every launch starts with none running: nothing listens until asked to.
     private var stages: Set<Stage> = []
     private var feeding: Task<Void, Never>?
@@ -410,6 +415,7 @@ final class Session {
         voicing = nil
         voiceStarting = false
         outputLevel = 0
+        speaking = nil
     }
 
     /// Loads the voice if it isn't, then speaks each translation finished from
@@ -431,7 +437,11 @@ final class Session {
         let device = defaults.string(forKey: SettingKey.output) ?? ""
         do {
             try playback.start(deviceUID: device.isEmpty ? nil : device, sampleRate: speaker.sampleRate,
-                               level: { level in Task { @MainActor in self.showOutput(level) } })
+                               level: { level in Task { @MainActor in self.showOutput(level) } },
+                               playing: { id in
+                                   // In order: each change after the one before.
+                                   DispatchQueue.main.async { MainActor.assumeIsolated { self.showSpeaking(id) } }
+                               })
             for await id in queue {
                 // The translation as it reads, without the marks the Live page
                 // adds to it: those are for the eye.
@@ -447,7 +457,7 @@ final class Session {
                         playback.pause(engines.voices.first { $0.id == voice }?.pause ?? 0)
                         first = false
                     }
-                    playback.play(piece)
+                    playback.play(piece, tag: id)
                 }
                 try Task.checkCancellation()
             }
@@ -463,6 +473,50 @@ final class Session {
         }
         playback.stop()
         outputLevel = 0
+        speaking = nil
+    }
+
+    /// What a voice's sample says: Genesis 1:1 (King James).
+    static let sample = "In the beginning God created the heaven and the earth."
+
+    /// Plays `voice` saying the sample on the chosen output, loading the voice
+    /// engine if it isn't; again for the same voice, stops it.
+    func audition(_ voice: BundledVoice) {
+        let same = auditioning == voice.id
+        audition?.cancel()
+        audition = nil
+        auditioning = nil
+        guard !same, let package = engines.chosen(.voice) else { return }
+        auditioning = voice.id
+        audition = Task {
+            await play(Self.sample, in: voice, on: package)
+            if auditioning == voice.id {
+                auditioning = nil
+                audition = nil
+            }
+        }
+    }
+
+    private func play(_ text: String, in voice: BundledVoice, on package: EnginePackage) async {
+        guard await engines.load(package), let speaker = engines.speaker(package), !Task.isCancelled else { return }
+        let playback = AudioPlayback()
+        let device = defaults.string(forKey: SettingKey.output) ?? ""
+        do {
+            try playback.start(deviceUID: device.isEmpty ? nil : device, sampleRate: speaker.sampleRate, level: { _ in })
+            let request = SpeechRequest(text: text, language: "English", voice: .cloned(voice.id))
+            for try await piece in speaker.synthesize(request) { playback.play(piece) }
+            try Task.checkCancellation()
+            await withTaskCancellationHandler { await playback.drained() } onCancel: { playback.stop() }
+        } catch is CancellationError {
+            // Stopped.
+        } catch {
+            problem = error.localizedDescription
+        }
+        playback.stop()
+    }
+
+    private func showSpeaking(_ id: UUID?) {
+        speaking = voicing == nil ? nil : id
     }
 
     private func showOutput(_ level: Float) {

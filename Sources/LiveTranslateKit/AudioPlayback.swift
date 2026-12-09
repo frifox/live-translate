@@ -32,12 +32,20 @@ public final class AudioPlayback: @unchecked Sendable {
     private var waiting: [CheckedContinuation<Void, Never>] = []
     /// When the last of what was given to play finished.
     private var finished = Date.distantPast
+    /// Each scheduled piece's tag, in order: the first is playing.
+    private var tags: [UUID?] = []
+    private var playing: UUID?
+    private var onPlaying: (@Sendable (UUID?) -> Void)?
 
     public init() {}
 
     /// Opens the device with `uid`, or the system's default output if nil, for
-    /// audio at `sampleRate`. `level` (0...1) is called on an audio thread.
-    public func start(deviceUID: String?, sampleRate: Int, level: @escaping @Sendable (Float) -> Void) throws {
+    /// audio at `sampleRate`. `level` (0...1) is called on an audio thread;
+    /// `playing`, on any thread, with the tag of the piece now heard (nil
+    /// between them), each time that changes.
+    public func start(deviceUID: String?, sampleRate: Int, level: @escaping @Sendable (Float) -> Void,
+                      playing: (@Sendable (UUID?) -> Void)? = nil) throws {
+        onPlaying = playing
         guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(sampleRate),
                                          channels: 1, interleaved: false) else { throw PlaybackError.format }
         self.format = format
@@ -61,14 +69,20 @@ public final class AudioPlayback: @unchecked Sendable {
         player.play()
     }
 
-    /// Plays `samples` once those before them have played.
-    public func play(_ samples: [Float]) {
+    /// Plays `samples` once those before them have played; while they play,
+    /// `tag` is the one heard.
+    public func play(_ samples: [Float], tag: UUID? = nil) {
         guard let format, !samples.isEmpty,
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count))
         else { return }
         buffer.frameLength = AVAudioFrameCount(samples.count)
         samples.withUnsafeBufferPointer { buffer.floatChannelData![0].update(from: $0.baseAddress!, count: samples.count) }
-        lock.withLock { queued += 1 }
+        let now = lock.withLock { () -> UUID?? in
+            queued += 1
+            tags.append(tag)
+            return tags.count == 1 ? changed(to: tag) : nil
+        }
+        if let now { onPlaying?(now) }
         player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in self?.played() }
     }
 
@@ -79,7 +93,7 @@ public final class AudioPlayback: @unchecked Sendable {
         let (busy, since) = lock.withLock { (queued > 0, Date().timeIntervalSince(finished)) }
         let silence = busy ? seconds : seconds - since
         guard silence > 0.01 else { return }
-        play([Float](repeating: 0, count: Int(silence * format.sampleRate)))
+        play([Float](repeating: 0, count: Int(silence * format.sampleRate)), tag: nil)
     }
 
     /// Returns once everything given to play has played.
@@ -100,21 +114,34 @@ public final class AudioPlayback: @unchecked Sendable {
         engine.stop()
         let waiting = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
             queued = 0
+            tags = []
+            playing = nil
             defer { self.waiting = [] }
             return self.waiting
         }
         waiting.forEach { $0.resume() }
+        onPlaying?(nil)
     }
 
     private func played() {
-        let done = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+        let (done, now) = lock.withLock { () -> ([CheckedContinuation<Void, Never>], UUID??) in
             queued = max(0, queued - 1)
-            guard queued == 0 else { return [] }
+            if !tags.isEmpty { tags.removeFirst() }
+            let now = changed(to: tags.first ?? nil)
+            guard queued == 0 else { return ([], now) }
             finished = Date()
             defer { waiting = [] }
-            return waiting
+            return (waiting, now)
         }
+        if let now { onPlaying?(now) }
         done.forEach { $0.resume() }
+    }
+
+    /// The tag heard is now `tag`: it, if that's a change. Under the lock.
+    private func changed(to tag: UUID?) -> UUID?? {
+        guard tag != playing else { return nil }
+        playing = tag
+        return .some(tag)
     }
 
     private static func device(_ uid: String) throws -> AudioDeviceID {

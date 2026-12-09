@@ -38,6 +38,7 @@ private struct PatchCard: View {
                     }
                     Spacer(minLength: 8)
                     if let amount = patch.amount { AmountStepper(amount: amount) }
+                    if patch.id == Glossary.patch { GlossaryButton() }
                     Toggle(patch.name, isOn: book.binding(patch))
                         .labelsHidden()
                         .toggleStyle(GreenSwitch())
@@ -66,5 +67,77 @@ private struct AmountStepper: View {
         }
         .fixedSize()
         .handCursor()
+    }
+}
+
+/// The glossary's words, beside its switch: "1 word", opening its list.
+private struct GlossaryButton: View {
+    @AppStorage(Glossary.key) private var data: Data?
+    @State private var editing = false
+
+    private var count: Int { Glossary.load().entries.count }
+
+    var body: some View {
+        Button {
+            editing = true
+        } label: {
+            Text("\(count) \(count == 1 ? "word" : "words")").monospacedDigit()
+        }
+        .glassButton()
+        .sheet(isPresented: $editing) { GlossaryEditor() }
+        .id(data)
+    }
+}
+
+/// The glossary: what the model writes, and what shows instead. Saved as it is
+/// typed; used from the next time Translate starts.
+private struct GlossaryEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var glossary = Glossary.load()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Glossary").font(.headline)
+                Text("Each word the translation has on the left is shown as the word on the right. Whole words "
+                    + "only, with capitals as typed. Takes effect when Translate next starts.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
+                GridRow {
+                    Text("Translation has").font(.callout).foregroundStyle(.secondary)
+                    Text("Show instead").font(.callout).foregroundStyle(.secondary)
+                    Color.clear.frame(width: 1, height: 1)
+                }
+                ForEach($glossary.entries) { $entry in
+                    GridRow {
+                        TextField("word", text: $entry.from).textFieldStyle(.roundedBorder)
+                        TextField("replacement", text: $entry.to).textFieldStyle(.roundedBorder)
+                        Button {
+                            glossary.entries.removeAll { $0.id == entry.id }
+                        } label: {
+                            Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Remove this word")
+                        .handCursor()
+                    }
+                }
+            }
+            HStack {
+                Button("Add Word", systemImage: "plus") {
+                    glossary.entries.append(.init(from: "", to: ""))
+                }
+                .glassButton()
+                Spacer()
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+                    .glassButton(prominent: true)
+            }
+        }
+        .padding(20)
+        .frame(width: 460)
+        .onChange(of: glossary) { _, now in now.save() }
     }
 }

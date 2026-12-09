@@ -100,16 +100,31 @@ struct TranslationTests {
         #expect(TranslationAdapter.withoutVerseNumber("Many came.", source: source) == "Many came.")
     }
 
-    @Test func writesGodForAllah() async throws {
-        #expect(TranslationAdapter.godForAllah("Allah loves you. Allah's word, by Allah.")
-            == "God loves you. God's word, by God.")
+    @Test func glossaryReplacesWholeWords() async throws {
+        let glossary = Glossary.standard
+        #expect(glossary.apply("Allah loves you. Allah's word, by Allah.") == "God loves you. God's word, by God.")
         // A word that only starts with it stays.
-        #expect(TranslationAdapter.godForAllah("Allahabad") == "Allahabad")
+        #expect(glossary.apply("Allahabad") == "Allahabad")
+        // Phrases, and text a pattern would read as one.
+        let more = Glossary([.init(from: "the Holy Ghost", to: "the Holy Spirit"), .init(from: "a.m.", to: "$1 am")])
+        #expect(more.apply("by the Holy Ghost at 9 a.m.") == "by the Holy Spirit at 9 $1 am")
+        // An empty entry does nothing.
+        #expect(Glossary([.init(from: " ", to: "x")]).apply("Allah") == "Allah")
         let engine = EchoTranslator { _ in "Allah is love." }
-        #expect(try await TranslationAdapter(engine: engine).translate("Бог есть любовь.", to: "en").text
+        #expect(try await TranslationAdapter(engine: engine, glossary: glossary).translate("Бог есть любовь.", to: "en").text
             == "[en] God is love.")
-        #expect(try await TranslationAdapter(engine: engine, god: false).translate("Бог есть любовь.", to: "en").text
+        #expect(try await TranslationAdapter(engine: engine).translate("Бог есть любовь.", to: "en").text
             == "[en] Allah is love.")
+    }
+
+    @Test func glossaryIsKeptInSettings() {
+        let defaults = UserDefaults(suiteName: "GlossaryTests")!
+        defaults.removePersistentDomain(forName: "GlossaryTests")
+        #expect(Glossary.load(defaults) == .standard)
+        let saved = Glossary([.init(from: "Allah", to: "God"), .init(from: "Isa", to: "Jesus")])
+        saved.save(defaults)
+        #expect(Glossary.load(defaults) == saved)
+        defaults.removePersistentDomain(forName: "GlossaryTests")
     }
 
     @Test func verseNumbersNeverShow() async throws {

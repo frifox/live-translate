@@ -95,8 +95,8 @@ public enum Patches {
         Patch("voice.numbers", EngineCatalog.qwen3TTS, "Number spelling",
             "Spells numbers out so they are read correctly"),
         // MADLAD-400-10B
-        Patch("translation.glossary", EngineCatalog.madlad, "Glossary placeholders",
-            "Protects glossary terms so the translation keeps them"),
+        Patch("translation.glossary", EngineCatalog.madlad, "Glossary",
+            "Replaces words it keeps getting wrong, such as \"Allah\" for «Бог», with the words wanted"),
         Patch("translation.repetition", EngineCatalog.madlad, "Repetition guard",
             "Stops output that repeats itself, and catches mangled placeholders"),
         Patch("translation.split", EngineCatalog.madlad, "Sentence splitting",
@@ -105,12 +105,8 @@ public enum Patches {
             "Fixed translations for short replies it would turn into an invented sentence"),
         Patch("translation.verse", EngineCatalog.madlad, "Verse numbers",
             "Removes a Bible verse number it adds to a sentence that matches a verse", cause: .model),
-        Patch("translation.god", EngineCatalog.madlad, "Allah as God",
-            "Writes \"God\" wherever it writes \"Allah\""),
         Patch("translation.context", EngineCatalog.madlad, "Sentences before",
-            "Translates each sentence with those said before it, for who \"he\" is; if the output doesn't split "
-                + "into as many sentences, translates it again alone, marked with a warning. Waits for each "
-                + "translation to finish instead of showing it word by word",
+            "Feeds translation model sentence along with sentence before it, so MADLAD has more context.",
             standard: false,
             amount: .init(key: "patch.translation.context.sentences", unit: ("sentence", "sentences"),
                           range: 1 ... 5, standard: 2)),

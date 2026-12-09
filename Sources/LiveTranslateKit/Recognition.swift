@@ -3,7 +3,7 @@ import Foundation
 /// A recognizer on a Python engine: MLX in a worker process (python/worker.py
 /// and the package's module in python/engines), until a Swift engine gives the
 /// same words.
-public final class PythonRecognitionEngine: RecognitionEngine, @unchecked Sendable {
+public final class PythonRecognitionEngine: RecognitionEngine, WorkerEngine, @unchecked Sendable {
     public static let sampleRate = 16_000
     public let kind = EngineKind.python
     private let worker: PythonWorker

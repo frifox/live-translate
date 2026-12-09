@@ -45,13 +45,7 @@ public enum Model: String, CaseIterable, Identifiable, Sendable, Codable {
     }
 
     /// The engine it starts on (docs/hybrid-swift-python.md, "Starting engines").
-    /// MADLAD's is decided by the bf16 spike; Swift is tried first.
-    public var startingEngine: EngineKind {
-        switch self {
-        case .recognition, .voice: .python
-        case .translation: .swift
-        }
-    }
+    public var startingEngine: EngineKind { .python }
 }
 
 public enum EngineKind: String, CaseIterable, Sendable, Codable {

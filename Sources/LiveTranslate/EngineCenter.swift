@@ -77,7 +77,7 @@ final class EngineCenter {
     private(set) var activities: [String: Activity] = [:]
     private var setups: [String: Task<Void, Never>] = [:]
     private var loading: [String: Task<Bool, Never>] = [:]
-    private var loaded: [String: PythonRecognitionEngine] = [:]
+    private var loaded: [String: any WorkerEngine] = [:]
     private var errors: [String: String] = [:]
     /// What each worker has written (stderr), from its load on: the last
     /// lines, for a caption pane's console. Kept across loads.
@@ -334,13 +334,19 @@ final class EngineCenter {
         activities[package.id] = activity
         let sink = channel(for: activity.id, package)
         let console = consoleSink(package)
-        let engine = PythonRecognitionEngine(
-            python: store.python(package), script: tools.worker, engine: runtime.worker,
-            weights: runtime.weights ?? "", environment: store.environment(package, offline: true),
-            output: { line in
-                sink.yield(.line(line))
-                console.yield(line)
-            })
+        let output: @Sendable (String) -> Void = { line in
+            sink.yield(.line(line))
+            console.yield(line)
+        }
+        let python = store.python(package), environment = store.environment(package, offline: true)
+        let engine: any WorkerEngine = switch package.model {
+        case .translation:
+            PythonTranslationEngine(python: python, script: tools.worker, engine: runtime.worker,
+                                    weights: runtime.weights ?? "", environment: environment, output: output)
+        case .recognition, .voice:
+            PythonRecognitionEngine(python: python, script: tools.worker, engine: runtime.worker,
+                                    weights: runtime.weights ?? "", environment: environment, output: output)
+        }
         sink.yield(.line("$ python worker.py \(runtime.worker)"))
         console.yield("$ python worker.py \(runtime.worker)")
         let task = Task<Bool, Never> {
@@ -395,7 +401,14 @@ final class EngineCenter {
     }
 
     /// The loaded recognizer of `package`, for the session.
-    func recognizer(_ package: EnginePackage) -> PythonRecognitionEngine? { loaded[package.id] }
+    func recognizer(_ package: EnginePackage) -> PythonRecognitionEngine? {
+        loaded[package.id] as? PythonRecognitionEngine
+    }
+
+    /// The loaded translator of `package`, for the session.
+    func translator(_ package: EnginePackage) -> PythonTranslationEngine? {
+        loaded[package.id] as? PythonTranslationEngine
+    }
 
     /// The worker died: it has to be loaded again.
     func lost(_ package: EnginePackage, _ why: String) {

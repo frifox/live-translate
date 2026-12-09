@@ -80,8 +80,8 @@ struct Language: Identifiable, Hashable {
 
 /// What the pipeline is doing: which stages run, the captions so far. The
 /// stages' own Start and Stop drive it: listening is any stage running.
-/// Each stage runs the engine package chosen for it (EngineCenter); only
-/// captions have one yet. The demo feeds all three without models.
+/// Each stage runs the engine package chosen for it (EngineCenter); Voice has
+/// none yet. The demo feeds all three without models.
 @MainActor @Observable
 final class Session {
     private(set) var lines: [CaptionLine] = []
@@ -93,9 +93,17 @@ final class Session {
     private(set) var outputLevel: Float = 0
     /// Started, not running yet: loading the engine, asking for the microphone.
     private(set) var starting = false
+    /// Translate started, its engine still loading.
+    private(set) var translateStarting = false
     /// Every launch starts with none running: nothing listens until asked to.
     private var stages: Set<Stage> = []
     private var feeding: Task<Void, Never>?
+    /// Translates each sentence finished while Translate runs, in order.
+    private var translating: Task<Void, Never>?
+    private var translationQueue: AsyncStream<UUID>.Continuation?
+    /// The line being translated, until its translation is whole: pieces
+    /// still on their way after that are dropped.
+    private var translatingLine: UUID?
     /// Captioning hears the input itself, and gives its level.
     private var capturing = false
     /// Hears the chosen input only for its level, while nothing captions:
@@ -129,7 +137,7 @@ final class Session {
                     : "\(earlier.rawValue) has no engine in this version yet"
             }
             if !engines.isSetUp(package) { return "Set up \(package.name) in Settings, \(earlier.rawValue)" }
-            if earlier != .caption { return "\(earlier.rawValue) has no engine in this version yet" }
+            if earlier == .voice { return "\(earlier.rawValue) has no engine in this version yet" }
         }
         return nil
     }
@@ -140,6 +148,11 @@ final class Session {
     }
 
     func isOn(_ stage: Stage) -> Bool { stages.contains(stage) }
+
+    /// Started, its engine (or one before it) still loading.
+    func isStarting(_ stage: Stage) -> Bool {
+        isOn(stage) && (starting || (stage != .caption && translateStarting))
+    }
 
     /// Translation needs captions, and the voice needs translation: starting a
     /// stage starts those before it, and stopping one, those after it.
@@ -153,6 +166,8 @@ final class Session {
         if !on { markInUse() }
         if listening && !was { begin() }
         if !listening && was { end() }
+        if isOn(.translate) && translating == nil && !demo { beginTranslating() }
+        if !isOn(.translate) && translating != nil { endTranslating() }
         meter()
     }
 
@@ -256,7 +271,7 @@ final class Session {
             while true {
                 try await Task.sleep(for: .milliseconds(500))
                 let heard = try await transcript.step { try await adapter.words($0) }
-                lines += heard.final.map { CaptionLine(source: $0.text) }
+                finish(heard.final.map(\.text))
                 pending = heard.open
             }
         } catch is CancellationError {
@@ -270,11 +285,87 @@ final class Session {
         }
         capture.stop()
         capturing = false
-        lines += transcript.flush().map { CaptionLine(source: $0.text) }
+        finish(transcript.flush().map(\.text))
         pending = []
         inputLevel = 0
         meter()
         if !Task.isCancelled { set(.caption, on: false) }
+    }
+
+    /// Finished sentences join the captions, and Translate's queue.
+    private func finish(_ sentences: [String]) {
+        for sentence in sentences {
+            let line = CaptionLine(source: sentence)
+            lines.append(line)
+            translationQueue?.yield(line.id)
+        }
+    }
+
+    // MARK: Translation
+
+    private func beginTranslating() {
+        let (queue, continuation) = AsyncStream.makeStream(of: UUID.self)
+        translationQueue = continuation
+        translateStarting = true
+        translating = Task { await translate(queue) }
+    }
+
+    private func endTranslating() {
+        translationQueue?.finish()
+        translationQueue = nil
+        translating?.cancel()
+        translating = nil
+        translatingLine = nil
+        translateStarting = false
+    }
+
+    /// Loads the translator if it isn't, then translates each sentence
+    /// finished from now on, in order, into the chosen language: shown piece
+    /// by piece as it is decoded.
+    private func translate(_ queue: AsyncStream<UUID>) async {
+        guard let package = engines.chosen(.translation) else { return set(.translate, on: false) }
+        let loaded = await engines.load(package)
+        guard loaded, let translator = engines.translator(package), !Task.isCancelled else {
+            if !Task.isCancelled {
+                // The engine's activity shows why, step by step.
+                set(.translate, on: false)
+            }
+            return
+        }
+        translateStarting = false
+        markInUse()
+        let switches = PatchSwitches(defaults: defaults)
+        let on = { (id: String) in
+            Patches.named(id).map { $0.package != package.id || switches.isOn($0) } ?? true
+        }
+        let adapter = TranslationAdapter(engine: translator, splits: on("translation.split"),
+                                         short: on("translation.short"), repetition: on("translation.repetition"))
+        do {
+            for await id in queue {
+                guard let source = lines.first(where: { $0.id == id })?.source else { continue }
+                let target = Language.named(defaults.string(forKey: SettingKey.target) ?? "en").tag
+                translatingLine = id
+                let text = try await adapter.translate(source, to: target) { partial in
+                    Task { @MainActor in self.showTranslation(partial, of: id, partial: true) }
+                }
+                translatingLine = nil
+                showTranslation(text, of: id, partial: false)
+            }
+        } catch is CancellationError {
+            // Stopped.
+        } catch {
+            problem = error.localizedDescription
+            if !translator.alive {
+                engines.inUse.remove(package.id)
+                engines.lost(package, error.localizedDescription)
+            }
+            if !Task.isCancelled { set(.translate, on: false) }
+        }
+    }
+
+    private func showTranslation(_ text: String, of id: UUID, partial: Bool) {
+        guard !partial || translatingLine == id, let index = lines.firstIndex(where: { $0.id == id }) else { return }
+        lines[index].translation = text
     }
 
     private func setting(_ key: String, or fallback: Double) -> Double {

@@ -8,6 +8,7 @@ WorkerProtocol.swift):
     payload            float32 little-endian samples
 
     python worker.py gigaam_v4   GigaAM-v4 RNN-T on MLX (gigaam-mlx)
+    python worker.py madlad      MADLAD-400-10B-MT on PyTorch (Metal), bf16
     python worker.py stand_in    no model: canned words, for testing the app
 
 Each engine package has a module in engines/ and its own Python environment,
@@ -106,7 +107,7 @@ class Worker:
             try:
                 self.check(request_id)
                 if header["type"] == "fetch":
-                    fetch(header["text"])
+                    fetch(header["text"], getattr(self.engine, "FETCH_IGNORE", None))
                     write_frame({"id": request_id, "type": "done"})
                     continue
                 handler = getattr(self.engine, header["type"], None)
@@ -122,13 +123,14 @@ class Worker:
                 write_frame({"id": request_id, "type": "error", "text": f"{type(error).__name__}: {error}"})
 
 
-def fetch(repository: str) -> None:
+def fetch(repository, ignore=None):
     """Downloads a package's weights into Hugging Face's cache (HF_HUB_CACHE,
     which the app set), shared with other apps; done at setup. Loading then
-    reads them offline."""
+    reads them offline. `ignore`: the engine's patterns of files it doesn't
+    need."""
     from huggingface_hub import snapshot_download
 
-    snapshot_download(repository)
+    snapshot_download(repository, ignore_patterns=ignore)
 
 
 def engine_class(name: str):

@@ -104,10 +104,20 @@ public enum EngineCatalog {
 
     public static let madlad = EnginePackage(
         id: "madlad-400-10b", model: .translation, name: "MADLAD-400-10B-MT",
-        detail: "Translation, 10B parameters, bf16", engine: .swift, setup: 1,
+        detail: "Translation, 10B parameters, bf16, on PyTorch (Metal)", engine: .python, setup: 1,
         license: "Apache-2.0", source: URL(string: "https://huggingface.co/google/madlad400-10b-mt"),
-        // Not runnable yet: its bf16 weights, plus a little.
-        weightsBytes: 21_000_000_000, runtime: nil, developer: false, memoryBytes: 22_000_000_000)
+        // Google's fp32 safetensors and tokenizer (its GGUF files are skipped),
+        // cast to bf16 as they load.
+        weightsBytes: 42_870_000_000,
+        runtime: .init(python: "3.12",
+                       requirements: ["torch==2.14.0", "transformers==5.17.0", "sentencepiece==0.2.2"],
+                       worker: "madlad", weights: "google/madlad400-10b-mt",
+                       loadSteps: [.init("import", "Loading PyTorch"),
+                                   .init("weights", "Reading the model into memory"),
+                                   .init("warmup", "Warming up")]),
+        // Measured on Metal: 21,441 MB loaded, 21,553 MB at its peak
+        // (translating a long sentence).
+        developer: false, memoryBytes: 21_600_000_000)
 
     public static let qwen3TTS = EnginePackage(
         id: "qwen3-tts-1.7b", model: .voice, name: "Qwen3-TTS",

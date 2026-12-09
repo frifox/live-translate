@@ -1292,18 +1292,20 @@ struct StageButton: View {
         Group { button(key) }.fixedSize()
     }
 
-    /// The load of the caption engine (every stage starts with Caption),
-    /// while one runs.
+    /// The load of an engine this stage needs (every stage starts with
+    /// Caption), while one runs: the earliest stage's first.
     private var loading: Activity? {
-        guard let package = session.engines.chosen(.recognition),
-              let activity = session.engines.activity(package), activity.kind == .load, activity.running
-        else { return nil }
-        return activity
+        Stage.allCases.prefix(through: Stage.allCases.firstIndex(of: stage)!).lazy.compactMap { stage in
+            guard let package = session.engines.chosen(stage.model),
+                  let activity = session.engines.activity(package), activity.kind == .load, activity.running
+            else { return nil }
+            return activity
+        }.first
     }
 
     @ViewBuilder
     private func button(_ key: String) -> some View {
-        if session.isOn(stage), session.starting {
+        if session.isStarting(stage) {
             // Started, not running yet: in amber, how far the engine has
             // loaded, then a spinner while macOS asks for the microphone.
             TimelineView(.periodic(from: .now, by: 0.25)) { context in

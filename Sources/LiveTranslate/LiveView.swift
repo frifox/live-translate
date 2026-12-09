@@ -986,14 +986,17 @@ private struct VoicePicker: View {
     @AppStorage(SettingKey.voice) private var voice = SettingKey.standardVoice
 
     var body: some View {
-        Picker("Voice", selection: $voice) {
-            ForEach(session.engines.voices) { Text($0.name).tag($0.id) }
+        HStack(spacing: 4) {
+            Image(systemName: "waveform").foregroundStyle(.secondary)
+            Picker("Voice", selection: $voice) {
+                ForEach(session.engines.voices) { Text($0.name).tag($0.id) }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .buttonStyle(.borderless)
+            .fixedSize()
+            .handCursor()
         }
-        .labelsHidden()
-        .pickerStyle(.menu)
-        .buttonStyle(.borderless)
-        .fixedSize()
-        .handCursor()
         .help("The voice Voice speaks the translation in")
     }
 }

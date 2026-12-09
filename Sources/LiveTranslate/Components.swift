@@ -123,7 +123,9 @@ struct CardList<Content: View>: View {
     }
 }
 
-/// The scrolling body of a page.
+/// The scrolling body of a page. Clipped to its own bounds: the window's
+/// toolbar has no background of its own, so content scrolled under it would
+/// show through the page's name and tabs.
 struct CardPage<Content: View>: View {
     @ViewBuilder var content: Content
 
@@ -133,6 +135,7 @@ struct CardPage<Content: View>: View {
                 .padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .clipped()
     }
 }
 

@@ -272,9 +272,9 @@ public struct StepTimings: Codable, Equatable, Sendable {
     /// step has one: otherwise the shares would be wrong, and equal shares
     /// are used instead.
     public func apply(to activity: inout Activity) {
-        let expected = activity.steps.map { expected($0.id) }
-        guard expected.allSatisfy({ $0 != nil }) else { return }
-        for i in activity.steps.indices { activity.steps[i].expected = expected[i] }
+        let times = activity.steps.map { expected($0.id) }
+        guard times.allSatisfy({ $0 != nil }) else { return }
+        for i in activity.steps.indices { activity.steps[i].expected = times[i] }
     }
 }
 

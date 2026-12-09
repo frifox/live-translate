@@ -38,6 +38,9 @@ struct CaptionLine: Identifiable, Equatable {
     let id = UUID()
     var source: String
     var translation: String?
+    /// Translated with the sentences before it, it didn't come out right:
+    /// translated alone instead, and marked.
+    var fellBack = false
 }
 
 enum SettingKey {
@@ -340,17 +343,24 @@ final class Session {
         }
         let adapter = TranslationAdapter(engine: translator, splits: on("translation.split"),
                                          short: on("translation.short"), repetition: on("translation.repetition"),
-                                         verses: on("translation.verse"))
+                                         verses: on("translation.verse"),
+                                         context: Patches.named("translation.context").map { patch in
+                                             on(patch.id) ? patch.amount?.value(defaults) ?? 0 : 0
+                                         } ?? 0)
         do {
             for await id in queue {
-                guard let source = lines.first(where: { $0.id == id })?.source else { continue }
+                guard let index = lines.firstIndex(where: { $0.id == id }) else { continue }
+                let source = lines[index].source
+                // The lines before it, for the context patch: as many as it
+                // could use.
+                let before = lines[..<index].suffix(adapter.context).map(\.source)
                 let target = Language.named(defaults.string(forKey: SettingKey.target) ?? "en").tag
                 translatingLine = id
-                let text = try await adapter.translate(source, to: target) { partial in
+                let translation = try await adapter.translate(source, to: target, before: before) { partial in
                     Task { @MainActor in self.showTranslation(partial, of: id, partial: true) }
                 }
                 translatingLine = nil
-                showTranslation(text, of: id, partial: false)
+                showTranslation(translation.text, of: id, partial: false, fellBack: translation.fellBack)
             }
         } catch is CancellationError {
             // Stopped.
@@ -364,9 +374,10 @@ final class Session {
         }
     }
 
-    private func showTranslation(_ text: String, of id: UUID, partial: Bool) {
+    private func showTranslation(_ text: String, of id: UUID, partial: Bool, fellBack: Bool = false) {
         guard !partial || translatingLine == id, let index = lines.firstIndex(where: { $0.id == id }) else { return }
         lines[index].translation = text
+        lines[index].fellBack = fellBack
     }
 
     private func setting(_ key: String, or fallback: Double) -> Double {

@@ -54,6 +54,19 @@ public final class PythonTranslationEngine: TranslationEngine, WorkerEngine, @un
     }
 }
 
+/// A finished translation.
+public struct Translation: Equatable, Sendable {
+    public var text: String
+    /// Translated with the sentences before it, the output didn't split into
+    /// as many sentences as went in: translated again alone, without them.
+    public var fellBack: Bool
+
+    public init(_ text: String, fellBack: Bool = false) {
+        self.text = text
+        self.fellBack = fellBack
+    }
+}
+
 /// A translator's adapter: what the app calls instead of the engine, with
 /// MADLAD's patches (from the Python app's sts/translate), each on or off.
 public struct TranslationAdapter: Sendable {
@@ -66,43 +79,76 @@ public struct TranslationAdapter: Sendable {
     public var repetition: Bool
     /// translation.verse: a verse number the model added, removed.
     public var verses: Bool
+    /// translation.context: how many sentences before each one are fed with
+    /// it, for what they say about it (who "he" is); 0 for none. Its own
+    /// translation is then the output's last sentence, if the output has as
+    /// many sentences as went in; else it is translated again alone.
+    public var context: Int
 
     public init(engine: any TranslationEngine, splits: Bool = true, short: Bool = true, repetition: Bool = true,
-                verses: Bool = true) {
+                verses: Bool = true, context: Int = 0) {
         self.engine = engine
         self.splits = splits
         self.short = short
         self.repetition = repetition
         self.verses = verses
+        self.context = context
     }
 
-    /// `text` in `language` (MADLAD's tag: "en"). `partial` gets the
-    /// translation so far as it is decoded.
-    public func translate(_ text: String, to language: String,
-                          partial: @Sendable (String) -> Void = { _ in }) async throws -> String {
+    /// `text` in `language` (MADLAD's tag: "en"); `before`, the sentences
+    /// said before it, for the context patch. `partial` gets the translation
+    /// so far as it is decoded: not with context, where a translation is
+    /// kept or redone only once it is whole.
+    public func translate(_ text: String, to language: String, before: [String] = [],
+                          partial: @Sendable (String) -> Void = { _ in }) async throws -> Translation {
         var done: [String] = []
+        var fellBack = false
+        var earlier = before.flatMap { Self.sentences($0) }
         for sentence in splits ? Self.sentences(text) : [text] {
+            defer { earlier.append(sentence) }
             if short, language == "en", let known = Self.shortReply(sentence) {
                 done.append(known)
-                partial(done.joined(separator: " "))
+                if context == 0 { partial(done.joined(separator: " ")) }
                 continue
             }
-            var pieces = ""
-            for try await piece in engine.translate(sentence, to: language) {
-                pieces += piece
-                // A number alone may be a verse number about to go: held back
-                // until the word after it shows.
-                let shown = verses && pieces.allSatisfy({ $0.isNumber || $0.isWhitespace }) ? ""
-                    : verses ? Self.withoutVerseNumber(pieces, source: sentence) : pieces
-                partial((done + [shown]).joined(separator: " "))
+            var translated: String
+            let given = context > 0 ? Array(earlier.suffix(context)) : []
+            if given.isEmpty {
+                translated = try await whole(sentence, to: language) { pieces in
+                    // A number alone may be a verse number about to go: held
+                    // back until the word after it shows.
+                    let shown = verses && pieces.allSatisfy({ $0.isNumber || $0.isWhitespace }) ? ""
+                        : verses ? Self.withoutVerseNumber(pieces, source: sentence) : pieces
+                    partial((done + [shown]).joined(separator: " "))
+                }
+            } else {
+                let input = (given + [sentence]).joined(separator: " ")
+                let output = Self.sentences(try await whole(input, to: language), minWords: 1)
+                if output.count == Self.sentences(input, minWords: 1).count, let last = output.last {
+                    translated = last
+                } else {
+                    translated = try await whole(sentence, to: language)
+                    fellBack = true
+                }
             }
-            // A cancelled stream just ends: its text is only some of it.
-            try Task.checkCancellation()
-            var translated = pieces.trimmingCharacters(in: .whitespacesAndNewlines)
             if verses { translated = Self.withoutVerseNumber(translated, source: sentence) }
             done.append(repetition ? TextClean.collapseRepeats(translated) : translated)
+            if context == 0 { partial(done.joined(separator: " ")) }
         }
-        return done.filter { !$0.isEmpty }.joined(separator: " ")
+        return Translation(done.filter { !$0.isEmpty }.joined(separator: " "), fellBack: fellBack)
+    }
+
+    /// The engine's translation of `text`, whole; `pieces` gets it so far.
+    private func whole(_ text: String, to language: String,
+                       pieces: (String) -> Void = { _ in }) async throws -> String {
+        var translation = ""
+        for try await piece in engine.translate(text, to: language) {
+            translation += piece
+            pieces(translation)
+        }
+        // A cancelled stream just ends: its text is only some of it.
+        try Task.checkCancellation()
+        return translation.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Splits after sentence-ending punctuation; a piece shorter than

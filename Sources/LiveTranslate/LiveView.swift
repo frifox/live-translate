@@ -208,13 +208,28 @@ private struct CaptionCard: View {
     private let space = "captions"
 
     /// A finished sentence and, once ready, its translation.
-    private struct Row { let source: String; let translation: String? }
+    private struct Row {
+        let source: String
+        let translation: String?
+        var fellBack = false
+
+        /// Its translation, after a warning sign when it fell back to the
+        /// sentence alone.
+        var translated: Text {
+            guard let translation else { return Text("") }
+            guard fellBack else { return Text(translation) }
+            return Text(Image(systemName: "exclamationmark.triangle.fill")).foregroundStyle(Color.yellow)
+                + Text(" ") + Text(translation)
+        }
+    }
 
     /// The gear's popover open on an empty card: sample text (Genesis 1, its
     /// last two sentences unfinished), so its settings show as they change.
     private var previewing: Bool { configuring && session.lines.isEmpty && session.pending.isEmpty }
     private var rows: [Row] {
-        guard previewing else { return session.lines.map { Row(source: $0.source, translation: $0.translation) } }
+        guard previewing else {
+            return session.lines.map { Row(source: $0.source, translation: $0.translation, fellBack: $0.fellBack) }
+        }
         return zip(SampleText.sentences, SampleText.english).dropLast(2).map { Row(source: $0, translation: $1) }
     }
     /// Sentences not final yet, each its own paragraph, under the rule.
@@ -235,7 +250,7 @@ private struct CaptionCard: View {
                         VStack(alignment: .leading, spacing: spacing) {
                             if perLine {
                                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                                    pair(Text(row.source), Text(row.translation ?? ""), captionOn, translateOn)
+                                    pair(Text(row.source), row.translated, captionOn, translateOn)
                                         .offset(y: glide + (index >= liftFrom ? lift : 0))
                                         // Under the pointer: a band across both
                                         // columns, the sentence and its translation.
@@ -250,7 +265,9 @@ private struct CaptionCard: View {
                                 }
                             } else if !rows.isEmpty {
                                 pair(Text(rows.map(\.source).joined(separator: " ")),
-                                     Text(rows.compactMap(\.translation).joined(separator: " ")),
+                                     rows.filter { $0.translation != nil }.enumerated().reduce(Text("")) { text, item in
+                                         text + Text(item.offset > 0 ? " " : "") + item.element.translated
+                                     },
                                      captionOn, translateOn)
                             }
                             // The rule closes the final captions, when unfinished ones show.

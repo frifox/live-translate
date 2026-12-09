@@ -73,11 +73,11 @@ final class PatchBook {
     }
 
     func binding(_ patch: Patch) -> Binding<Bool> {
-        Binding { self.on[patch.id] ?? true } set: {
+        Binding { self.on[patch.id] ?? patch.standard } set: {
             self.on[patch.id] = $0
             self.switches.set(patch, on: $0)
         }
     }
 
-    func count(on package: EnginePackage) -> Int { Patches.of(package).filter { on[$0.id] ?? true }.count }
+    func count(on package: EnginePackage) -> Int { Patches.of(package).filter { on[$0.id] ?? $0.standard }.count }
 }

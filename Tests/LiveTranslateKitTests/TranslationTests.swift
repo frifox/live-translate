@@ -64,25 +64,25 @@ struct TranslationTests {
     @Test func translatesEachSentenceAlone() async throws {
         let engine = EchoTranslator()
         let adapter = TranslationAdapter(engine: engine)
-        let text = try await adapter.translate("Он пришёл. Аминь. Мы пели вместе.", to: "en")
+        let text = try await adapter.translate("Он пришёл. Аминь. Мы пели вместе.", to: "en").text
         #expect(engine.given == ["Он пришёл. Аминь.", "Мы пели вместе."])
         #expect(text == "[en] Он пришёл. Аминь. [en] Мы пели вместе.")
     }
 
     @Test func shortRepliesSkipTheModel() async throws {
         let engine = EchoTranslator()
-        #expect(try await TranslationAdapter(engine: engine).translate("Аминь.", to: "en") == "Amen.")
+        #expect(try await TranslationAdapter(engine: engine).translate("Аминь.", to: "en").text == "Amen.")
         #expect(engine.given.isEmpty)
         // Only into English; and the patch can be turned off.
-        #expect(try await TranslationAdapter(engine: engine).translate("Аминь.", to: "de") == "[de] Аминь.")
-        #expect(try await TranslationAdapter(engine: engine, short: false).translate("Аминь.", to: "en")
+        #expect(try await TranslationAdapter(engine: engine).translate("Аминь.", to: "de").text == "[de] Аминь.")
+        #expect(try await TranslationAdapter(engine: engine, short: false).translate("Аминь.", to: "en").text
             == "[en] Аминь.")
     }
 
     @Test func collapsesRepeats() async throws {
         let engine = EchoTranslator { _ in "and and and and and he said" }
-        #expect(try await TranslationAdapter(engine: engine).translate("И сказал.", to: "en") == "[en] and he said")
-        #expect(try await TranslationAdapter(engine: engine, repetition: false).translate("И сказал.", to: "en")
+        #expect(try await TranslationAdapter(engine: engine).translate("И сказал.", to: "en").text == "[en] and he said")
+        #expect(try await TranslationAdapter(engine: engine, repetition: false).translate("И сказал.", to: "en").text
             == "[en] and and and and and he said")
     }
 
@@ -105,11 +105,40 @@ struct TranslationTests {
         let shown = Pieces()
         let clean = try await TranslationAdapter(engine: bare).translate("Многие из иудеев.", to: "en") {
             shown.add($0)
-        }
+        }.text
         #expect(clean == "Many of the Jews")
         #expect(!shown.all.contains { $0.contains("20") })
-        #expect(try await TranslationAdapter(engine: bare, verses: false).translate("Многие из иудеев.", to: "en")
+        #expect(try await TranslationAdapter(engine: bare, verses: false).translate("Многие из иудеев.", to: "en").text
             == "20 Many of the Jews")
+    }
+
+    @Test func withTheSentencesBeforeKeepsTheLastWhenTheyMatch() async throws {
+        let engine = EchoTranslator { $0.uppercased() }
+        let adapter = TranslationAdapter(engine: engine, context: 2)
+        let translation = try await adapter.translate("Он взял его.", to: "en",
+                                                      before: ["Пётр пришёл.", "Иисус дал ему хлеб. Он сел."])
+        // The two sentences just before, then its own.
+        #expect(engine.given == ["Иисус дал ему хлеб. Он сел. Он взял его."])
+        #expect(translation == Translation("ОН ВЗЯЛ ЕГО."))
+    }
+
+    @Test func withTheSentencesBeforeFallsBackWhenTheyDont() async throws {
+        // Merges what it is given into one sentence: the last can't be told apart.
+        let engine = EchoTranslator { $0.replacingOccurrences(of: ". ", with: ", ") }
+        let pieces = Pieces()
+        let translation = try await TranslationAdapter(engine: engine, context: 1)
+            .translate("Он взял его.", to: "en", before: ["Он сел."]) { pieces.add($0) }
+        #expect(engine.given == ["Он сел. Он взял его.", "Он взял его."])
+        #expect(translation == Translation("[en] Он взял его.", fellBack: true))
+        // Kept or redone only once whole: nothing shows before.
+        #expect(pieces.all.isEmpty)
+    }
+
+    @Test func theFirstSentenceHasNothingBefore() async throws {
+        let engine = EchoTranslator()
+        let translation = try await TranslationAdapter(engine: engine, context: 2).translate("Он пришёл.", to: "en")
+        #expect(engine.given == ["Он пришёл."])
+        #expect(translation == Translation("[en] Он пришёл."))
     }
 
     @Test func givesTheTranslationSoFar() async throws {
@@ -119,6 +148,6 @@ struct TranslationTests {
         }
         #expect(pieces.all.first == "[en] ")
         #expect(pieces.all.contains("[en] Он пришёл. [en] "))
-        #expect(pieces.all.last == "[en] Он пришёл. [en] Мы пели. ")
+        #expect(pieces.all.last == "[en] Он пришёл. [en] Мы пели.")
     }
 }

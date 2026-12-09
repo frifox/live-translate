@@ -37,6 +37,7 @@ private struct PatchCard: View {
                         Text(patch.purpose).font(.callout).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
+                    if let amount = patch.amount { AmountStepper(amount: amount) }
                     Toggle(patch.name, isOn: book.binding(patch))
                         .labelsHidden()
                         .toggleStyle(GreenSwitch())
@@ -46,5 +47,24 @@ private struct PatchCard: View {
             }
         }
         .glassCard()
+    }
+}
+
+/// A patch's number, beside its switch: "2 sentences".
+private struct AmountStepper: View {
+    @AppStorage private var value: Int
+    let amount: Patch.Amount
+
+    init(amount: Patch.Amount) {
+        self.amount = amount
+        _value = AppStorage(wrappedValue: amount.standard, amount.key)
+    }
+
+    var body: some View {
+        Stepper(value: $value, in: amount.range) {
+            Text(amount.words(value)).monospacedDigit().foregroundStyle(.secondary)
+        }
+        .fixedSize()
+        .handCursor()
     }
 }

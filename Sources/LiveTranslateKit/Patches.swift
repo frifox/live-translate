@@ -30,13 +30,46 @@ public struct Patch: Identifiable, Hashable, Sendable {
     /// What goes wrong without it.
     public let purpose: String
     public let cause: PatchCause
+    /// Whether it is on until the user switches it.
+    public let standard: Bool
+    /// A number it takes, set beside its switch, if any.
+    public let amount: Amount?
 
-    public init(_ id: String, _ package: EnginePackage, _ name: String, _ purpose: String, cause: PatchCause = .unchecked) {
+    /// A patch's number: how much of what it does.
+    public struct Amount: Hashable, Sendable {
+        /// Where it is kept in settings.
+        public let key: String
+        /// What it counts, as "2 sentences" says it: ("sentence", "sentences").
+        public let unit: (String, String)
+        public let range: ClosedRange<Int>
+        public let standard: Int
+
+        public init(key: String, unit: (String, String), range: ClosedRange<Int>, standard: Int) {
+            self.key = key
+            self.unit = unit
+            self.range = range
+            self.standard = standard
+        }
+
+        public func words(_ value: Int) -> String { "\(value) \(value == 1 ? unit.0 : unit.1)" }
+
+        public func value(_ defaults: UserDefaults = .standard) -> Int {
+            (defaults.object(forKey: key) as? Int).map { min(max($0, range.lowerBound), range.upperBound) } ?? standard
+        }
+
+        public static func == (a: Amount, b: Amount) -> Bool { a.key == b.key }
+        public func hash(into hasher: inout Hasher) { hasher.combine(key) }
+    }
+
+    public init(_ id: String, _ package: EnginePackage, _ name: String, _ purpose: String, cause: PatchCause = .unchecked,
+                standard: Bool = true, amount: Amount? = nil) {
         self.id = id
         self.package = package.id
         self.name = name
         self.purpose = purpose
         self.cause = cause
+        self.standard = standard
+        self.amount = amount
     }
 }
 
@@ -72,6 +105,13 @@ public enum Patches {
             "Fixed translations for short replies it would turn into an invented sentence"),
         Patch("translation.verse", EngineCatalog.madlad, "Verse numbers",
             "Removes a Bible verse number it adds to a sentence that matches a verse", cause: .model),
+        Patch("translation.context", EngineCatalog.madlad, "Sentences before",
+            "Translates each sentence with those said before it, for who \"he\" is; if the output doesn't split "
+                + "into as many sentences, translates it again alone, marked with a warning. Waits for each "
+                + "translation to finish instead of showing it word by word",
+            standard: false,
+            amount: .init(key: "patch.translation.context.sentences", unit: ("sentence", "sentences"),
+                          range: 1 ... 5, standard: 2)),
         // GigaAM-v4
         Patch("recognition.words", EngineCatalog.gigaamV4, "Word timing",
             "Turns tokens into words with times"),
@@ -84,7 +124,7 @@ public enum Patches {
     public static func named(_ id: String) -> Patch? { all.first { $0.id == id } }
 }
 
-/// Which patches are on. All are, until turned off.
+/// Which patches are on: each its standard (most on) until switched.
 public struct PatchSwitches {
     private let defaults: UserDefaults
     private static let prefix = "patch."
@@ -102,7 +142,9 @@ public struct PatchSwitches {
         }
     }
 
-    public func isOn(_ patch: Patch) -> Bool { defaults.object(forKey: Self.prefix + patch.id) as? Bool ?? true }
+    public func isOn(_ patch: Patch) -> Bool {
+        defaults.object(forKey: Self.prefix + patch.id) as? Bool ?? patch.standard
+    }
 
     public func set(_ patch: Patch, on: Bool) { defaults.set(on, forKey: Self.prefix + patch.id) }
 }

@@ -273,7 +273,8 @@ private struct CaptionCard: View {
                             // The rule closes the final captions, when unfinished ones show.
                             if showPending && !rows.isEmpty {
                                 // A line drawn, not a Divider: in the row's HStack that stands upright.
-                                pair(Rectangle().fill(.separator).frame(height: 1), Color.clear.frame(height: 1),
+                                pair(Rectangle().fill(.separator).frame(height: 1),
+                                     Rectangle().fill(.separator).frame(height: 1),
                                      captionOn, translateOn)
                                     .offset(y: glide + ruleGlide)
                                     .opacity(ruleOpacity)

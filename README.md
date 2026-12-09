@@ -152,7 +152,10 @@ It speaks in one of three voices from the Python app, cloned from a short
 clip (`python/voices`): Default, Default 1.15 (the standard) and Default 1.25,
 chosen at the translation pane's top right; a change applies from the next
 sentence. Each keeps its own pause between sentences (1.0, 0.87 and 0.8 s). The
-sentence being heard shows white, its Russian and its translation. Settings,
+sentence being heard shows white, its Russian and its translation. While
+Voice is heard, a pause button beside the voice picker stops it once the
+sentence playing has finished (its Stop button reads "Pausing", in amber,
+until then): nothing after that sentence is generated. Settings,
 Voice lists the voices, each with a button that plays it saying Genesis 1:1
 and one that deletes it. **+** adds a voice from a recording (3 to 30 s of one
 person, any format macOS reads, and the words said in it), kept as 24 kHz mono

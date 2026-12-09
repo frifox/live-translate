@@ -36,16 +36,19 @@ public final class AudioPlayback: @unchecked Sendable {
     private var tags: [UUID?] = []
     private var playing: UUID?
     private var onPlaying: (@Sendable (UUID?) -> Void)?
+    private var onBusy: (@Sendable (Bool) -> Void)?
 
     public init() {}
 
     /// Opens the device with `uid`, or the system's default output if nil, for
     /// audio at `sampleRate`. `level` (0...1) is called on an audio thread;
     /// `playing`, on any thread, with the tag of the piece now heard (nil
-    /// between them), each time that changes.
+    /// between them), each time that changes; `busy`, whether anything is
+    /// playing (a pause between pieces included), each time that changes.
     public func start(deviceUID: String?, sampleRate: Int, level: @escaping @Sendable (Float) -> Void,
-                      playing: (@Sendable (UUID?) -> Void)? = nil) throws {
+                      playing: (@Sendable (UUID?) -> Void)? = nil, busy: (@Sendable (Bool) -> Void)? = nil) throws {
         onPlaying = playing
+        onBusy = busy
         guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(sampleRate),
                                          channels: 1, interleaved: false) else { throw PlaybackError.format }
         self.format = format
@@ -77,11 +80,12 @@ public final class AudioPlayback: @unchecked Sendable {
         else { return }
         buffer.frameLength = AVAudioFrameCount(samples.count)
         samples.withUnsafeBufferPointer { buffer.floatChannelData![0].update(from: $0.baseAddress!, count: samples.count) }
-        let now = lock.withLock { () -> UUID?? in
+        let (now, started) = lock.withLock { () -> (UUID??, Bool) in
             queued += 1
             tags.append(tag)
-            return tags.count == 1 ? changed(to: tag) : nil
+            return (tags.count == 1 ? changed(to: tag) : nil, queued == 1)
         }
+        if started { onBusy?(true) }
         if let now { onPlaying?(now) }
         player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in self?.played() }
     }
@@ -121,6 +125,7 @@ public final class AudioPlayback: @unchecked Sendable {
         }
         waiting.forEach { $0.resume() }
         onPlaying?(nil)
+        onBusy?(false)
     }
 
     private func played() {
@@ -134,6 +139,7 @@ public final class AudioPlayback: @unchecked Sendable {
             return (waiting, now)
         }
         if let now { onPlaying?(now) }
+        if !done.isEmpty || lock.withLock({ queued == 0 }) { onBusy?(false) }
         done.forEach { $0.resume() }
     }
 

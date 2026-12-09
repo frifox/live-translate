@@ -998,6 +998,21 @@ private struct VoicePicker: View {
     var body: some View {
         let library = session.engines.voices
         HStack(spacing: 4) {
+            // While Voice's audio plays: pause, which stops Voice once the
+            // sentence being spoken has played.
+            if session.isOn(.voice) && (session.voicePlaying || session.voiceEnding) {
+                Button { session.finishVoicing() } label: {
+                    Image(systemName: "pause.fill")
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(session.voiceEnding ? Color.appAmber : .secondary)
+                .disabled(session.voiceEnding)
+                .handCursor()
+                .help(session.voiceEnding ? "Voice stops after this sentence"
+                      : "Stop Voice after the sentence being spoken")
+                .accessibilityLabel("Pause Voice")
+                .padding(.trailing, 4)
+            }
             Image(systemName: "person.wave.2").foregroundStyle(.secondary)
             // A voice deleted in Settings: the first there is shows, as Voice speaks in it.
             Picker("Voice", selection: Binding(get: { library.chosen(voice)?.id ?? "" }, set: { voice = $0 })) {
@@ -1374,6 +1389,11 @@ struct StageButton: View {
             }
             .help(loading.map { "Loading \($0.package.name): \($0.current?.title ?? "starting"). Click to stop." }
                   ?? "Starting: waiting for the microphone. Click to stop.")
+        } else if stage == .voice && session.voiceEnding {
+            // Paused: the sentence being spoken finishes, then Voice stops.
+            Button { session.set(stage, on: false) } label: { Text("Pausing").frame(minWidth: 34) }
+                .buttonStyle(FilledButtonStyle(color: .appAmber, height: 38))
+                .help("Stops once the sentence being spoken has played. Click to stop now.")
         } else if session.isOn(stage) {
             Button { session.set(stage, on: false) } label: { Text("Stop").frame(minWidth: 34) }
                 .buttonStyle(FilledButtonStyle(color: .appRed, height: 38))

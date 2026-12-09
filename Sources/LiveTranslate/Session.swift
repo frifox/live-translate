@@ -103,6 +103,10 @@ final class Session {
     private(set) var voiceStarting = false
     /// The line whose translation is being heard now.
     private(set) var speaking: UUID?
+    /// Voice's audio is playing.
+    private(set) var voicePlaying = false
+    /// Voice stops once the sentence it's on has played (pause, on the Live page).
+    private(set) var voiceEnding = false
     /// The bundled voice whose sample is playing (Settings, Voice).
     private(set) var auditioning: String?
     private var audition: Task<Void, Never>?
@@ -402,7 +406,17 @@ final class Session {
 
     // MARK: Voice
 
+    /// Lets the sentence being spoken finish, then stops Voice: no sentence
+    /// after it is generated or played.
+    func finishVoicing() {
+        guard voicing != nil, !voiceEnding else { return }
+        voiceEnding = true
+        // Wakes the voice if it's waiting for a sentence: it stops at the next one it takes.
+        voiceQueue?.yield(UUID())
+    }
+
     private func beginVoicing() {
+        voiceEnding = false
         let (queue, continuation) = AsyncStream.makeStream(of: UUID.self)
         voiceQueue = continuation
         voiceStarting = true
@@ -415,6 +429,8 @@ final class Session {
         voicing?.cancel()
         voicing = nil
         voiceStarting = false
+        voiceEnding = false
+        voicePlaying = false
         outputLevel = 0
         speaking = nil
     }
@@ -442,8 +458,19 @@ final class Session {
                                playing: { id in
                                    // In order: each change after the one before.
                                    DispatchQueue.main.async { MainActor.assumeIsolated { self.showSpeaking(id) } }
+                               },
+                               busy: { busy in
+                                   DispatchQueue.main.async {
+                                       MainActor.assumeIsolated { self.voicePlaying = busy && self.voicing != nil }
+                                   }
                                })
             for await id in queue {
+                if voiceEnding {
+                    // Paused: what's playing finishes, nothing after it starts.
+                    await playback.drained()
+                    if !Task.isCancelled { set(.voice, on: false) }
+                    break
+                }
                 // The translation as it reads, without the marks the Live page
                 // adds to it: those are for the eye.
                 guard let text = lines.first(where: { $0.id == id })?.translation, !text.isEmpty,

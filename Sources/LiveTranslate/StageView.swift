@@ -284,6 +284,9 @@ private struct PackageCard: View {
                 HStack(spacing: 6) {
                     Text(package.name).font(.headline)
                     Badge(text: "\(package.engine.name) engine", tint: package.engine == .swift ? .appAmber : .blue)
+                    if let acceleration = package.acceleration {
+                        Badge(text: "\(acceleration.name) acceleration", tint: .purple)
+                    }
                     StatusBadge(package: package)
                 }
                 if onDisk {

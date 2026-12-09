@@ -21,6 +21,8 @@ public struct EnginePackage: Identifiable, Hashable, Sendable {
     /// What it is, in a few words: "Speech recognition, RNN-T, on MLX".
     public let detail: String
     public let engine: EngineKind
+    /// What runs it on the Mac's GPU, or nil for none (or not known yet).
+    public var acceleration: Acceleration? = nil
     /// Bumped when what setting it up installs changes; an older setup then
     /// has to be redone.
     public let setup: Int
@@ -119,10 +121,21 @@ public struct EnginePackage: Identifiable, Hashable, Sendable {
     }
 }
 
+/// What runs an engine on the Mac's GPU.
+public enum Acceleration: String, Sendable, Hashable {
+    /// Apple's MLX.
+    case mlx
+    /// PyTorch's Metal backend (MPS).
+    case metal
+
+    /// "MLX".
+    public var name: String { self == .mlx ? "MLX" : "Metal" }
+}
+
 public enum EngineCatalog {
     public static let gigaamV4 = EnginePackage(
         id: "gigaam-v4-mlx", model: .recognition, name: "GigaAM-v4",
-        detail: "Russian speech recognition, RNN-T, on MLX", engine: .python, setup: 1,
+        detail: "Russian speech recognition, RNN-T, on MLX", engine: .python, acceleration: .mlx, setup: 1,
         license: "MIT", source: URL(string: "https://github.com/aystream/gigaam-mlx"),
         // Measured with MLX: 946 MB loaded, 1,410 MB at its peak (loading,
         // and recognizing a 22 s chunk).
@@ -144,7 +157,7 @@ public enum EngineCatalog {
     /// are estimated the same way, from their size.
     public static let madlad = EnginePackage(
         id: "madlad-400", model: .translation, name: "MADLAD-400-MT",
-        detail: "Translation, bf16, on PyTorch (Metal)", engine: .python, setup: 1,
+        detail: "Translation, bf16, on PyTorch (Metal)", engine: .python, acceleration: .metal, setup: 1,
         license: "Apache-2.0", source: URL(string: "https://huggingface.co/collections/google/madlad-400"),
         weights: [
             .init("3b", "3B", detail: "3 billion parameters: fastest, least accurate",

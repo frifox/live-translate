@@ -56,8 +56,57 @@ extension View {
         if #available(macOS 15.0, *) {
             containerBackground(for: .window) { backdrop }
                 .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+                .background(FullScreenToolbarFill())
         } else {
             background(backdrop.ignoresSafeArea())
+        }
+    }
+}
+
+/// In full screen the toolbar moves into a window of its own, whose frame fills
+/// itself with the opaque window colour: the header went near black over a
+/// window that is see-through everywhere else. That fill is hidden, so the
+/// header shows the window beneath, the same as the rest of it.
+private struct FullScreenToolbarFill: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Watcher() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    final class Watcher: NSView {
+        private var observer: NSObjectProtocol?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            observer.map(NotificationCenter.default.removeObserver)
+            observer = nil
+            guard let window else { return }
+            observer = NotificationCenter.default.addObserver(
+                forName: NSWindow.didEnterFullScreenNotification, object: window, queue: .main
+            ) { _ in
+                MainActor.assumeIsolated { Self.clearToolbarWindows() }
+            }
+            if window.styleMask.contains(.fullScreen) {
+                DispatchQueue.main.async { Self.clearToolbarWindows() }
+            }
+        }
+
+        /// AppKit adds the fill a moment after the window is in full screen, so
+        /// it is looked for again over the next few seconds.
+        @MainActor
+        private static func clearToolbarWindows() {
+            for delay in [0.0, 0.25, 0.5, 1, 2, 4] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { hideBackstops() }
+            }
+        }
+
+        @MainActor
+        private static func hideBackstops() {
+            func hide(in layer: CALayer) {
+                if layer.name == "NSOpaqueBackstop" { layer.isHidden = true }
+                layer.sublayers?.forEach(hide)
+            }
+            for window in NSApp.windows where "\(type(of: window))" == "NSToolbarFullScreenWindow" {
+                if let frame = window.contentView?.superview?.layer { hide(in: frame) }
+            }
         }
     }
 }

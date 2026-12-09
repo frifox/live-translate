@@ -212,13 +212,8 @@ private struct CaptionCard: View {
         var id: UUID?
         let source: String
         let translation: String?
-        var fellBack = false
 
-        /// Its translation, ending in "*" when it fell back to the sentence alone.
-        var translated: Text {
-            guard let translation else { return Text("") }
-            return Text(fellBack ? translation + "*" : translation)
-        }
+        var translated: Text { Text(translation ?? "") }
     }
 
     /// The gear's popover open on an empty card: sample text (Genesis 1, its
@@ -227,7 +222,7 @@ private struct CaptionCard: View {
     private var rows: [Row] {
         guard previewing else {
             return session.lines.map {
-                Row(id: $0.id, source: $0.source, translation: $0.translation, fellBack: $0.fellBack)
+                Row(id: $0.id, source: $0.source, translation: $0.translation)
             }
         }
         return zip(SampleText.sentences, SampleText.english).dropLast(2).map { Row(source: $0, translation: $1) }

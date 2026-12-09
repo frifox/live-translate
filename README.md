@@ -163,7 +163,7 @@ Voice lists the voices, each with a button that plays it saying Genesis 1:1
 and one that deletes it. **+** adds a voice from a recording (3 to 30 s of one
 person, any format macOS reads, and the words said in it), kept as 24 kHz mono
 in Application Support, LiveTranslate/Voices. Deleting one of the app's own
-voices only hides it: **↺** beside Voices brings them back. The "*" a fallback translation shows is not spoken. Ukrainian and
+voices only hides it: **↺** beside Voices brings them back. Ukrainian and
 Romanian aren't among the languages it speaks.
 
 **Demo mode** (General, or `--demo`) plays sample captions and translations to

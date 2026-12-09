@@ -109,7 +109,7 @@ public enum Patches {
             "Feeds translation model sentence along with sentence before it, so MADLAD has more context.",
             standard: false,
             amount: .init(key: "patch.translation.context.sentences", unit: ("sentence", "sentences"),
-                          range: 1 ... 5, standard: 2)),
+                          range: 1 ... 5, standard: 1)),
         // GigaAM-v4
         Patch("recognition.words", EngineCatalog.gigaamV4, "Word timing",
             "Turns tokens into words with times"),

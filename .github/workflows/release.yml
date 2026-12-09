@@ -99,7 +99,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$ZIP" --clobber
           else
-            gh release create "$TAG" "$ZIP" --target "$GITHUB_SHA" --title "Live Translate $TAG" \
+            gh release create "$TAG" "$ZIP" --target "$GITHUB_SHA" --title "LiveTranslate $TAG" \
               --notes "Live Translate for Apple silicon Macs (macOS $min_macos or later), signed and notarized. Unzip and move **Live Translate.app** to Applications."
           fi
 

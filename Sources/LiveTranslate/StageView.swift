@@ -286,29 +286,21 @@ private struct PackageCard: View {
                     Badge(text: "\(package.engine.name) engine", tint: package.engine == .swift ? .appAmber : .blue)
                     StatusBadge(package: package)
                 }
-                if let source = package.source {
-                    // Where it comes from, in the subtitle's own look.
-                    Link(source.host().map { $0 + source.path() } ?? source.absoluteString, destination: source)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1).truncationMode(.middle)
-                        .handCursor()
-                        .help(source.absoluteString)
+                if onDisk {
+                    // Its own size on disk, in the subtitle's place.
+                    Button { NSWorkspace.shared.open(folder) } label: {
+                        Label("\(Self.size(engines.size(package))) Engine", systemImage: "internaldrive")
+                            .labelStyle(.titleAndIcon)
+                    }
+                    .buttonStyle(.plain)
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .handCursor()
+                    .help("Its Python and packages, in the app's folder: click to show in Finder")
                 }
             }
             Spacer(minLength: 4)
-            if onDisk {
-                Button { NSWorkspace.shared.open(folder) } label: {
-                    Label("\(Self.size(engines.size(package))) Engine", systemImage: "internaldrive")
-                        .labelStyle(.titleAndIcon)
-                }
-                .buttonStyle(.plain)
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .handCursor()
-                .help("Its Python and packages, in the app's folder: click to show in Finder")
-            }
             HStack(spacing: 8) {
                 if setUp {
                     if engines.chosen(package.model) == package {

@@ -48,7 +48,7 @@ enum SettingKey {
     static let showPending = "showPendingText"
     static let input = "inputDevice"
     static let output = "outputDevice"
-    /// Whether the stage's engine is loaded when the app starts.
+    /// Whether the stage's engine is loaded, and the stage started, when the app starts.
     static func loadAtStart(_ stage: Stage) -> String { "appStart.load.\(stage.rawValue.lowercased())" }
     static func loadsAtStartByDefault(_ stage: Stage) -> Bool { stage != .voice }
     /// The voice Voice speaks in (ClonedVoice's id).
@@ -409,15 +409,17 @@ final class Session {
 
     // MARK: Voice
 
-    /// Loads, one after another, the engine of each stage set to load when
-    /// the app starts (Settings, General): ready for Start, nothing started.
+    /// Loads, one after another, the engine of each stage set to load and
+    /// start when the app starts (Settings, General), and starts it once
+    /// loaded (with the stages before it, as its Start does).
     func loadAtStart() async {
         guard !demo else { return }
         for stage in Stage.allCases {
             let key = SettingKey.loadAtStart(stage)
             let on = defaults.object(forKey: key) as? Bool ?? SettingKey.loadsAtStartByDefault(stage)
             guard on, let package = engines.chosen(stage.model), engines.isSetUp(package) else { continue }
-            _ = await engines.load(package)
+            guard await engines.load(package) else { continue }
+            if !isOn(stage) && canStart(stage) { set(stage, on: true) }
         }
     }
 

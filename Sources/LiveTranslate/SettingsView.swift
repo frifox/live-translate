@@ -82,7 +82,7 @@ struct SettingRow<Control: View>: View {
 private struct AppStartSettings: View {
     var body: some View {
         SettingsSection(symbol: "power", title: "App Start") {
-            SettingRow(name: "Automatically load models") {
+            SettingRow(name: "Automatically load and start models") {
                 HStack(spacing: 14) {
                     ForEach(Stage.allCases, id: \.self) { LoadAtStartBox(stage: $0) }
                 }
@@ -104,7 +104,7 @@ private struct LoadAtStartBox: View {
         Toggle(stage.rawValue, isOn: $on)
             .toggleStyle(.checkbox)
             .handCursor()
-            .help("Load \(stage.rawValue)'s engine when the app opens")
+            .help("Load \(stage.rawValue)'s engine and start \(stage.rawValue) when the app opens")
     }
 }
 

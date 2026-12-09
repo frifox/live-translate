@@ -48,8 +48,8 @@ The main window is the **Live** page:
 - Caption, Translate and Voice cards, each with a green **Start** or red
   **Stop** (⌥⌘1–3). These are the only controls of what runs: starting one
   starts those before it, stopping one stops those after it, and the app listens
-  while any runs. Every launch starts with all stopped, Caption's and
-  Translate's engines loading (General, App Start). **Stop All** is ⌘.
+  while any runs. Each launch loads and starts Caption and Translate
+  (General, App Start: any of the three, or none). **Stop All** is ⌘.
 - Under each card's name, its **engine**: a click lists the stage's engines,
   each marked Not set up, Ready (set up), Loaded or Running; one setting up
   or loading shows its step, percentage and bar there too. Choose another
@@ -69,8 +69,8 @@ The main window is the **Live** page:
 
 **Settings** is a window of its own, with a sidebar:
 
-- **General**: App Start (the stages whose engines load when the app opens:
-  Caption and Translate unless set), **Files** (where
+- **General**: App Start (the stages whose engines load, and which start,
+  when the app opens: Caption and Translate unless set), **Files** (where
   everything the engines need is saved, default
   `~/Library/Application Support/LiveTranslate`; Show in Finder, move it), and
   Development (Demo mode, Show test engines).

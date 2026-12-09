@@ -987,7 +987,7 @@ private struct VoicePicker: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: "waveform").foregroundStyle(.secondary)
+            Image(systemName: "person.wave.2").foregroundStyle(.secondary)
             Picker("Voice", selection: $voice) {
                 ForEach(session.engines.voices) { Text($0.name).tag($0.id) }
             }

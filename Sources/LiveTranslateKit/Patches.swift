@@ -98,7 +98,7 @@ public enum Patches {
         Patch("translation.glossary", EngineCatalog.madlad, "Glossary",
             "Replaces words it keeps getting wrong, such as \"Allah\" for «Бог», with the words wanted"),
         Patch("translation.repetition", EngineCatalog.madlad, "Repetition guard",
-            "Stops output that repeats itself, and catches mangled placeholders"),
+            "Stops output that repeats itself"),
         Patch("translation.split", EngineCatalog.madlad, "Sentence splitting",
             "Translates one sentence at a time: long input drops or invents text"),
         Patch("translation.short", EngineCatalog.madlad, "Short replies",

@@ -419,7 +419,10 @@ final class EngineCenter {
         case .translation:
             PythonTranslationEngine(python: python, script: tools.worker, engine: runtime.worker,
                                     weights: repository, environment: environment, output: output)
-        case .recognition, .voice:
+        case .voice:
+            PythonSpeechEngine(python: python, script: tools.worker, engine: runtime.worker,
+                               weights: repository, environment: environment, output: output)
+        case .recognition:
             PythonRecognitionEngine(python: python, script: tools.worker, engine: runtime.worker,
                                     weights: repository, environment: environment, output: output)
         }
@@ -486,6 +489,11 @@ final class EngineCenter {
     /// The loaded translator of `package`, for the session.
     func translator(_ package: EnginePackage) -> PythonTranslationEngine? {
         loaded[package.id] as? PythonTranslationEngine
+    }
+
+    /// The loaded voice of `package`, for the session.
+    func speaker(_ package: EnginePackage) -> PythonSpeechEngine? {
+        loaded[package.id] as? PythonSpeechEngine
     }
 
     /// The worker died: it has to be loaded again.

@@ -126,9 +126,10 @@ runs offline. Moving the folder (General) makes each package need a quick Set
 Up again: its environment points at the old place; the weights stay where
 they are. A model deleted from the cache also asks for Set Up again.
 
-Today: **GigaAM-v4** for Caption (gigaam-mlx, MIT; about 476 MB) and **Test
-words** (Show test engines: no model, one word a second). Translate and Voice
-list MADLAD-400 and Qwen3-TTS as coming in a later version.
+Today: **GigaAM-v4** for Caption (gigaam-mlx, MIT; about 476 MB), **MADLAD-400-MT**
+for Translate (PyTorch on Metal; 3B to 10B), **Qwen3-TTS** for Voice (the 1.7B
+CustomVoice model on MLX, mlx-audio; about 4.5 GB) and **Test words** (Show
+test engines: no model, one word a second).
 
 For development, `LT_UV` and `LT_WORKER` point the app at another uv or
 worker script.
@@ -141,6 +142,15 @@ recognized again, and a sentence is locked once it ends with a mark and hasn't
 changed for 3 s, or after 7 s of nothing new (both set in Caption's General
 tab; as in the Python app's `sts/transcript.py`). Stop locks whatever is still
 open.
+
+## Voice
+
+Start loads Qwen3-TTS if it isn't, and speaks each translation finished from
+then on, in order, on the chosen output: a sentence's audio plays as it is
+generated (a piece a second; the first in about 0.3 s), after the one before.
+The voice is the model's preset speaker Aiden, asked for a calm, warm sermon
+tone. The "*" a fallback translation shows is not spoken. Ukrainian and
+Romanian aren't among the languages it speaks.
 
 **Demo mode** (General, or `--demo`) plays sample captions and translations to
 try the window without engines.

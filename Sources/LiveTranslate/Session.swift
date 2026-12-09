@@ -48,6 +48,8 @@ enum SettingKey {
     static let showPending = "showPendingText"
     static let input = "inputDevice"
     static let output = "outputDevice"
+    /// The Qwen3-TTS preset speaker Voice speaks with.
+    static let speaker = "voice.speaker"
     static let demo = "demoMode"
     /// Whether the stage's engine console shows under the captions.
     static func console(_ stage: Stage) -> String { "console.\(stage.rawValue.lowercased())" }
@@ -81,8 +83,8 @@ struct Language: Identifiable, Hashable {
 
 /// What the pipeline is doing: which stages run, the captions so far. The
 /// stages' own Start and Stop drive it: listening is any stage running.
-/// Each stage runs the engine package chosen for it (EngineCenter); Voice has
-/// none yet. The demo feeds all three without models.
+/// Each stage runs the engine package chosen for it (EngineCenter). The demo
+/// feeds all three without models.
 @MainActor @Observable
 final class Session {
     private(set) var lines: [CaptionLine] = []
@@ -96,6 +98,8 @@ final class Session {
     private(set) var starting = false
     /// Translate started, its engine still loading.
     private(set) var translateStarting = false
+    /// Voice started, its engine still loading.
+    private(set) var voiceStarting = false
     /// Every launch starts with none running: nothing listens until asked to.
     private var stages: Set<Stage> = []
     private var feeding: Task<Void, Never>?
@@ -105,6 +109,9 @@ final class Session {
     /// The line being translated, until its translation is whole: pieces
     /// still on their way after that are dropped.
     private var translatingLine: UUID?
+    /// Speaks each translation finished while Voice runs, in order.
+    private var voicing: Task<Void, Never>?
+    private var voiceQueue: AsyncStream<UUID>.Continuation?
     /// Captioning hears the input itself, and gives its level.
     private var capturing = false
     /// Hears the chosen input only for its level, while nothing captions:
@@ -138,7 +145,9 @@ final class Session {
                     : "\(earlier.rawValue) has no engine in this version yet"
             }
             if !engines.isSetUp(package) { return "Set up \(package.name) in Settings, \(earlier.rawValue)" }
-            if earlier == .voice { return "\(earlier.rawValue) has no engine in this version yet" }
+            if earlier == .voice, targetLanguage.voice == nil {
+                return "\(package.name) doesn't speak \(targetLanguage.name)"
+            }
         }
         return nil
     }
@@ -150,9 +159,11 @@ final class Session {
 
     func isOn(_ stage: Stage) -> Bool { stages.contains(stage) }
 
+    private var targetLanguage: Language { Language.named(defaults.string(forKey: SettingKey.target) ?? "en") }
+
     /// Started, its engine (or one before it) still loading.
     func isStarting(_ stage: Stage) -> Bool {
-        isOn(stage) && (starting || (stage != .caption && translateStarting))
+        isOn(stage) && (starting || (stage != .caption && translateStarting) || (stage == .voice && voiceStarting))
     }
 
     /// Translation needs captions, and the voice needs translation: starting a
@@ -169,6 +180,8 @@ final class Session {
         if !listening && was { end() }
         if isOn(.translate) && translating == nil && !demo { beginTranslating() }
         if !isOn(.translate) && translating != nil { endTranslating() }
+        if isOn(.voice) && voicing == nil && !demo { beginVoicing() }
+        if !isOn(.voice) && voicing != nil { endVoicing() }
         meter()
     }
 
@@ -360,6 +373,7 @@ final class Session {
                 }
                 translatingLine = nil
                 showTranslation(translation.text, of: id, partial: false, fellBack: translation.fellBack)
+                voiceQueue?.yield(id)
             }
         } catch is CancellationError {
             // Stopped.
@@ -377,6 +391,72 @@ final class Session {
         guard !partial || translatingLine == id, let index = lines.firstIndex(where: { $0.id == id }) else { return }
         lines[index].translation = text
         lines[index].fellBack = fellBack
+    }
+
+    // MARK: Voice
+
+    private func beginVoicing() {
+        let (queue, continuation) = AsyncStream.makeStream(of: UUID.self)
+        voiceQueue = continuation
+        voiceStarting = true
+        voicing = Task { await voice(queue) }
+    }
+
+    private func endVoicing() {
+        voiceQueue?.finish()
+        voiceQueue = nil
+        voicing?.cancel()
+        voicing = nil
+        voiceStarting = false
+        outputLevel = 0
+    }
+
+    /// Loads the voice if it isn't, then speaks each translation finished from
+    /// now on, in order, on the chosen output: each one's audio plays as it is
+    /// generated, after the one before.
+    private func voice(_ queue: AsyncStream<UUID>) async {
+        guard let package = engines.chosen(.voice) else { return set(.voice, on: false) }
+        let loaded = await engines.load(package)
+        guard loaded, let speaker = engines.speaker(package), !Task.isCancelled else {
+            if !Task.isCancelled {
+                // The engine's activity shows why, step by step.
+                set(.voice, on: false)
+            }
+            return
+        }
+        voiceStarting = false
+        markInUse()
+        let playback = AudioPlayback()
+        let device = defaults.string(forKey: SettingKey.output) ?? ""
+        do {
+            try playback.start(deviceUID: device.isEmpty ? nil : device, sampleRate: speaker.sampleRate,
+                               level: { level in Task { @MainActor in self.showOutput(level) } })
+            for await id in queue {
+                // The translation as it reads, without the marks the Live page
+                // adds to it: those are for the eye.
+                guard let text = lines.first(where: { $0.id == id })?.translation, !text.isEmpty,
+                      let language = targetLanguage.voice else { continue }
+                let request = SpeechRequest(text: text, language: language,
+                                            voice: .preset(defaults.string(forKey: SettingKey.speaker) ?? "Aiden"))
+                for try await piece in speaker.synthesize(request) { playback.play(piece) }
+                try Task.checkCancellation()
+            }
+        } catch is CancellationError {
+            // Stopped.
+        } catch {
+            problem = error.localizedDescription
+            if !speaker.alive {
+                engines.inUse.remove(package.id)
+                engines.lost(package, error.localizedDescription)
+            }
+            if !Task.isCancelled { set(.voice, on: false) }
+        }
+        playback.stop()
+        outputLevel = 0
+    }
+
+    private func showOutput(_ level: Float) {
+        if voicing != nil { outputLevel = level }
     }
 
     private func setting(_ key: String, or fallback: Double) -> Double {

@@ -9,6 +9,7 @@ WorkerProtocol.swift):
 
     python worker.py gigaam_v4   GigaAM-v4 RNN-T on MLX (gigaam-mlx)
     python worker.py madlad      MADLAD-400-10B-MT on PyTorch (Metal), bf16
+    python worker.py qwen3_tts   Qwen3-TTS 1.7B CustomVoice on MLX (mlx-audio)
     python worker.py stand_in    no model: canned words, for testing the app
 
 Each engine package has a module in engines/ and its own Python environment,
@@ -113,7 +114,8 @@ class Worker:
                 handler = getattr(self.engine, header["type"], None)
                 if handler is None:
                     raise ValueError(f"{type(self.engine).__name__} does not do {header['type']}")
-                handler(header, audio, lambda reply: write_frame({"id": request_id, **reply}),
+                handler(header, audio,
+                        lambda reply, samples=b"": write_frame({"id": request_id, **reply}, samples),
                         lambda: self.check(request_id))
                 write_frame({"id": request_id, "type": "done"})
             except Cancelled:

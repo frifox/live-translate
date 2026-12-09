@@ -178,14 +178,24 @@ public enum EngineCatalog {
                                    .init("warmup", "Warming up")]),
         developer: false)
 
+    /// Qwen's CustomVoice model converted to MLX, as the Python app ran it, on
+    /// mlx-audio's release (the commit that app pinned won't install: uv
+    /// rejects its archive, which has a file with ":" in its name). 1.7B
+    /// measured on MLX: 4,920 MB loaded, 5,590 MB at its peak speaking.
     public static let qwen3TTS = EnginePackage(
         id: "qwen3-tts-1.7b", model: .voice, name: "Qwen3-TTS",
-        detail: "Voice, 1.7B parameters, presets and cloned voices", engine: .python, setup: 1,
-        license: "Apache-2.0", source: URL(string: "https://huggingface.co/Qwen"),
-        // Not runnable yet: its weights, plus a little.
-        weights: [.init("1.7b", "1.7B", detail: "Base and CustomVoice", repository: "Qwen/Qwen3-TTS",
-                        bytes: 4_500_000_000, memoryBytes: 5_000_000_000, standard: true)],
-        runtime: nil, developer: false)
+        detail: "Voice, 1.7B parameters, preset speakers, on MLX", engine: .python, acceleration: .mlx, setup: 1,
+        license: "Apache-2.0", source: URL(string: "https://huggingface.co/collections/Qwen/qwen3-tts"),
+        weights: [.init("1.7b-customvoice", "1.7B CustomVoice", detail: "Preset speakers, steered by a style",
+                        repository: "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-bf16", bytes: 4_520_000_000,
+                        memoryBytes: 5_600_000_000, standard: true)],
+        runtime: .init(python: "3.12",
+                       requirements: ["mlx-audio==0.6.10", "mlx==0.32.5", "transformers==5.27.0"],
+                       worker: "qwen3_tts",
+                       loadSteps: [.init("import", "Loading MLX"),
+                                   .init("weights", "Reading the model into memory"),
+                                   .init("warmup", "Warming up")]),
+        developer: false)
 
     /// No model: one Russian word per second. For trying setup and switching.
     public static let testWords = EnginePackage(
@@ -310,8 +320,21 @@ public struct EngineStore: Sendable {
     /// Its environment alone: Python and packages, in the app's folder.
     public func size(_ package: EnginePackage) -> Int64 { Self.size(of: folder(package)) }
 
-    /// The weights on disk, in the shared cache.
-    public func size(_ weights: EnginePackage.Weights) -> Int64 { Self.size(of: folder(weights)) }
+    /// The weights on disk, in the shared cache: a file another download
+    /// stored in the cache's shared blobs, and linked to, counts too.
+    public func size(_ weights: EnginePackage.Weights) -> Int64 {
+        let folder = folder(weights)
+        guard let items = FileManager.default.enumerator(at: folder.appendingPathComponent("blobs"),
+                                                         includingPropertiesForKeys: [.isSymbolicLinkKey],
+                                                         options: [], errorHandler: nil) else { return Self.size(of: folder) }
+        var linked: Int64 = 0
+        for case let item as URL in items
+        where (try? item.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true {
+            linked += Int64((try? item.resolvingSymlinksInPath()
+                .resourceValues(forKeys: [.totalFileAllocatedSizeKey]))?.totalFileAllocatedSize ?? 0)
+        }
+        return Self.size(of: folder) + linked
+    }
 
     /// What a worker runs with. Offline once set up: the weights are here, and
     /// nothing is fetched while the app runs. Downloading (setup), Hugging

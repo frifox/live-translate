@@ -326,9 +326,12 @@ private struct PackageCard: View {
                 }
                 if engines.activity(package)?.running != true {
                     // Weights are installed from their rows; the engine alone here
-                    // when it has none, or needs installing again.
+                    // when it has none, when its weights are already on this Mac
+                    // (another app's, or the engine was removed), or when it
+                    // needs installing again.
                     if engines.isInstalled(package) == .stale
-                        || (package.weights.isEmpty && engines.isInstalled(package) == .no) {
+                        || (engines.isInstalled(package) == .no
+                            && (package.weights.isEmpty || package.weights.contains { engines.has(package, $0) })) {
                         let again = engines.isInstalled(package) == .stale
                         Button(again ? "Reinstall" : "Install") { engines.setUp(package) }
                             .glassButton(prominent: true)

@@ -23,6 +23,20 @@ class Engine:
             time.sleep(self.STEP_S)
         reply({"type": "progress", "progress": {"phase": "ready", "fraction": 1}})
 
+    def synthesize(self, header, audio, reply, check):
+        """A quiet tone, a tenth of a second per character, in pieces of half a second."""
+        import math
+        from array import array
+
+        rate = 24_000
+        total = int(len(header.get("text") or "") * rate / 10)
+        for start in range(0, total, rate // 2):
+            check()
+            piece = array("f", (0.1 * math.sin(2 * math.pi * 220 * i / rate) for i in range(start, min(total, start + rate // 2))))
+            if sys.byteorder != "little":
+                piece.byteswap()
+            reply({"type": "audio", "sampleRate": rate}, piece.tobytes())
+
     def transcribe(self, header, audio, reply, check):
         for second in range(len(audio) // SAMPLE_RATE):
             check()

@@ -41,6 +41,25 @@ final class WorkerTests: XCTestCase {
         await engine.unload()
     }
 
+    func testSpeechComesInPiecesAtItsRate() async throws {
+        let python = URL(fileURLWithPath: "/usr/bin/python3")
+        try XCTSkipUnless(FileManager.default.isExecutableFile(atPath: python.path), "no system Python")
+        let engine = PythonSpeechEngine(python: python, script: script, engine: "stand_in", weights: "",
+                                        environment: ["LT_STAND_IN_STEP_S": "0"])
+        try await engine.load { _ in }
+        var pieces: [[Float]] = []
+        // 25 characters: 2.5 s, in half-second pieces.
+        for try await piece in engine.synthesize(SpeechRequest(text: "Good afternoon, brothers.", language: "English",
+                                                                voice: .preset("Aiden"))) {
+            pieces.append(piece)
+        }
+        XCTAssertEqual(pieces.count, 5)
+        XCTAssertEqual(pieces.map(\.count).reduce(0, +), 60_000)
+        XCTAssertEqual(engine.sampleRate, 24_000)
+        XCTAssertGreaterThan(pieces[0].map(abs).max() ?? 0, 0.05)
+        await engine.unload()
+    }
+
     func testRequestsAnswerInOrderAndTheWorkerKeepsRunning() async throws {
         let engine = try engine()
         try await engine.load { _ in }

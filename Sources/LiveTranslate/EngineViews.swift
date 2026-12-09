@@ -130,10 +130,12 @@ private struct EngineRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(package.name)
-                        // The memory it takes, to weigh engines against each other.
-                        if let memory = package.memorySize {
-                            Text(memory).font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                                .help("Takes about \(memory) of GPU memory while it runs")
+                        // The memory its selected weights take, to weigh engines
+                        // against each other; which ones, when it has several.
+                        if let weights = engines.weights(package), let memory = weights.memorySize {
+                            Text((package.weights.count > 1 ? weights.name + " · " : "") + memory)
+                                .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                                .help("With \(weights.name), takes about \(memory) of GPU memory while it runs")
                         }
                     }
                     Text(package.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)

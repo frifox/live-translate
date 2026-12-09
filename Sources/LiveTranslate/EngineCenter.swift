@@ -72,6 +72,14 @@ final class EngineCenter {
     var inUse: Set<String> = []
 
     private var installed: [String: EngineStore.Installed] = [:]
+    /// The weights in the cache, as "<package id>/<weights id>".
+    private var downloaded: Set<String> = []
+    /// The weights each package loads, by id, as the user selected them.
+    private var selected: [String: String]
+    /// The weights each loaded package has in memory.
+    private var loadedWeights: [String: String] = [:]
+    /// The weights each running setup downloads, if any.
+    private(set) var installing: [String: String] = [:]
     /// The last setup or load of each package, running or ended: what the
     /// user sees step by step, and copies when it fails.
     private(set) var activities: [String: Activity] = [:]
@@ -98,15 +106,69 @@ final class EngineCenter {
         chosen = Dictionary(uniqueKeysWithValues: Model.allCases.compactMap { model in
             defaults.string(forKey: Self.chosenKey(model)).map { (model, $0) }
         })
+        selected = Dictionary(uniqueKeysWithValues: EngineCatalog.all.compactMap { package in
+            defaults.string(forKey: Self.weightsKey(package)).map { (package.id, $0) }
+        })
         refresh()
     }
 
     private static func enabledKey(_ package: EnginePackage) -> String { "engine.enabled.\(package.id)" }
     private static func chosenKey(_ model: Model) -> String { "engine.chosen.\(model.rawValue)" }
+    private static func weightsKey(_ package: EnginePackage) -> String { "engine.weights.\(package.id)" }
+    private static func key(_ package: EnginePackage, _ weights: EnginePackage.Weights) -> String {
+        "\(package.id)/\(weights.id)"
+    }
 
     /// Looks at the disk again.
     func refresh() {
         installed = Dictionary(uniqueKeysWithValues: EngineCatalog.all.map { ($0.id, store.installed($0)) })
+        downloaded = Set(EngineCatalog.all.flatMap { package in
+            package.weights.filter(store.has).map { Self.key(package, $0) }
+        })
+    }
+
+    // MARK: Weights
+
+    /// Whether `weights` are on this Mac.
+    func has(_ package: EnginePackage, _ weights: EnginePackage.Weights) -> Bool {
+        downloaded.contains(Self.key(package, weights))
+    }
+
+    /// The weights `package` loads: the ones selected, else the first on this
+    /// Mac, else its standard ones. Nil for a package without a model.
+    func weights(_ package: EnginePackage) -> EnginePackage.Weights? {
+        if let id = selected[package.id], let weights = package.weights(id) { return weights }
+        return package.weights.first { has(package, $0) } ?? package.standardWeights
+    }
+
+    /// Not while the engine runs: it would change under it.
+    func canSelect(_ package: EnginePackage) -> Bool { !inUse.contains(package.id) }
+
+    /// Makes `weights` the ones `package` loads; a loaded engine with others
+    /// is unloaded.
+    func select(_ weights: EnginePackage.Weights, of package: EnginePackage) {
+        guard canSelect(package), has(package, weights) else { return }
+        selected[package.id] = weights.id
+        defaults.set(weights.id, forKey: Self.weightsKey(package))
+        if let loaded = loadedWeights[package.id], loaded != weights.id { Task { await unload(package) } }
+    }
+
+    /// Whether `weights` are in memory or in use.
+    func isLoaded(_ package: EnginePackage, _ weights: EnginePackage.Weights) -> Bool {
+        loadedWeights[package.id] == weights.id
+    }
+
+    /// Deletes `weights` from the cache (other apps may share them); unloads
+    /// the engine first if they are in its memory. Not while it runs them.
+    func remove(_ weights: EnginePackage.Weights, of package: EnginePackage) async {
+        guard !(inUse.contains(package.id) && isLoaded(package, weights)), installing[package.id] == nil else { return }
+        if isLoaded(package, weights) { await unload(package) }
+        do {
+            try store.remove(package, engine: false, weights: [weights])
+        } catch {
+            errors[package.id] = "Could not remove \(weights.name): \(error.localizedDescription)"
+        }
+        refresh()
     }
 
     // MARK: What there is
@@ -163,15 +225,23 @@ final class EngineCenter {
         switch installed[package.id] ?? .no {
         case .no: return .notSetUp
         case .stale: return .stale
-        case .yes: return .ready
+        case .yes: return hasWeights(package) ? .ready : .notSetUp
         }
     }
 
     func error(_ package: EnginePackage) -> String? { errors[package.id] }
 
-    /// Set up by this app, in this folder: it can be loaded (a failed load
-    /// is tried again on Start).
-    func isSetUp(_ package: EnginePackage) -> Bool { installed[package.id] == .yes && setups[package.id] == nil }
+    /// Set up by this app, in this folder, with its selected weights: it can
+    /// be loaded (a failed load is tried again on Start).
+    func isSetUp(_ package: EnginePackage) -> Bool {
+        installed[package.id] == .yes && hasWeights(package) && setups[package.id] == nil
+    }
+
+    /// Its engine (Python and packages) is installed, whatever its weights.
+    func isInstalled(_ package: EnginePackage) -> EngineStore.Installed { installed[package.id] ?? .no }
+
+    /// Its selected weights are on this Mac, or it needs none.
+    private func hasWeights(_ package: EnginePackage) -> Bool { weights(package).map { has(package, $0) } ?? true }
 
     /// Its last setup or load, to show: running, failed, or ended a moment ago.
     func activity(_ package: EnginePackage) -> Activity? { activities[package.id] }
@@ -251,9 +321,9 @@ final class EngineCenter {
         return activity.report(app: "Live Translate \(version) (\(build))", folder: store.root)
     }
 
-    /// Bytes on disk, for its tab and Remove's question.
+    /// Bytes on disk, for its tab and Uninstall's question.
     func size(_ package: EnginePackage) -> Int64 { store.size(package) }
-    func modelSize(_ package: EnginePackage) -> Int64 { store.modelSize(package) }
+    func size(_ weights: EnginePackage.Weights) -> Int64 { store.size(weights) }
 
     // MARK: Setup
 
@@ -266,20 +336,25 @@ final class EngineCenter {
         return (uv, worker)
     }
 
-    func setUp(_ package: EnginePackage) {
+    /// Installs its engine if it isn't (or is stale), then downloads
+    /// `weights`, if given: the engine alone when nil.
+    func setUp(_ package: EnginePackage, weights: EnginePackage.Weights? = nil) {
         guard package.available, setups[package.id] == nil, activities[package.id]?.running != true, !moving else {
             return
         }
         errors[package.id] = nil
-        let steps = EngineSetup.steps(package).map { ActivityStep(id: $0.rawValue, title: $0.title) }
+        let environment = installed[package.id] != .yes || weights == nil
+        let steps = EngineSetup.steps(package, environment: environment, weights: weights)
+            .map { ActivityStep(id: $0.rawValue, title: $0.title) }
         let activity = Activity(.setup, package: package, steps: steps)
         activities[package.id] = activity
         let sink = channel(for: activity.id, package)
         let setup = EngineSetup(store: store, uv: tools.uv, worker: tools.worker, token: HuggingFace.token)
+        installing[package.id] = weights?.id
         setups[package.id] = Task {
             var failure: Error?
             do {
-                try await setup.run(package, progress: { progress in
+                try await setup.run(package, environment: environment, weights: weights, progress: { progress in
                     sink.yield(.begin(progress.step.rawValue))
                     sink.yield(.update(progress.step.rawValue, progress.fraction, progress.detail))
                 }, output: { sink.yield(.line($0)) })
@@ -291,20 +366,21 @@ final class EngineCenter {
             try? await Task.sleep(for: .milliseconds(100))
             end(package, activity.id, error: failure)
             setups[package.id] = nil
+            installing[package.id] = nil
             refresh()
         }
     }
 
     func cancelSetUp(_ package: EnginePackage) { setups[package.id]?.cancel() }
 
-    /// Deletes its environment; its model too if `model` (the model is in
-    /// Hugging Face's cache, which other apps may share). Not while it runs.
-    func remove(_ package: EnginePackage, engine: Bool = true, model: Bool = false) async {
+    /// Deletes its environment if `engine`, and `weights` (in Hugging Face's
+    /// cache, which other apps may share). Not while it runs.
+    func remove(_ package: EnginePackage, engine: Bool = true, weights: [EnginePackage.Weights] = []) async {
         guard !inUse.contains(package.id) else { return }
         setups[package.id]?.cancel()
         await unload(package)
         do {
-            try store.remove(package, engine: engine, model: model)
+            try store.remove(package, engine: engine, weights: weights)
             errors[package.id] = nil
         } catch {
             errors[package.id] = "Could not remove its files: \(error.localizedDescription)"
@@ -320,9 +396,8 @@ final class EngineCenter {
     func load(_ package: EnginePackage) async -> Bool {
         if loaded[package.id] != nil { return true }
         if let running = loading[package.id] { return await running.value }
-        guard installed[package.id] == .yes, setups[package.id] == nil, let runtime = package.runtime else {
-            return false
-        }
+        guard isSetUp(package), let runtime = package.runtime else { return false }
+        let weights = weights(package)
         for other in EngineCatalog.of(package.model) where other != package && loaded[other.id] != nil {
             await unload(other)
         }
@@ -339,13 +414,14 @@ final class EngineCenter {
             console.yield(line)
         }
         let python = store.python(package), environment = store.environment(package, offline: true)
+        let repository = weights?.repository ?? ""
         let engine: any WorkerEngine = switch package.model {
         case .translation:
             PythonTranslationEngine(python: python, script: tools.worker, engine: runtime.worker,
-                                    weights: runtime.weights ?? "", environment: environment, output: output)
+                                    weights: repository, environment: environment, output: output)
         case .recognition, .voice:
             PythonRecognitionEngine(python: python, script: tools.worker, engine: runtime.worker,
-                                    weights: runtime.weights ?? "", environment: environment, output: output)
+                                    weights: repository, environment: environment, output: output)
         }
         sink.yield(.line("$ python worker.py \(runtime.worker)"))
         console.yield("$ python worker.py \(runtime.worker)")
@@ -365,6 +441,7 @@ final class EngineCenter {
                 errors[package.id] = failure.localizedDescription
             } else {
                 loaded[package.id] = engine
+                loadedWeights[package.id] = weights?.id
             }
             end(package, activity.id, error: failure)
             return failure == nil
@@ -377,6 +454,7 @@ final class EngineCenter {
 
     func unload(_ package: EnginePackage) async {
         guard !inUse.contains(package.id), let engine = loaded.removeValue(forKey: package.id) else { return }
+        loadedWeights[package.id] = nil
         await engine.unload()
         if let console = consoleSinks.removeValue(forKey: package.id) {
             console.yield("(unloaded)")
@@ -413,6 +491,7 @@ final class EngineCenter {
     /// The worker died: it has to be loaded again.
     func lost(_ package: EnginePackage, _ why: String) {
         loaded[package.id] = nil
+        loadedWeights[package.id] = nil
         errors[package.id] = why
     }
 

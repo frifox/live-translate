@@ -71,18 +71,34 @@ public struct EngineSetup: Sendable {
         self.token = token
     }
 
-    /// The steps it takes for `package`, in order.
-    public static func steps(_ package: EnginePackage) -> [Step] {
+    /// The steps it takes for `package`, in order: the engine, unless
+    /// `environment` is false (it is installed), then `weights`, if any.
+    public static func steps(_ package: EnginePackage, environment: Bool = true,
+                             weights: EnginePackage.Weights? = nil) -> [Step] {
         guard let runtime = package.runtime else { return [] }
-        return [.python] + (runtime.requirements.isEmpty ? [] : [.packages]) + (runtime.weights == nil ? [] : [.weights])
+        let engine: [Step] = environment ? [.python] + (runtime.requirements.isEmpty ? [] : [.packages]) : []
+        return engine + (weights == nil ? [] : [.weights])
     }
 
-    /// `output` gets every line the tools and the worker write.
-    public func run(_ package: EnginePackage, progress: @escaping @Sendable (Progress) -> Void,
+    /// Installs the engine if `environment`, then downloads `weights`, if
+    /// given. `output` gets every line the tools and the worker write.
+    public func run(_ package: EnginePackage, environment: Bool = true, weights: EnginePackage.Weights? = nil,
+                    progress: @escaping @Sendable (Progress) -> Void,
                     output: @escaping @Sendable (String) -> Void = { _ in }) async throws {
         guard let runtime = package.runtime else { throw SetupError.unavailable(package.name) }
         guard FileManager.default.isExecutableFile(atPath: uv.path) else { throw SetupError.missing("uv") }
         guard FileManager.default.fileExists(atPath: worker.path) else { throw SetupError.missing("its worker script") }
+        if environment { try await install(package, runtime: runtime, progress: progress, output: output) }
+        if let weights {
+            progress(Progress(step: .weights, fraction: 0))
+            try await fetch(package, weights, progress: progress, output: output)
+        }
+    }
+
+    /// Python, the packages, and the record that says they are there.
+    private func install(_ package: EnginePackage, runtime: EnginePackage.Runtime,
+                         progress: @escaping @Sendable (Progress) -> Void,
+                         output: @escaping @Sendable (String) -> Void) async throws {
         let folder = store.folder(package)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 
@@ -107,15 +123,11 @@ public struct EngineSetup: Sendable {
                                environment: store.uvEnvironment, step: .packages, output: output)
         }
 
-        if let repository = runtime.weights {
-            progress(Progress(step: .weights, fraction: 0))
-            try await fetch(package, repository: repository, progress: progress, output: output)
-        }
         try store.markInstalled(package)
     }
 
     /// The worker downloads the weights; their folder's size tells how far.
-    private func fetch(_ package: EnginePackage, repository: String,
+    private func fetch(_ package: EnginePackage, _ weights: EnginePackage.Weights,
                        progress: @escaping @Sendable (Progress) -> Void,
                        output: @escaping @Sendable (String) -> Void) async throws {
         let worker = PythonWorker(.init(python: store.python(package), script: worker, arguments: [package.runtime!.worker],
@@ -123,11 +135,11 @@ public struct EngineSetup: Sendable {
                                   name: "setup.\(package.id)")
         worker.output = output
         defer { worker.stop() }
-        let watch = Self.watch(store.weights(package).map { [$0] } ?? [], total: max(package.weightsBytes, 1), step: .weights,
+        let watch = Self.watch([store.folder(weights)], total: max(weights.bytes, 1), step: .weights,
                                progress: progress)
         defer { watch.cancel() }
         do {
-            for try await _ in worker.request(.fetch, text: repository) {}
+            for try await _ in worker.request(.fetch, text: weights.repository) {}
         } catch is CancellationError {
             throw CancellationError()
         } catch {

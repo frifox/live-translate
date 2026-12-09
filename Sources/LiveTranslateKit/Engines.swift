@@ -14,7 +14,7 @@ public enum Model: String, CaseIterable, Identifiable, Sendable, Codable {
     public var name: String {
         switch self {
         case .recognition: "GigaAM-v4"
-        case .translation: "MADLAD-400-10B-MT"
+        case .translation: "MADLAD-400-MT"
         case .voice: "Qwen3-TTS"
         }
     }
@@ -39,7 +39,7 @@ public enum Model: String, CaseIterable, Identifiable, Sendable, Codable {
     public var weights: String {
         switch self {
         case .recognition: "236M parameters, RNN-T"
-        case .translation: "10B parameters, bf16, about 21 GB"
+        case .translation: "3B to 10B parameters, bf16"
         case .voice: "1.7B parameters, Base and CustomVoice"
         }
     }

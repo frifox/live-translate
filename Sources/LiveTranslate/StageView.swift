@@ -247,29 +247,69 @@ private struct PackageCard: View {
 
     var body: some View {
         let engines = session.engines
-        let status = engines.status(package)
-        let setUp = engines.isSetUp(package)
         VStack(alignment: .leading, spacing: 14) {
-            // Centred: Load, or what stands in its place, sits level with the name.
-            HStack(alignment: .center, spacing: 12) {
-                IconTile(symbol: package.model.symbol)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(package.name).font(.headline)
-                        Badge(text: "\(package.engine.name) engine", tint: package.engine == .swift ? .appAmber : .blue)
-                        StatusBadge(package: package)
-                    }
-                    if let source = package.source {
-                        // Where it comes from, in the subtitle's own look.
-                        Link(source.host().map { $0 + source.path() } ?? source.absoluteString, destination: source)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1).truncationMode(.middle)
-                            .handCursor()
-                            .help(source.absoluteString)
+            header(engines)
+            if !package.weights.isEmpty {
+                Divider()
+                VStack(spacing: 0) {
+                    ForEach(Array(package.weights.enumerated()), id: \.element.id) { index, weights in
+                        if index > 0 { Divider() }
+                        WeightsRow(package: package, weights: weights)
                     }
                 }
-                Spacer(minLength: 4)
+            }
+            // Only when there is something to show: a run, an error, or the token tip.
+            if engines.activity(package) != nil || engines.error(package) != nil || tokenTip(engines) {
+                Divider()
+                actions(engines)
+            }
+        }
+        .padding(16)
+        .glassCard()
+        .sheet(isPresented: $removing) {
+            UninstallSheet(package: package, engines: engines)
+        }
+    }
+
+    /// The engine: its name and source, its size on disk, then Load (or what
+    /// stands in its place) and Uninstall, level with the name.
+    private func header(_ engines: EngineCenter) -> some View {
+        let status = engines.status(package)
+        let setUp = engines.isSetUp(package)
+        let folder = engines.store.folder(package)
+        let onDisk = FileManager.default.fileExists(atPath: folder.path)
+        return HStack(alignment: .center, spacing: 12) {
+            IconTile(symbol: package.model.symbol)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(package.name).font(.headline)
+                    Badge(text: "\(package.engine.name) engine", tint: package.engine == .swift ? .appAmber : .blue)
+                    StatusBadge(package: package)
+                }
+                if let source = package.source {
+                    // Where it comes from, in the subtitle's own look.
+                    Link(source.host().map { $0 + source.path() } ?? source.absoluteString, destination: source)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                        .handCursor()
+                        .help(source.absoluteString)
+                }
+            }
+            Spacer(minLength: 4)
+            if onDisk {
+                Button { NSWorkspace.shared.open(folder) } label: {
+                    Label("\(Self.size(engines.size(package))) Engine", systemImage: "internaldrive")
+                        .labelStyle(.titleAndIcon)
+                }
+                .buttonStyle(.plain)
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .handCursor()
+                .help("Its Python and packages, in the app's folder: click to show in Finder")
+            }
+            HStack(spacing: 8) {
                 if setUp {
                     if engines.chosen(package.model) == package {
                         if LoadButton.shows(package, engines) {
@@ -289,57 +329,37 @@ private struct PackageCard: View {
                                   : "Stop \(stage.rawValue) to switch")
                     }
                 }
-            }
-            Divider()
-            HStack(spacing: 24) {
-                Sizes(package: package, engines: engines)
-                Spacer()
-                // Close together: they act on the same files.
-                HStack(spacing: 8) {
-                    let folder = engines.store.folder(package)
-                    if FileManager.default.fileExists(atPath: folder.path) {
-                        Button("Show in Finder") { NSWorkspace.shared.open(folder) }
-                            .glassButton()
-                            .help(folder.path)
-                    }
-                    if setUp || status == .stale || engines.error(package) != nil {
-                        Button("Uninstall", role: .destructive) { removing = true }
-                            .glassButton()
-                            .disabled(status == .inUse || status.busy)
-                            .help("Delete its files from this Mac")
-                    }
-                    if !setUp && engines.activity(package)?.running != true {
-                        Button(status == .stale ? "Reinstall" : "Install") { engines.setUp(package) }
+                if engines.activity(package)?.running != true {
+                    // Weights are installed from their rows; the engine alone here
+                    // when it has none, or needs installing again.
+                    if engines.isInstalled(package) == .stale
+                        || (package.weights.isEmpty && engines.isInstalled(package) == .no) {
+                        let again = engines.isInstalled(package) == .stale
+                        Button(again ? "Reinstall" : "Install") { engines.setUp(package) }
                             .glassButton(prominent: true)
                             .disabled(engines.moving)
-                            .help(status == .stale
-                                  ? "Made by an older version, before the files moved, or its model has gone: "
-                                    + "quick if the model is still there"
-                                  : "Downloads Python, the engine and the model"
-                                    + (package.weightsBytes > 0 ? " (about \(package.weightsSize))" : ""))
+                            .help(again ? "Made by an older version, or before the files moved: quick, its "
+                                          + "models are kept"
+                                        : "Downloads Python and the engine")
                     }
                 }
+                if onDisk || package.weights.contains(where: { engines.has(package, $0) }) {
+                    Button("Uninstall", role: .destructive) { removing = true }
+                        .glassButton()
+                        .disabled(status == .inUse || status.busy)
+                        .help("Delete the engine, and any of its models, from this Mac")
+                }
             }
-            // Only when there is something to show: a run, an error, or the token tip.
-            if engines.activity(package) != nil || engines.error(package) != nil || tokenTip(engines, setUp) {
-                Divider()
-                actions(engines, status, setUp)
-            }
-        }
-        .padding(16)
-        .glassCard()
-        .sheet(isPresented: $removing) {
-            UninstallSheet(package: package, engines: engines)
         }
     }
 
-    /// Before its first install: a token makes the download faster.
-    private func tokenTip(_ engines: EngineCenter, _ setUp: Bool) -> Bool {
-        !setUp && package.weightsBytes > 0 && engines.tokenHint == nil
+    /// Before its first model download: a token makes it faster.
+    private func tokenTip(_ engines: EngineCenter) -> Bool {
+        !package.weights.isEmpty && !package.weights.contains { engines.has(package, $0) } && engines.tokenHint == nil
     }
 
     @ViewBuilder
-    private func actions(_ engines: EngineCenter, _ status: EngineCenter.Status, _ setUp: Bool) -> some View {
+    private func actions(_ engines: EngineCenter) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if let activity = engines.activity(package) {
                 ActivityCard(activity: activity, framed: false)
@@ -347,7 +367,7 @@ private struct PackageCard: View {
             }
             if engines.activity(package)?.running != true {
                 VStack(alignment: .leading, spacing: 10) {
-                    if tokenTip(engines, setUp) { TokenPrompt() }
+                    if tokenTip(engines) { TokenPrompt() }
                     if let error = engines.error(package), engines.activity(package)?.failed != true {
                         ErrorLabel(error)
                     }
@@ -355,31 +375,120 @@ private struct PackageCard: View {
             }
         }
     }
+
+    static func size(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: max(bytes, 0), countStyle: .file)
+    }
 }
 
-/// Asks before uninstalling an engine: its files and its model, each ticked
-/// to go.
+/// One set of the engine's weights: its size on disk (or to download) and in
+/// memory; Install, or Select and Uninstall.
+private struct WeightsRow: View {
+    @Environment(Session.self) private var session
+    @State private var removing = false
+    let package: EnginePackage
+    let weights: EnginePackage.Weights
+
+    var body: some View {
+        let engines = session.engines
+        let has = engines.has(package, weights)
+        let selected = has && engines.weights(package) == weights
+        let installing = engines.installing[package.id] == weights.id
+        let busy = engines.activity(package)?.running == true
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(weights.name).fontWeight(.medium)
+                    if engines.isLoaded(package, weights) { Badge(text: "Loaded", tint: .appGreen) }
+                }
+                Text(weights.detail).font(.callout).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.tail)
+                    .help(weights.detail)
+            }
+            Spacer(minLength: 8)
+            HStack(spacing: 14) {
+                // Fixed widths: every row's sizes line up in columns.
+                Label(has ? PackageCard.size(engines.size(weights)) : weights.size, systemImage: "cube")
+                    .frame(width: 82, alignment: .leading)
+                    .help(has ? "In Hugging Face's cache" : "To download on Install")
+                Label(weights.memorySize ?? "—", systemImage: "memorychip")
+                    .frame(width: 76, alignment: .leading)
+                    .help(weights.memorySize.map { "About \($0) of GPU memory while it runs" } ?? "")
+            }
+            .labelStyle(.titleAndIcon)
+            .font(.callout.monospacedDigit())
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            HStack(spacing: 8) {
+                if has {
+                    if selected {
+                        Button("Selected") {}
+                            .glassButton()
+                            .disabled(true)
+                            .help("\(package.name) loads \(weights.name)")
+                    } else {
+                        Button("Select") { engines.select(weights, of: package) }
+                            .glassButton(prominent: true)
+                            .disabled(!engines.canSelect(package))
+                            .help(engines.canSelect(package) ? "Load \(weights.name) from now on"
+                                  : "Stop the stage to switch")
+                    }
+                    Button("Uninstall", role: .destructive) { removing = true }
+                        .glassButton()
+                        .disabled(busy || (engines.isLoaded(package, weights) && engines.status(package) == .inUse))
+                        .help("Delete \(weights.name) from this Mac")
+                } else if installing {
+                    Button("Cancel") { engines.cancelSetUp(package) }
+                        .glassButton()
+                } else {
+                    Button("Install") { engines.setUp(package, weights: weights) }
+                        .glassButton(prominent: true)
+                        .disabled(busy || engines.moving)
+                        .help("Downloads \(weights.name) (about \(weights.size))"
+                              + (engines.isInstalled(package) == .yes ? "" : ", after Python and the engine"))
+                }
+            }
+            // As wide as the widest pair, so every row's sizes line up.
+            .frame(width: 166, alignment: .trailing)
+        }
+        .padding(.vertical, 10)
+        .confirmationDialog("Uninstall \(package.name) \(weights.name)?", isPresented: $removing) {
+            Button("Delete \(PackageCard.size(engines.size(weights)))", role: .destructive) {
+                Task { await engines.remove(weights, of: package) }
+            }
+        } message: {
+            Text("Its files are in Hugging Face's cache, where other apps may be using them.")
+        }
+    }
+}
+
+/// Asks before uninstalling an engine: its files, ticked to go, and each of
+/// its models on this Mac, ticked only if asked.
 private struct UninstallSheet: View {
     @Environment(\.dismiss) private var dismiss
     let package: EnginePackage
     let engines: EngineCenter
     @State private var deleteEngine = true
-    @State private var deleteModel = true
+    @State private var deleteWeights: Set<String> = []
 
     var body: some View {
-        let model = engines.modelSize(package)
         let engine = FileManager.default.fileExists(atPath: engines.store.folder(package).path)
-            ? engines.size(package) - model : 0
-        let deletes = (deleteEngine && engine > 0) || (deleteModel && model > 0)
+            ? engines.size(package) : 0
+        let models = package.weights.filter { engines.has(package, $0) }
+        let deletes = (deleteEngine && engine > 0) || !deleteWeights.isEmpty
         VStack(alignment: .leading, spacing: 14) {
             Text("Uninstall \(package.name)?").font(.headline)
             if engine > 0 {
                 choice("Delete Engine", size: engine, note: "Python and packages, in the app's folder",
                        isOn: $deleteEngine)
             }
-            if model > 0 {
-                choice("Delete Model", size: model, note: "NOTE: other apps may be using the files",
-                       isOn: $deleteModel)
+            ForEach(models) { weights in
+                choice("Delete \(weights.name) Model", size: engines.size(weights),
+                       note: "NOTE: other apps may be using the files",
+                       isOn: Binding(get: { deleteWeights.contains(weights.id) },
+                                     set: { on in
+                                         if on { deleteWeights.insert(weights.id) } else { deleteWeights.remove(weights.id) }
+                                     }))
             }
             HStack(spacing: 10) {
                 Button(role: .cancel) { dismiss() } label: {
@@ -388,9 +497,10 @@ private struct UninstallSheet: View {
                 .keyboardShortcut(.cancelAction)
                 .buttonStyle(.bordered)
                 Button(role: .destructive) {
-                    let (engineGoes, modelGoes) = (deleteEngine && engine > 0, deleteModel && model > 0)
+                    let engineGoes = deleteEngine && engine > 0
+                    let weightsGo = models.filter { deleteWeights.contains($0.id) }
                     dismiss()
-                    Task { await engines.remove(package, engine: engineGoes, model: modelGoes) }
+                    Task { await engines.remove(package, engine: engineGoes, weights: weightsGo) }
                 } label: {
                     Text("Delete").frame(maxWidth: .infinity)
                 }
@@ -422,36 +532,5 @@ private struct UninstallSheet: View {
             }
         }
         .toggleStyle(.checkbox)
-    }
-}
-
-/// On disk: the engine's files, if installed, and its model, in the cache or
-/// (not downloaded yet) to download.
-private struct Sizes: View {
-    let package: EnginePackage
-    let engines: EngineCenter
-
-    var body: some View {
-        let model = engines.modelSize(package)
-        let installed = FileManager.default.fileExists(atPath: engines.store.folder(package).path)
-        HStack(spacing: 14) {
-            if installed {
-                Label("\(Self.size(engines.size(package) - model)) Engine", systemImage: "internaldrive")
-                    .help("Its Python and packages, in the app's folder")
-            }
-            if model > 0 {
-                Label("\(Self.size(model)) Model", systemImage: "cube").help("In Hugging Face's cache")
-            } else if package.weightsBytes > 0 {
-                Label("\(package.weightsSize) Model", systemImage: "cube").help("To download on Install")
-            }
-        }
-        .labelStyle(.titleAndIcon)
-        .font(.callout.monospacedDigit())
-        .foregroundStyle(.secondary)
-        .lineLimit(1)
-    }
-
-    private static func size(_ bytes: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: max(bytes, 0), countStyle: .file)
     }
 }

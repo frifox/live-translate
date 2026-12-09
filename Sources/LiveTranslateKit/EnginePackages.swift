@@ -26,14 +26,50 @@ public struct EnginePackage: Identifiable, Hashable, Sendable {
     public let setup: Int
     public let license: String
     public let source: URL?
-    /// The weights' size, for the download's progress and the Set Up button.
-    public let weightsBytes: Int64
+    /// The weights it can run, each downloaded on its own: one size of the
+    /// model each (MADLAD's 3B, 7B, 10B). None for a package without a model.
+    public let weights: [Weights]
     /// How it runs, or nil when this version of the app can't run it yet.
     public let runtime: Runtime?
     /// Shown only in Development mode.
     public let developer: Bool
-    /// The GPU memory it takes at its peak, loaded and working; 0 for none.
-    public var memoryBytes: Int64 = 0
+
+    /// One set of weights: a size or variant of the model, from its own Hugging
+    /// Face repository. Several can be downloaded at once; the engine loads the
+    /// one selected.
+    public struct Weights: Identifiable, Hashable, Sendable {
+        /// Its key in settings, unique within its package: "10b".
+        public let id: String
+        /// "10B".
+        public let name: String
+        /// What sets it apart, in a few words.
+        public let detail: String
+        /// The Hugging Face repository downloaded on Install.
+        public let repository: String
+        /// What Install downloads, for its progress.
+        public let bytes: Int64
+        /// The GPU memory it takes at its peak, loaded and working.
+        public let memoryBytes: Int64
+        /// Selected when none is installed yet.
+        public let standard: Bool
+
+        public init(_ id: String, _ name: String, detail: String, repository: String, bytes: Int64,
+                    memoryBytes: Int64, standard: Bool = false) {
+            self.id = id
+            self.name = name
+            self.detail = detail
+            self.repository = repository
+            self.bytes = bytes
+            self.memoryBytes = memoryBytes
+            self.standard = standard
+        }
+
+        /// "476 MB", "43 GB".
+        public var size: String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
+
+        /// "946 MB", or "1.4 GB" over 1000 MB; nil for none.
+        public var memorySize: String? { EnginePackage.memory(memoryBytes) }
+    }
 
     public struct Runtime: Hashable, Sendable {
         /// The Python it needs, downloaded by the app ("3.12").
@@ -43,8 +79,6 @@ public struct EnginePackage: Identifiable, Hashable, Sendable {
         public let requirements: [String]
         /// The module in python/engines that runs it.
         public let worker: String
-        /// A Hugging Face repository downloaded at setup, if any.
-        public let weights: String?
         /// What loading it does, in order, as the worker reports it. Starting
         /// the worker comes first, for every package (`LoadStep.start`).
         public let loadSteps: [LoadStep]
@@ -69,19 +103,19 @@ public struct EnginePackage: Identifiable, Hashable, Sendable {
 
     public var available: Bool { runtime != nil }
 
+    /// The weights selected when none is installed yet.
+    public var standardWeights: Weights? { weights.first(where: \.standard) ?? weights.first }
+
+    public func weights(_ id: String) -> Weights? { weights.first { $0.id == id } }
+
     /// "946 MB", or "1.4 GB" over 1000 MB; nil for none.
-    public var memorySize: String? {
-        guard memoryBytes > 0 else { return nil }
-        let megabytes = Double(memoryBytes) / 1_000_000
+    static func memory(_ bytes: Int64) -> String? {
+        guard bytes > 0 else { return nil }
+        let megabytes = Double(bytes) / 1_000_000
         if megabytes > 1000 {
             return (megabytes / 1000).formatted(.number.precision(.fractionLength(0...1))) + " GB"
         }
         return megabytes.formatted(.number.precision(.fractionLength(0))) + " MB"
-    }
-
-    /// "476 MB", "21 GB".
-    public var weightsSize: String {
-        ByteCountFormatter.string(fromByteCount: weightsBytes, countStyle: .file)
     }
 }
 
@@ -90,48 +124,62 @@ public enum EngineCatalog {
         id: "gigaam-v4-mlx", model: .recognition, name: "GigaAM-v4",
         detail: "Russian speech recognition, RNN-T, on MLX", engine: .python, setup: 1,
         license: "MIT", source: URL(string: "https://github.com/aystream/gigaam-mlx"),
-        weightsBytes: 476_000_000,
+        // Measured with MLX: 946 MB loaded, 1,410 MB at its peak (loading,
+        // and recognizing a 22 s chunk).
+        weights: [.init("v4-rnnt", "v4 RNN-T", detail: "The end-to-end RNN-T, converted to MLX",
+                        repository: "aystream/GigaAM-v4-e2e-rnnt-mlx", bytes: 476_000_000,
+                        memoryBytes: 1_410_000_000, standard: true)],
         runtime: .init(python: "3.12",
                        requirements: ["gigaam-mlx @ https://github.com/aystream/gigaam-mlx/archive/"
                            + "3cc96995b7e5d8b5e427933f35b089670567eef6.tar.gz"],
-                       worker: "gigaam_v4", weights: "aystream/GigaAM-v4-e2e-rnnt-mlx",
+                       worker: "gigaam_v4",
                        loadSteps: [.init("import", "Loading MLX"),
                                    .init("weights", "Reading the model into memory"),
                                    .init("warmup", "Warming up")]),
-        // Measured with MLX: 946 MB loaded, 1,410 MB at its peak (loading,
-        // and recognizing a 22 s chunk).
-        developer: false, memoryBytes: 1_410_000_000)
+        developer: false)
 
+    /// Google's fp32 safetensors and tokenizer (the GGUF files are skipped),
+    /// cast to bf16 as they load: about half their download in memory. 10B
+    /// measured on Metal: 21,441 MB loaded, 21,553 MB at its peak; the others
+    /// are estimated the same way, from their size.
     public static let madlad = EnginePackage(
-        id: "madlad-400-10b", model: .translation, name: "MADLAD-400-10B-MT",
-        detail: "Translation, 10B parameters, bf16, on PyTorch (Metal)", engine: .python, setup: 1,
-        license: "Apache-2.0", source: URL(string: "https://huggingface.co/google/madlad400-10b-mt"),
-        // Google's fp32 safetensors and tokenizer (its GGUF files are skipped),
-        // cast to bf16 as they load.
-        weightsBytes: 42_870_000_000,
+        id: "madlad-400", model: .translation, name: "MADLAD-400-MT",
+        detail: "Translation, bf16, on PyTorch (Metal)", engine: .python, setup: 1,
+        license: "Apache-2.0", source: URL(string: "https://huggingface.co/collections/google/madlad-400"),
+        weights: [
+            .init("3b", "3B", detail: "3 billion parameters: fastest, least accurate",
+                  repository: "google/madlad400-3b-mt", bytes: 11_783_000_000, memoryBytes: 6_000_000_000),
+            .init("7b", "7B", detail: "7 billion parameters",
+                  repository: "google/madlad400-7b-mt", bytes: 33_209_000_000, memoryBytes: 16_700_000_000),
+            .init("7b-bt", "7B-BT", detail: "7B, also trained on back-translated text",
+                  repository: "google/madlad400-7b-mt-bt", bytes: 33_209_000_000, memoryBytes: 16_700_000_000),
+            .init("10b", "10B", detail: "10 billion parameters: the most accurate",
+                  repository: "google/madlad400-10b-mt", bytes: 42_872_000_000, memoryBytes: 21_600_000_000,
+                  standard: true),
+        ],
         runtime: .init(python: "3.12",
                        requirements: ["torch==2.14.0", "transformers==5.17.0", "sentencepiece==0.2.2"],
-                       worker: "madlad", weights: "google/madlad400-10b-mt",
+                       worker: "madlad",
                        loadSteps: [.init("import", "Loading PyTorch"),
                                    .init("weights", "Reading the model into memory"),
                                    .init("warmup", "Warming up")]),
-        // Measured on Metal: 21,441 MB loaded, 21,553 MB at its peak
-        // (translating a long sentence).
-        developer: false, memoryBytes: 21_600_000_000)
+        developer: false)
 
     public static let qwen3TTS = EnginePackage(
         id: "qwen3-tts-1.7b", model: .voice, name: "Qwen3-TTS",
         detail: "Voice, 1.7B parameters, presets and cloned voices", engine: .python, setup: 1,
         license: "Apache-2.0", source: URL(string: "https://huggingface.co/Qwen"),
         // Not runnable yet: its weights, plus a little.
-        weightsBytes: 4_500_000_000, runtime: nil, developer: false, memoryBytes: 5_000_000_000)
+        weights: [.init("1.7b", "1.7B", detail: "Base and CustomVoice", repository: "Qwen/Qwen3-TTS",
+                        bytes: 4_500_000_000, memoryBytes: 5_000_000_000, standard: true)],
+        runtime: nil, developer: false)
 
     /// No model: one Russian word per second. For trying setup and switching.
     public static let testWords = EnginePackage(
         id: "test-words", model: .recognition, name: "Test words",
         detail: "No model: one word per second, for testing", engine: .python, setup: 1,
-        license: "—", source: nil, weightsBytes: 0,
-        runtime: .init(python: "3.12", requirements: [], worker: "stand_in", weights: nil,
+        license: "—", source: nil, weights: [],
+        runtime: .init(python: "3.12", requirements: [], worker: "stand_in",
                        loadSteps: [.init("import", "Pretending to load"), .init("warmup", "Warming up")]),
         developer: true)
 
@@ -184,18 +232,16 @@ public struct EngineStore: Sendable {
         folder(package).appendingPathComponent("venv/bin/python")
     }
 
-    /// Its model's folder in Hugging Face's cache, if it has one:
-    /// models--<owner>--<name>, as Hugging Face names it.
-    public func weights(_ package: EnginePackage) -> URL? {
-        guard let repository = package.runtime?.weights else { return nil }
-        return hub.appendingPathComponent("models--" + repository.replacingOccurrences(of: "/", with: "--"),
-                                          isDirectory: true)
+    /// The weights' folder in Hugging Face's cache: models--<owner>--<name>,
+    /// as Hugging Face names it.
+    public func folder(_ weights: EnginePackage.Weights) -> URL {
+        hub.appendingPathComponent("models--" + weights.repository.replacingOccurrences(of: "/", with: "--"),
+                                   isDirectory: true)
     }
 
-    /// Whether its model is in the cache (or it needs none).
-    public func hasWeights(_ package: EnginePackage) -> Bool {
-        guard let weights = weights(package) else { return true }
-        let snapshots = weights.appendingPathComponent("snapshots")
+    /// Whether the weights are in the cache.
+    public func has(_ weights: EnginePackage.Weights) -> Bool {
+        let snapshots = folder(weights).appendingPathComponent("snapshots")
         return !((try? FileManager.default.contentsOfDirectory(atPath: snapshots.path)) ?? []).isEmpty
     }
 
@@ -210,8 +256,8 @@ public struct EngineStore: Sendable {
 
     public enum Installed: Equatable, Sendable {
         case no
-        /// Set up, but by an older app, in another folder, or its model has
-        /// gone from the cache: Set Up again (quick if the model is there).
+        /// Set up, but by an older app or in another folder: Set Up again
+        /// (quick: its weights are kept).
         case stale
         case yes
     }
@@ -219,7 +265,7 @@ public struct EngineStore: Sendable {
     public func installed(_ package: EnginePackage) -> Installed {
         guard let data = try? Data(contentsOf: record(package)),
               let record = try? JSONDecoder().decode(Record.self, from: data) else { return .no }
-        guard FileManager.default.isExecutableFile(atPath: python(package).path), hasWeights(package) else { return .stale }
+        guard FileManager.default.isExecutableFile(atPath: python(package).path) else { return .stale }
         return record.setup == package.setup && record.root == root.path ? .yes : .stale
     }
 
@@ -228,11 +274,10 @@ public struct EngineStore: Sendable {
         try data.write(to: record(package), options: .atomic)
     }
 
-    /// Deletes its environment and setup if `engine`; its model if `model`,
-    /// which other apps may share.
-    public func remove(_ package: EnginePackage, engine: Bool = true, model: Bool = false) throws {
-        var folders = engine ? [folder(package)] : []
-        if model, let weights = weights(package) { folders.append(weights) }
+    /// Deletes its environment and setup if `engine`, and `weights`, which
+    /// other apps may share.
+    public func remove(_ package: EnginePackage, engine: Bool = true, weights: [EnginePackage.Weights] = []) throws {
+        let folders = (engine ? [folder(package)] : []) + weights.map(folder)
         for folder in folders where FileManager.default.fileExists(atPath: folder.path) {
             try FileManager.default.removeItem(at: folder)
         }
@@ -249,13 +294,11 @@ public struct EngineStore: Sendable {
         return total
     }
 
-    /// Its environment and its model.
-    public func size(_ package: EnginePackage) -> Int64 {
-        Self.size(of: folder(package)) + (weights(package).map(Self.size(of:)) ?? 0)
-    }
+    /// Its environment alone: Python and packages, in the app's folder.
+    public func size(_ package: EnginePackage) -> Int64 { Self.size(of: folder(package)) }
 
-    /// Its model alone, in the shared cache.
-    public func modelSize(_ package: EnginePackage) -> Int64 { weights(package).map(Self.size(of:)) ?? 0 }
+    /// The weights on disk, in the shared cache.
+    public func size(_ weights: EnginePackage.Weights) -> Int64 { Self.size(of: folder(weights)) }
 
     /// What a worker runs with. Offline once set up: the weights are here, and
     /// nothing is fetched while the app runs. Downloading (setup), Hugging

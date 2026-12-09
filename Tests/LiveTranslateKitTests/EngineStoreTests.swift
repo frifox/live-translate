@@ -34,7 +34,7 @@ final class EngineStoreTests: XCTestCase {
         let store = EngineStore(root: temp.appendingPathComponent("a"))
         try fakeSetUp(EngineCatalog.testWords, in: store)
         let newer = EnginePackage(id: EngineCatalog.testWords.id, model: .recognition, name: "Test words", detail: "",
-                                  engine: .python, setup: 2, license: "", source: nil, weightsBytes: 0,
+                                  engine: .python, setup: 2, license: "", source: nil, weights: [],
                                   runtime: EngineCatalog.testWords.runtime, developer: true)
         XCTAssertEqual(store.installed(newer), .stale)
     }
@@ -74,30 +74,41 @@ final class EngineStoreTests: XCTestCase {
         XCTAssertEqual(EngineStore.hubCache(["HF_HOME": "/x/hf", "HF_HUB_CACHE": "~/models"]).path, home + "/models")
     }
 
-    func testModelInTheSharedCache() throws {
+    func testWeightsInTheSharedCache() throws {
         let hub = temp.appendingPathComponent("hub")
         let store = EngineStore(root: temp.appendingPathComponent("a"), hub: hub)
-        let package = EngineCatalog.gigaamV4
-        XCTAssertEqual(store.weights(package)?.lastPathComponent, "models--aystream--GigaAM-v4-e2e-rnnt-mlx")
+        let package = EngineCatalog.madlad
+        let small = package.weights("3b")!, large = package.weights("10b")!
+        XCTAssertEqual(package.standardWeights, large)
+        XCTAssertEqual(store.folder(small).lastPathComponent, "models--google--madlad400-3b-mt")
         XCTAssertEqual(store.environment(package, offline: true)["HF_HUB_CACHE"], hub.path)
+        // The engine is installed whatever its weights.
         try fakeSetUp(package, in: store)
-        // Set up, but its model isn't in the cache: Set Up again.
-        XCTAssertEqual(store.installed(package), .stale)
-        let snapshot = store.weights(package)!.appendingPathComponent("snapshots/abc")
-        try FileManager.default.createDirectory(at: snapshot, withIntermediateDirectories: true)
-        FileManager.default.createFile(atPath: snapshot.appendingPathComponent("w").path, contents: Data(count: 10))
         XCTAssertEqual(store.installed(package), .yes)
-        // The model alone: the engine stays, and needs it again.
-        try store.remove(package, engine: false, model: true)
-        XCTAssertFalse(store.hasWeights(package))
-        XCTAssertTrue(FileManager.default.isExecutableFile(atPath: store.python(package).path))
-        XCTAssertEqual(store.installed(package), .stale)
-        try FileManager.default.createDirectory(at: snapshot, withIntermediateDirectories: true)
-        FileManager.default.createFile(atPath: snapshot.appendingPathComponent("w").path, contents: Data(count: 10))
-        // Removing the engine keeps the model; asked, removes it too.
+        XCTAssertFalse(store.has(small))
+        for weights in [small, large] {
+            let snapshot = store.folder(weights).appendingPathComponent("snapshots/abc")
+            try FileManager.default.createDirectory(at: snapshot, withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: snapshot.appendingPathComponent("w").path, contents: Data(count: 10))
+        }
+        XCTAssertTrue(store.has(small) && store.has(large))
+        // One set of weights alone: the engine and the others stay.
+        try store.remove(package, engine: false, weights: [small])
+        XCTAssertFalse(store.has(small))
+        XCTAssertTrue(store.has(large))
+        XCTAssertEqual(store.installed(package), .yes)
+        // Removing the engine keeps the weights; asked, removes them too.
         try store.remove(package)
-        XCTAssertTrue(store.hasWeights(package))
-        try store.remove(package, model: true)
-        XCTAssertFalse(store.hasWeights(package))
+        XCTAssertEqual(store.installed(package), .no)
+        XCTAssertTrue(store.has(large))
+        try store.remove(package, weights: [large])
+        XCTAssertFalse(store.has(large))
+    }
+
+    func testSetupStepsInstallTheEngineOnlyWhenAsked() {
+        let package = EngineCatalog.madlad
+        XCTAssertEqual(EngineSetup.steps(package), [.python, .packages])
+        XCTAssertEqual(EngineSetup.steps(package, weights: package.weights[0]), [.python, .packages, .weights])
+        XCTAssertEqual(EngineSetup.steps(package, environment: false, weights: package.weights[0]), [.weights])
     }
 }

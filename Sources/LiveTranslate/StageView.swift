@@ -406,7 +406,7 @@ private struct WeightsRow: View {
                     if engines.isLoaded(package, weights) { Badge(text: "Loaded", tint: .appGreen) }
                 }
                 HStack(spacing: 14) {
-                    Label(has ? PackageCard.size(engines.size(weights)) : weights.size, systemImage: "cube")
+                    Label(has ? PackageCard.size(engines.size(weights)) : weights.size, systemImage: "internaldrive")
                         .help(has ? "In Hugging Face's cache" : "To download on Install")
                     Label(weights.memorySize ?? "—", systemImage: "memorychip")
                         .help(weights.memorySize.map { "About \($0) of GPU memory while it runs" } ?? "")

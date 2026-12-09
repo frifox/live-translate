@@ -69,10 +69,14 @@ public struct EnginePackage: Identifiable, Hashable, Sendable {
 
     public var available: Bool { runtime != nil }
 
-    /// "1,410 MB": always in MB, to compare engines at a glance; nil for none.
+    /// "946 MB", or "1.4 GB" over 1000 MB; nil for none.
     public var memorySize: String? {
         guard memoryBytes > 0 else { return nil }
-        return (Double(memoryBytes) / 1_000_000).formatted(.number.precision(.fractionLength(0))) + " MB"
+        let megabytes = Double(memoryBytes) / 1_000_000
+        if megabytes > 1000 {
+            return (megabytes / 1000).formatted(.number.precision(.fractionLength(0...1))) + " GB"
+        }
+        return megabytes.formatted(.number.precision(.fractionLength(0))) + " MB"
     }
 
     /// "476 MB", "21 GB".

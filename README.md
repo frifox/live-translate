@@ -60,4 +60,6 @@ open "dist/Live Translate.app"
 swift test
 ```
 
-Build with `build/make-app.sh` rather than `swift run`, so the app gets the current macOS look. To make a notarized release, copy `build/signing.env.example` to `build/signing.env`, fill it in, and run `build/make-app.sh --notarize`.
+Build with `build/make-app.sh` rather than `swift run`, so the app gets the current macOS look. To make a notarized build on your Mac, copy `build/signing.env.example` to `build/signing.env`, fill it in, and run `build/make-app.sh --notarize`.
+
+To publish a release, push a tag named after the day, such as `git tag 2026-12-09 && git push origin 2026-12-09`. GitHub then builds, signs and notarizes the app and attaches it to a release. The repository needs the five secrets listed at the top of `.github/workflows/release.yml`.

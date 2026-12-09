@@ -9,8 +9,12 @@
 # Keychain (the Hugging Face token) and the microphone permission don't ask
 # again after each one; ad-hoc, every build is new to them. With --notarize it is signed
 # with a Developer ID, sent to Apple for notarization, and has the ticket
-# stapled to it. That needs APPLE_IDENTITY and NOTARY_PROFILE, from the
-# environment or signing.env beside this script (see signing.env.example).
+# stapled to it. That needs APPLE_IDENTITY, and for notarytool either
+# NOTARY_PROFILE (a keychain profile, on your Mac) or an App Store Connect API
+# key: NOTARY_KEY (the .p8 file), NOTARY_KEY_ID and NOTARY_ISSUER_ID (as the
+# GitHub release workflow does). Each comes from the environment or signing.env
+# beside this script (see signing.env.example). VERSION, if set, is the app's
+# version (CFBundleShortVersionString and CFBundleVersion).
 #
 # The app sets its engines up itself, on a Mac with nothing installed: it
 # carries uv (Contents/Helpers/uv), which downloads a standalone Python and
@@ -48,10 +52,23 @@ if [ -z "$dev_identity" ]; then
         sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) "Apple Development: .*/\1/p' | head -1)
 fi
 profile=$(setting NOTARY_PROFILE)
-if [ -n "$notarize" ] && { [ -z "$identity" ] || [ -z "$profile" ]; }; then
-    echo "ERROR: --notarize needs APPLE_IDENTITY and NOTARY_PROFILE in $here/signing.env" >&2
+key=$(setting NOTARY_KEY)
+key_id=$(setting NOTARY_KEY_ID)
+issuer=$(setting NOTARY_ISSUER_ID)
+if [ -n "$notarize" ] && { [ -z "$identity" ] ||
+    { [ -z "$profile" ] && { [ -z "$key" ] || [ -z "$key_id" ] || [ -z "$issuer" ]; }; }; }; then
+    echo "ERROR: --notarize needs APPLE_IDENTITY, and NOTARY_PROFILE or NOTARY_KEY," \
+        "NOTARY_KEY_ID and NOTARY_ISSUER_ID (environment or $here/signing.env)" >&2
     exit 1
 fi
+# notary COMMAND ...: notarytool, signed in with the API key if there is one.
+notary() {
+    if [ -n "$key" ]; then
+        xcrun notarytool "$@" --key "$key" --key-id "$key_id" --issuer "$issuer"
+    else
+        xcrun notarytool "$@" --keychain-profile "$profile"
+    fi
+}
 
 # SwiftPM stamps the minimum version as the SDK too, and macOS then gives the
 # app its old look, without Liquid Glass. Say which SDK it really is.
@@ -70,6 +87,10 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin/LiveTranslate" "$app/Contents/MacOS/LiveTranslate"
 strip "$app/Contents/MacOS/LiveTranslate"
 cp "$here/Info.plist" "$app/Contents/"
+if [ -n "${VERSION:-}" ]; then
+    plutil -replace CFBundleShortVersionString -string "$VERSION" "$app/Contents/Info.plist"
+    plutil -replace CFBundleVersion -string "$VERSION" "$app/Contents/Info.plist"
+fi
 cp "$here/AppIcon.icns" "$app/Contents/Resources/"
 mkdir -p "$app/Contents/Resources/python/engines" "$app/Contents/Helpers"
 cp "$pkg/python/worker.py" "$app/Contents/Resources/python/"
@@ -104,13 +125,12 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 ditto -c -k --keepParent "$app" "$work/app.zip"
 echo "notarizing (this takes a few minutes)..."
-xcrun notarytool submit "$work/app.zip" --keychain-profile "$profile" --wait \
-    --output-format json >"$work/result.json" || true
+notary submit "$work/app.zip" --wait --timeout 2h --output-format json >"$work/result.json" || true
 status=$(plutil -extract status raw "$work/result.json" 2>/dev/null || true)
 if [ "$status" != Accepted ]; then
     cat "$work/result.json" >&2
     id=$(plutil -extract id raw "$work/result.json" 2>/dev/null || true)
-    [ -z "$id" ] || xcrun notarytool log "$id" --keychain-profile "$profile" >&2
+    [ -z "$id" ] || notary log "$id" >&2
     echo "ERROR: notarization failed" >&2
     exit 1
 fi

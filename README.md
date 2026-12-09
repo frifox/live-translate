@@ -70,7 +70,7 @@ The main window is the **Live** page:
 **Settings** is a window of its own, with a sidebar:
 
 - **General**: App Start (the stages whose engines load when the app opens:
-  Caption and Translate unless set), captions, **Files** (where
+  Caption and Translate unless set), **Files** (where
   everything the engines need is saved, default
   `~/Library/Application Support/LiveTranslate`; Show in Finder, move it), and
   Development (Demo mode, Show test engines).

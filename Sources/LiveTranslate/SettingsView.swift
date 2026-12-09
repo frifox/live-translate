@@ -15,7 +15,6 @@ struct SettingsView: View {
             switch tab {
             case .general:
                 AppStartSettings()
-                CaptionSettings()
                 DevelopmentSettings()
             case .huggingFace:
                 HuggingFaceSettings()
@@ -106,18 +105,6 @@ private struct LoadAtStartBox: View {
             .toggleStyle(.checkbox)
             .handCursor()
             .help("Load \(stage.rawValue)'s engine when the app opens")
-    }
-}
-
-private struct CaptionSettings: View {
-    @AppStorage(SettingKey.showPending) private var showPending = true
-
-    var body: some View {
-        SettingsSection(symbol: "captions.bubble", title: "Captions") {
-            SettingRow(name: "Show unfinished text", detail: "The sentence being spoken, under the finished ones") {
-                Toggle("Show unfinished text", isOn: $showPending).labelsHidden().toggleStyle(GreenSwitch())
-            }
-        }
     }
 }
 

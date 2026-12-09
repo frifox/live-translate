@@ -289,7 +289,7 @@ private struct PackageCard: View {
                 if onDisk {
                     // Its own size on disk, in the subtitle's place.
                     Button { NSWorkspace.shared.open(folder) } label: {
-                        Label("\(Self.size(engines.size(package))) Engine", systemImage: "internaldrive")
+                        Label(Self.size(engines.size(package)), systemImage: "internaldrive")
                             .labelStyle(.titleAndIcon)
                     }
                     .buttonStyle(.plain)

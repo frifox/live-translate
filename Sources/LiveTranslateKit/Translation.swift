@@ -64,12 +64,16 @@ public struct TranslationAdapter: Sendable {
     public var short: Bool
     /// translation.repetition: runs of a repeated word or phrase collapsed.
     public var repetition: Bool
+    /// translation.verse: a verse number the model added, removed.
+    public var verses: Bool
 
-    public init(engine: any TranslationEngine, splits: Bool = true, short: Bool = true, repetition: Bool = true) {
+    public init(engine: any TranslationEngine, splits: Bool = true, short: Bool = true, repetition: Bool = true,
+                verses: Bool = true) {
         self.engine = engine
         self.splits = splits
         self.short = short
         self.repetition = repetition
+        self.verses = verses
     }
 
     /// `text` in `language` (MADLAD's tag: "en"). `partial` gets the
@@ -86,11 +90,16 @@ public struct TranslationAdapter: Sendable {
             var pieces = ""
             for try await piece in engine.translate(sentence, to: language) {
                 pieces += piece
-                partial((done + [pieces]).joined(separator: " "))
+                // A number alone may be a verse number about to go: held back
+                // until the word after it shows.
+                let shown = verses && pieces.allSatisfy({ $0.isNumber || $0.isWhitespace }) ? ""
+                    : verses ? Self.withoutVerseNumber(pieces, source: sentence) : pieces
+                partial((done + [shown]).joined(separator: " "))
             }
             // A cancelled stream just ends: its text is only some of it.
             try Task.checkCancellation()
-            let translated = pieces.trimmingCharacters(in: .whitespacesAndNewlines)
+            var translated = pieces.trimmingCharacters(in: .whitespacesAndNewlines)
+            if verses { translated = Self.withoutVerseNumber(translated, source: sentence) }
             done.append(repetition ? TextClean.collapseRepeats(translated) : translated)
         }
         return done.filter { !$0.isEmpty }.joined(separator: " ")
@@ -114,6 +123,23 @@ public struct TranslationAdapter: Sendable {
     }
 
     private static let sentenceEnd = try! NSRegularExpression(pattern: #"([.!?…])\s+"#)
+
+    /// `translation` without a number it starts with, before a capital
+    /// letter, that `source` doesn't have: a Bible verse number ("20 Many
+    /// of the Jews…"), which MADLAD writes when a sentence matches a verse
+    /// it learned from a numbered Bible. A number spoken ("2 других") is in
+    /// the source; one counting what follows ("20 people") is lowercase.
+    public static func withoutVerseNumber(_ translation: String, source: String) -> String {
+        let range = NSRange(translation.startIndex..., in: translation)
+        guard let match = verseNumber.firstMatch(in: translation, range: range),
+              let number = Range(match.range(at: 1), in: translation),
+              let rest = Range(match.range, in: translation) else { return translation }
+        let numbers = source.split(whereSeparator: { !$0.isNumber }).map(String.init)
+        guard !numbers.contains(String(translation[number])) else { return translation }
+        return String(translation[rest.upperBound...])
+    }
+
+    private static let verseNumber = try! NSRegularExpression(pattern: #"^\s*(\d{1,3})\s+(?=\p{Lu})"#)
 
     /// One- and two-word replies are what translation models handle worst:
     /// given «Аминь.» alone, a model may invent a sentence. These are

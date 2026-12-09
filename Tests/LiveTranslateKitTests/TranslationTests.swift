@@ -25,6 +25,19 @@ private final class EchoTranslator: TranslationEngine, @unchecked Sendable {
     }
 }
 
+/// Gives "20 Many of the Jews", one word per piece, as MADLAD did.
+private final class TranslatorWithoutTag: TranslationEngine, @unchecked Sendable {
+    let kind = EngineKind.python
+    func load(progress: @escaping @Sendable (LoadProgress) -> Void) async throws {}
+    func unload() async {}
+    func translate(_ text: String, to language: String) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream { continuation in
+            for word in ["20 ", "Many ", "of ", "the ", "Jews"] { continuation.yield(word) }
+            continuation.finish()
+        }
+    }
+}
+
 private final class Pieces: @unchecked Sendable {
     let lock = NSLock()
     var all: [String] = []
@@ -71,6 +84,32 @@ struct TranslationTests {
         #expect(try await TranslationAdapter(engine: engine).translate("И сказал.", to: "en") == "[en] and he said")
         #expect(try await TranslationAdapter(engine: engine, repetition: false).translate("И сказал.", to: "en")
             == "[en] and and and and and he said")
+    }
+
+    @Test func removesAnAddedVerseNumber() {
+        let source = "Эту надпись читали многие из иудеев."
+        #expect(TranslationAdapter.withoutVerseNumber("20 Many of the Jews read this inscription.", source: source)
+            == "Many of the Jews read this inscription.")
+        // Spoken, or counting what follows: kept.
+        #expect(TranslationAdapter.withoutVerseNumber("2 others were crucified.", source: "2 других распяли.")
+            == "2 others were crucified.")
+        #expect(TranslationAdapter.withoutVerseNumber("2 Others came.", source: "Пришли 2 других.")
+            == "2 Others came.")
+        #expect(TranslationAdapter.withoutVerseNumber("20 people came.", source: "Пришли двадцать человек.")
+            == "20 people came.")
+        #expect(TranslationAdapter.withoutVerseNumber("Many came.", source: source) == "Many came.")
+    }
+
+    @Test func verseNumbersNeverShow() async throws {
+        let bare = TranslatorWithoutTag()
+        let shown = Pieces()
+        let clean = try await TranslationAdapter(engine: bare).translate("Многие из иудеев.", to: "en") {
+            shown.add($0)
+        }
+        #expect(clean == "Many of the Jews")
+        #expect(!shown.all.contains { $0.contains("20") })
+        #expect(try await TranslationAdapter(engine: bare, verses: false).translate("Многие из иудеев.", to: "en")
+            == "20 Many of the Jews")
     }
 
     @Test func givesTheTranslationSoFar() async throws {

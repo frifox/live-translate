@@ -339,7 +339,8 @@ final class Session {
             Patches.named(id).map { $0.package != package.id || switches.isOn($0) } ?? true
         }
         let adapter = TranslationAdapter(engine: translator, splits: on("translation.split"),
-                                         short: on("translation.short"), repetition: on("translation.repetition"))
+                                         short: on("translation.short"), repetition: on("translation.repetition"),
+                                         verses: on("translation.verse"))
         do {
             for await id in queue {
                 guard let source = lines.first(where: { $0.id == id })?.source else { continue }

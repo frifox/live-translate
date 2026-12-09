@@ -70,6 +70,8 @@ public enum Patches {
             "Translates one sentence at a time: long input drops or invents text"),
         Patch("translation.short", EngineCatalog.madlad, "Short replies",
             "Fixed translations for short replies it would turn into an invented sentence"),
+        Patch("translation.verse", EngineCatalog.madlad, "Verse numbers",
+            "Removes a Bible verse number it adds to a sentence that matches a verse", cause: .model),
         // GigaAM-v4
         Patch("recognition.words", EngineCatalog.gigaamV4, "Word timing",
             "Turns tokens into words with times"),

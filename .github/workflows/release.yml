@@ -1,6 +1,8 @@
 # Builds Live Translate.app, signs it with the Developer ID certificate,
 # notarizes and staples it, and publishes it as a GitHub release:
-# LiveTranslate-<tag>-arm64.zip, with "Live Translate.app" inside.
+# LiveTranslate-arm64.zip, with "Live Translate.app" inside: the same name in
+# every release, so releases/latest/download/LiveTranslate-arm64.zip is always
+# the newest.
 #
 # Release with a tag named after the day (YYYY-MM-DD, or YYYY-MM-DD.2 for a
 # second one that day):
@@ -49,7 +51,7 @@ jobs:
           fi
           echo "TAG=$tag" >> "$GITHUB_ENV"
           echo "VERSION=${tag//-/.}" >> "$GITHUB_ENV"
-          echo "ZIP=LiveTranslate-$tag-arm64.zip" >> "$GITHUB_ENV"
+          echo "ZIP=LiveTranslate-arm64.zip" >> "$GITHUB_ENV"
           xcodebuild -version
           xcrun --sdk macosx --show-sdk-version
 

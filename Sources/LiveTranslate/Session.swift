@@ -370,8 +370,9 @@ final class Session {
         translateStarting = false
         markInUse()
         let switches = PatchSwitches(defaults: defaults)
+        // A patch is on if it is one of this engine's and switched on.
         let on = { (id: String) in
-            Patches.named(id).map { $0.package != package.id || switches.isOn($0) } ?? true
+            Patches.named(id).map { $0.applies(to: package) && switches.isOn($0) } ?? false
         }
         let adapter = TranslationAdapter(engine: translator, splits: on("translation.split"),
                                          short: on("translation.short"), repetition: on("translation.repetition"),

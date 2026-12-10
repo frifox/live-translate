@@ -178,6 +178,51 @@ public enum EngineCatalog {
                                    .init("warmup", "Warming up")]),
         developer: false)
 
+    /// Google's TranslateGemma (Gemma 3 tuned for translation) as
+    /// mlx-community converted it, 4-bit, run by mlx-lm with the model's own
+    /// prompt. Memory measured on MLX (MEASURED).
+    public static let translateGemma = EnginePackage(
+        id: "translategemma", model: .translation, name: "TranslateGemma",
+        detail: "Translation, 4-bit, on MLX", engine: .python, acceleration: .mlx, setup: 1,
+        license: "Gemma", source: URL(string: "https://huggingface.co/collections/google/translategemma"),
+        weights: [
+            .init("12b-4bit", "12B", detail: "12 billion parameters, 4-bit",
+                  repository: "mlx-community/translategemma-12b-it-4bit", bytes: 6_659_048_097,
+                  memoryBytes: 7_700_000_000, standard: true),
+            .init("27b-4bit", "27B", detail: "27 billion parameters, 4-bit: slower, more accurate",
+                  repository: "mlx-community/translategemma-27b-it-4bit", bytes: 15_234_345_971,
+                  memoryBytes: 17_500_000_000),
+        ],
+        runtime: .init(python: "3.12",
+                       requirements: ["mlx-lm==0.32.2", "mlx==0.32.5", "transformers==5.27.0"],
+                       worker: "translategemma",
+                       loadSteps: [.init("import", "Loading MLX"),
+                                   .init("weights", "Reading the model into memory"),
+                                   .init("warmup", "Warming up")]),
+        developer: false)
+
+    /// Tencent's HY-MT1.5 7B as mlx-community converted it, run by mlx-lm
+    /// with the model card's prompts. Memory measured on MLX (MEASURED).
+    public static let hyMT = EnginePackage(
+        id: "hy-mt1.5-7b", model: .translation, name: "HY-MT1.5",
+        detail: "Translation, 7B parameters, on MLX", engine: .python, acceleration: .mlx, setup: 1,
+        license: "Tencent HY Community", source: URL(string: "https://huggingface.co/tencent/HY-MT1.5-7B"),
+        weights: [
+            .init("7b-8bit", "7B 8-bit", detail: "8-bit: as accurate as the original",
+                  repository: "mlx-community/HY-MT1.5-7B-8bit", bytes: 7_990_455_161,
+                  memoryBytes: 9_200_000_000, standard: true),
+            .init("7b-4bit", "7B 4-bit", detail: "4-bit: half the memory, a little less accurate",
+                  repository: "mlx-community/HY-MT1.5-7B-4bit", bytes: 4_238_295_904,
+                  memoryBytes: 4_900_000_000),
+        ],
+        runtime: .init(python: "3.12",
+                       requirements: ["mlx-lm==0.32.2", "mlx==0.32.5", "transformers==5.27.0"],
+                       worker: "hy_mt",
+                       loadSteps: [.init("import", "Loading MLX"),
+                                   .init("weights", "Reading the model into memory"),
+                                   .init("warmup", "Warming up")]),
+        developer: false)
+
     /// Qwen's Base model converted to MLX, speaking in cloned voices, as the
     /// Python app ran it, on
     /// mlx-audio's release (the commit that app pinned won't install: uv
@@ -208,7 +253,7 @@ public enum EngineCatalog {
                        loadSteps: [.init("import", "Pretending to load"), .init("warmup", "Warming up")]),
         developer: true)
 
-    public static let all = [gigaamV4, testWords, madlad, qwen3TTS]
+    public static let all = [gigaamV4, testWords, madlad, translateGemma, hyMT, qwen3TTS]
 
     public static func of(_ model: Model) -> [EnginePackage] { all.filter { $0.model == model } }
 

@@ -26,6 +26,9 @@ public struct Patch: Identifiable, Hashable, Sendable {
     public let id: String
     /// The engine package it belongs to: a new model starts with none.
     public let package: String
+    /// Other packages it applies to as well, with the same switch: the
+    /// translation patches that aren't about MADLAD alone.
+    public let also: [String]
     public let name: String
     /// What goes wrong without it.
     public let purpose: String
@@ -62,15 +65,19 @@ public struct Patch: Identifiable, Hashable, Sendable {
     }
 
     public init(_ id: String, _ package: EnginePackage, _ name: String, _ purpose: String, cause: PatchCause = .unchecked,
-                standard: Bool = true, amount: Amount? = nil) {
+                standard: Bool = true, amount: Amount? = nil, also: [EnginePackage] = []) {
         self.id = id
         self.package = package.id
+        self.also = also.map(\.id)
         self.name = name
         self.purpose = purpose
         self.cause = cause
         self.standard = standard
         self.amount = amount
     }
+
+    /// Whether it is one of `package`'s patches.
+    public func applies(to package: EnginePackage) -> Bool { self.package == package.id || also.contains(package.id) }
 }
 
 /// Today's patches, by the engine package they belong to (from the Python app's
@@ -94,22 +101,23 @@ public enum Patches {
             "How the voice-cloning prompt is built from the reference clip"),
         Patch("voice.numbers", EngineCatalog.qwen3TTS, "Number spelling",
             "Spells numbers out so they are read correctly"),
-        // MADLAD-400-10B
+        // MADLAD-400-10B, and the other translators where they apply
         Patch("translation.glossary", EngineCatalog.madlad, "Glossary",
-            "Replaces words it keeps getting wrong, such as \"Allah\" for «Бог», with the words wanted"),
+            "Replaces words it keeps getting wrong, such as \"Allah\" for «Бог», with the words wanted",
+            also: translators),
         Patch("translation.repetition", EngineCatalog.madlad, "Repetition guard",
-            "Stops output that repeats itself"),
+            "Stops output that repeats itself", also: translators),
         Patch("translation.split", EngineCatalog.madlad, "Sentence splitting",
-            "Translates one sentence at a time: long input drops or invents text"),
+            "Translates one sentence at a time: long input drops or invents text", also: translators),
         Patch("translation.short", EngineCatalog.madlad, "Short replies",
-            "Fixed translations for short replies it would turn into an invented sentence"),
+            "Fixed translations for short replies it would turn into an invented sentence", also: translators),
         Patch("translation.verse", EngineCatalog.madlad, "Verse numbers",
             "Removes a Bible verse number it adds to a sentence that matches a verse", cause: .model),
         Patch("translation.context", EngineCatalog.madlad, "Sentences before",
-            "Feeds translation model sentence along with sentence before it, so MADLAD has more context.",
+            "Feeds translation model sentence along with sentence before it, so it has more context.",
             standard: false,
             amount: .init(key: "patch.translation.context.sentences", unit: ("sentence", "sentences"),
-                          range: 1 ... 5, standard: 1)),
+                          range: 1 ... 5, standard: 1), also: translators),
         // GigaAM-v4
         Patch("recognition.words", EngineCatalog.gigaamV4, "Word timing",
             "Turns tokens into words with times"),
@@ -117,7 +125,11 @@ public enum Patches {
             "Cleaning specific to its output; carried over from v3 only if v4 needs it"),
     ]
 
-    public static func of(_ package: EnginePackage) -> [Patch] { all.filter { $0.package == package.id } }
+    /// The translators other than MADLAD that share its general patches (all
+    /// but Verse numbers, which is about MADLAD's training).
+    static let translators = [EngineCatalog.translateGemma, EngineCatalog.hyMT]
+
+    public static func of(_ package: EnginePackage) -> [Patch] { all.filter { $0.applies(to: package) } }
 
     public static func named(_ id: String) -> Patch? { all.first { $0.id == id } }
 }

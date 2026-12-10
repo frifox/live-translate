@@ -1,16 +1,16 @@
 # Live Translate
 
-Live Translate is designed to translate Russian to English and play translated audio live. Built for MacOS on Applie Silicon (Macs with M1+ series CPUs).
+Live Translate is designed to translate Russian to English and play translated audio live. Built for MacOS on Apple Silicon (Macs with M1+ series CPUs).
 
 ![Live Translate screenshot](docs/screenshot.png)
 
-## Requirement
+## Requirements
 - MacOS on Apple Silicon (M1 or newer)
 - 32 GB of memory and about 50 GB of free disk space for the standard models. Smaller models are available and may fit on smaller systems.
 - Internet for initial setup. After models are downloaded - internet is no longer needed.
 
 ## How to install
-- Download latest release: **[Live Translate-arm64.zip](https://github.com/frifox/live-translate/releases/latest/download/LiveTranslate-arm64.zip)**
+- Download latest release: **[LiveTranslate-arm64.zip](https://github.com/frifox/live-translate/releases/latest/download/LiveTranslate-arm64.zip)**
 - Unzip it and move **Live Translate** to your Applications folder
 
 ## Initial setup

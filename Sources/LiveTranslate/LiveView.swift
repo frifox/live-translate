@@ -1544,12 +1544,10 @@ private struct DeviceMenu: View {
 
     /// The device's name, brighter under the pointer or while open.
     private var label: some View {
-        Label {
-            Text(current)
-        } icon: {
+        HStack(spacing: 3) {
             Image(systemName: title == "Input" ? "mic" : "speaker.wave.2")
+            Text(current)
         }
-            .labelStyle(.titleAndIcon)
             .font(.callout)
             .foregroundStyle(hovering || open ? .primary : .secondary)
             .lineLimit(1)

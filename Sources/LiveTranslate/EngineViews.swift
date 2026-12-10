@@ -95,7 +95,7 @@ private struct EngineList: View {
             HStack {
                 ConsoleToggle(stage: stage)
                 Spacer()
-                Button("Manage Engines…") { settings(.general) }
+                Button("Config") { settings(.general) }
                     .glassButton()
             }
         }

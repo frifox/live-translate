@@ -7,12 +7,12 @@ import SwiftUI
 /// shift the window. Its second tab is Hugging Face: the token, and where
 /// the files are.
 struct SettingsView: View {
-    private enum Tab { case general, huggingFace }
-    @State private var tab = Tab.general
+    @Environment(Navigation.self) private var navigation
 
     var body: some View {
+        @Bindable var navigation = navigation
         CardPage {
-            switch tab {
+            switch navigation.generalTab {
             case .general:
                 AppStartSettings()
                 DevelopmentSettings()
@@ -21,12 +21,12 @@ struct SettingsView: View {
                 StorageSettings()
             }
         }
-        .id(tab)
+        .id(navigation.generalTab)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Picker("Tab", selection: $tab) {
-                    Text("General").tag(Tab.general)
-                    Text("Hugging Face").tag(Tab.huggingFace)
+                Picker("Tab", selection: $navigation.generalTab) {
+                    Text("General").tag(GeneralTab.general)
+                    Text("Hugging Face").tag(GeneralTab.huggingFace)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()

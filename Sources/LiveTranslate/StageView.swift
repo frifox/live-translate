@@ -397,7 +397,7 @@ private struct TokenPrompt: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
-            Button("Add a Token…") { navigation.page = .general }
+            Button("Add a Token…") { navigation.show(.huggingFace) }
                 .glassButton(prominent: true)
         }
         .padding(12)

@@ -54,15 +54,25 @@ enum StageTab: Hashable, Identifiable {
     }
 }
 
+/// The General page's tabs.
+enum GeneralTab { case general, huggingFace }
+
 /// What the Settings window shows, shared with the menus.
 @MainActor @Observable
 final class Navigation {
     var page = Page.stage(.caption)
     /// The tab each stage's page is on, kept while the app runs.
     var tabs: [Stage: StageTab] = [:]
+    /// The General page's tab.
+    var generalTab = GeneralTab.general
 
     func tab(_ stage: Stage) -> Binding<StageTab> {
         Binding { self.tabs[stage] ?? .general } set: { self.tabs[stage] = $0 }
+    }
+
+    func show(_ tab: GeneralTab) {
+        generalTab = tab
+        page = .general
     }
 
     func show(_ stage: Stage, _ tab: StageTab) {

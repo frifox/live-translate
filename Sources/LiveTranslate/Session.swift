@@ -190,7 +190,13 @@ final class Session {
         let was = listening
         if on { stages.formUnion(all[...index]) } else { stages.subtract(all[index...]) }
         if !isOn(.voice) { outputLevel = 0 }
-        if !on { markInUse() }
+        if !on {
+            markInUse()
+            // A stopped stage's engine, if still waiting its turn, isn't loaded.
+            for stopped in all[index...] {
+                if let package = engines.chosen(stopped.model) { engines.cancelWaiting(package) }
+            }
+        }
         if listening && !was { begin() }
         if !listening && was { end() }
         if isOn(.translate) && translating == nil && !demo { beginTranslating() }
@@ -415,11 +421,12 @@ final class Session {
     /// loaded (with the stages before it, as its Start does).
     func loadAtStart() async {
         guard !demo else { return }
+        // All at once: each stage's button shows "Waiting…" until its engine's
+        // turn to load (Caption's first, then Translate's, then Voice's).
         for stage in Stage.allCases {
             let key = SettingKey.loadAtStart(stage)
             let on = defaults.object(forKey: key) as? Bool ?? SettingKey.loadsAtStartByDefault(stage)
             guard on, let package = engines.chosen(stage.model), engines.isSetUp(package) else { continue }
-            guard await engines.load(package) else { continue }
             if !isOn(stage) && canStart(stage) { set(stage, on: true) }
         }
     }

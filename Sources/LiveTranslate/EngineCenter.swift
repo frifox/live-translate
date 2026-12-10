@@ -86,6 +86,12 @@ final class EngineCenter {
     private(set) var activities: [String: Activity] = [:]
     private var setups: [String: Task<Void, Never>] = [:]
     private var loading: [String: Task<Bool, Never>] = [:]
+    /// Packages waiting for their turn to load: one loads at a time, so
+    /// each is quicker and its bar true. Next is the earliest stage's
+    /// (caption, translation, voice), then the first to ask.
+    private(set) var waiting: Set<String> = []
+    private var loadRunning = false
+    private var turns: [(id: String, rank: Int, go: CheckedContinuation<Bool, Never>)] = []
     private var loaded: [String: any WorkerEngine] = [:]
     private var errors: [String: String] = [:]
     /// What each worker has written (stderr), from its load on: the last
@@ -401,7 +407,51 @@ final class EngineCenter {
     func load(_ package: EnginePackage) async -> Bool {
         if loaded[package.id] != nil { return true }
         if let running = loading[package.id] { return await running.value }
-        guard isSetUp(package), let runtime = package.runtime else { return false }
+        guard isSetUp(package), package.runtime != nil else { return false }
+        let task = Task<Bool, Never> {
+            guard await turn(package) else { return false }
+            defer { nextTurn() }
+            return await loadNow(package)
+        }
+        loading[package.id] = task
+        let done = await task.value
+        loading[package.id] = nil
+        return done
+    }
+
+    func isWaiting(_ package: EnginePackage) -> Bool { waiting.contains(package.id) }
+
+    /// Waits until no other package loads and none before it in line:
+    /// false if its wait is called off (cancelWaiting).
+    private func turn(_ package: EnginePackage) async -> Bool {
+        guard loadRunning else {
+            loadRunning = true
+            return true
+        }
+        waiting.insert(package.id)
+        let rank = Model.allCases.firstIndex(of: package.model) ?? Model.allCases.count
+        let go = await withCheckedContinuation { turns.append((package.id, rank, $0)) }
+        waiting.remove(package.id)
+        return go
+    }
+
+    /// `package` no longer waits to load: its stage was stopped first.
+    func cancelWaiting(_ package: EnginePackage) {
+        guard let index = turns.firstIndex(where: { $0.id == package.id }) else { return }
+        turns.remove(at: index).go.resume(returning: false)
+    }
+
+    /// The next in line loads: the earliest stage's, the first to ask among equals.
+    private func nextTurn() {
+        guard let next = turns.indices.min(by: { turns[$0].rank < turns[$1].rank }) else {
+            loadRunning = false
+            return
+        }
+        turns.remove(at: next).go.resume(returning: true)
+    }
+
+    private func loadNow(_ package: EnginePackage) async -> Bool {
+        guard let runtime = package.runtime else { return false }
         let weights = weights(package)
         for other in EngineCatalog.of(package.model) where other != package && loaded[other.id] != nil {
             await unload(other)
@@ -433,31 +483,25 @@ final class EngineCenter {
         }
         sink.yield(.line("$ python worker.py \(runtime.worker)"))
         console.yield("$ python worker.py \(runtime.worker)")
-        let task = Task<Bool, Never> {
-            var failure: Error?
-            do {
-                try await engine.load { progress in
-                    if let step = progress.step { sink.yield(.begin(step)) }
-                }
-            } catch {
-                failure = error
+        var failure: Error?
+        do {
+            try await engine.load { progress in
+                if let step = progress.step { sink.yield(.begin(step)) }
             }
-            sink.finish()
-            try? await Task.sleep(for: .milliseconds(100))
-            if let failure {
-                await engine.unload()
-                errors[package.id] = failure.localizedDescription
-            } else {
-                loaded[package.id] = engine
-                loadedWeights[package.id] = weights?.id
-            }
-            end(package, activity.id, error: failure)
-            return failure == nil
+        } catch {
+            failure = error
         }
-        loading[package.id] = task
-        let done = await task.value
-        loading[package.id] = nil
-        return done
+        sink.finish()
+        try? await Task.sleep(for: .milliseconds(100))
+        if let failure {
+            await engine.unload()
+            errors[package.id] = failure.localizedDescription
+        } else {
+            loaded[package.id] = engine
+            loadedWeights[package.id] = weights?.id
+        }
+        end(package, activity.id, error: failure)
+        return failure == nil
     }
 
     func unload(_ package: EnginePackage) async {

@@ -1420,27 +1420,34 @@ struct StageButton: View {
         Group { button(key) }.fixedSize()
     }
 
-    /// The load of an engine this stage needs (every stage starts with
-    /// Caption), while one runs: the earliest stage's first.
+    /// This stage's own engine loading, while it does.
     private var loading: Activity? {
-        Stage.allCases.prefix(through: Stage.allCases.firstIndex(of: stage)!).lazy.compactMap { stage in
-            guard let package = session.engines.chosen(stage.model),
-                  let activity = session.engines.activity(package), activity.kind == .load, activity.running
-            else { return nil }
-            return activity
-        }.first
+        guard let package = session.engines.chosen(stage.model),
+              let activity = session.engines.activity(package), activity.kind == .load, activity.running
+        else { return nil }
+        return activity
+    }
+
+    /// Started, but waiting on another engine: its own waiting its turn to
+    /// load, or a stage before it still starting.
+    private var waiting: Bool {
+        if let package = session.engines.chosen(stage.model), session.engines.isWaiting(package) { return true }
+        return Stage.allCases.prefix(while: { $0 != stage }).contains { session.isStarting($0) }
     }
 
     @ViewBuilder
     private func button(_ key: String) -> some View {
         if session.isStarting(stage) {
-            // Started, not running yet: in amber, how far the engine has
-            // loaded, then a spinner while macOS asks for the microphone.
+            // Started, not running yet: in amber, how far its own engine has
+            // loaded, "Waiting…" while another loads first, then a spinner
+            // while macOS asks for the microphone.
             TimelineView(.periodic(from: .now, by: 0.25)) { context in
                 Button { session.set(stage, on: false) } label: {
                     Group {
                         if let loading {
                             Text("\(Int(loading.progress(at: context.date) * 100))%").monospacedDigit()
+                        } else if waiting {
+                            Text("Waiting…")
                         } else {
                             ProgressView().controlSize(.small).tint(.white)
                         }
@@ -1451,7 +1458,8 @@ struct StageButton: View {
                 .accessibilityLabel("Starting, stop")
             }
             .help(loading.map { "Loading \($0.package.name): \($0.current?.title ?? "starting"). Click to stop." }
-                  ?? "Starting: waiting for the microphone. Click to stop.")
+                  ?? (waiting ? "Waiting for another engine to load first. Click to stop."
+                      : "Starting: waiting for the microphone. Click to stop."))
         } else if stage == .voice && session.voiceEnding {
             // Paused: the sentence being spoken finishes, then Voice stops.
             Button { session.set(stage, on: false) } label: { Text("Pausing").frame(minWidth: 34) }

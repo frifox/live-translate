@@ -170,6 +170,28 @@ struct TranslationTests {
         #expect(pieces.all.isEmpty)
     }
 
+    @Test func aSentenceBeforeEndingWithAColonStillSplitsOff() async throws {
+        // A verse ending with ":" read as one sentence with the next: the
+        // whole translation, the verse before included, was kept.
+        let engine = EchoTranslator { $0.uppercased() }
+        let translation = try await TranslationAdapter(engine: engine, context: 1)
+            .translate("Он, будучи образом Божиим, не почитал хищением быть равным Богу;", to: "en",
+                       before: ["Ибо в вас должны быть те же чувствования, какие и во Христе Иисусе:"])
+        #expect(engine.given == ["Ибо в вас должны быть те же чувствования, какие и во Христе Иисусе. "
+                                 + "Он, будучи образом Божиим, не почитал хищением быть равным Богу;"])
+        #expect(translation == Translation("ОН, БУДУЧИ ОБРАЗОМ БОЖИИМ, НЕ ПОЧИТАЛ ХИЩЕНИЕМ БЫТЬ РАВНЫМ БОГУ;"))
+    }
+
+    @Test func aSentenceBeforeThatWontSplitOffIsLeftOut() async throws {
+        // "Да." rides with the sentence before it, which so splits in two:
+        // its translation couldn't be lined up with the input. Alone.
+        let engine = EchoTranslator()
+        let translation = try await TranslationAdapter(engine: engine, context: 1)
+            .translate("Он пошёл.", to: "en", before: ["Он сел. Да."])
+        #expect(engine.given == ["Он пошёл."])
+        #expect(translation == Translation("[en] Он пошёл.", fellBack: true))
+    }
+
     @Test func theFirstSentenceHasNothingBefore() async throws {
         let engine = EchoTranslator()
         let translation = try await TranslationAdapter(engine: engine, context: 2).translate("Он пришёл.", to: "en")

@@ -126,9 +126,15 @@ public struct TranslationAdapter: Sendable {
                     partial((done + [shown]).joined(separator: " "))
                 }
             } else {
-                let input = (given + [sentence]).joined(separator: " ")
-                let output = Self.sentences(try await whole(input, to: language), minWords: 1)
-                if output.count == Self.sentences(input, minWords: 1).count, let last = output.last {
+                // Each sentence before ends as one, so the translation splits
+                // there too: a verse ends with ":" or ";", and the whole
+                // translation, the verse before included, was kept as its last.
+                let ended = given.map(Self.endedAsSentence)
+                let input = (ended + [sentence]).joined(separator: " ")
+                let parts = Self.sentences(input, minWords: 1).count
+                let output = parts == ended.count + 1
+                    ? Self.sentences(try await whole(input, to: language), minWords: 1) : []
+                if output.count == parts, let last = output.last {
                     translated = last
                 } else {
                     translated = try await whole(sentence, to: language)
@@ -174,6 +180,14 @@ public struct TranslationAdapter: Sendable {
     }
 
     private static let sentenceEnd = try! NSRegularExpression(pattern: #"([.!?…])\s+"#)
+
+    /// `sentence` ending with a full stop where it ends with ":", ";" or ","
+    /// or with nothing; as it is where it ends as a sentence already.
+    static func endedAsSentence(_ sentence: String) -> String {
+        let trimmed = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let last = trimmed.last, !".!?…".contains(last) else { return trimmed }
+        return (":;,".contains(last) ? String(trimmed.dropLast()) : trimmed) + "."
+    }
 
     /// `translation` without a number it starts with, before a capital
     /// letter, that `source` doesn't have: a Bible verse number ("20 Many

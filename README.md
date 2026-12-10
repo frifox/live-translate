@@ -37,7 +37,7 @@ The app comes with three default voices. In **Settings → Voice** you can add n
 | Translate, optional | HY-MT1.5 7B, 8-bit (or 4-bit) | about 8 GB (4-bit: about 4 GB) |
 | Voice | Qwen3-TTS 1.7B | about 4.5 GB |
 
-MADLAD is the standard translator. To try another, install it under **Settings → Translate** and pick it in the Translate card's engine menu. HY-MT1.5's license doesn't cover the EU, the UK or South Korea.
+MADLAD is the standard translator, and the only one turned on at first. To try another, turn it on and install it under **Settings → Translate**, then pick it in the Translate card's engine menu. HY-MT1.5's license doesn't cover the EU, the UK or South Korea.
 
 Models are saved to the standard Hugging Face cache. A model you already have isn't downloaded again.
 

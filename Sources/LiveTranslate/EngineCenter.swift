@@ -108,7 +108,7 @@ final class EngineCenter {
         let root = defaults.string(forKey: SettingKey.storage).map { URL(fileURLWithPath: $0, isDirectory: true) }
         store = EngineStore(root: root ?? EngineStore.defaultRoot)
         enabledIDs = Set(EngineCatalog.all.filter { package in
-            defaults.object(forKey: Self.enabledKey(package)) as? Bool ?? !package.developer
+            defaults.object(forKey: Self.enabledKey(package)) as? Bool ?? Self.enabledAtFirst.contains(package.id)
         }.map(\.id))
         chosen = Dictionary(uniqueKeysWithValues: Model.allCases.compactMap { model in
             defaults.string(forKey: Self.chosenKey(model)).map { (model, $0) }
@@ -118,6 +118,11 @@ final class EngineCenter {
         })
         refresh()
     }
+
+    /// On until turned off: one engine for each stage. The other translators
+    /// are off until turned on in Settings.
+    static let enabledAtFirst: Set<String> = [EngineCatalog.gigaamV4.id, EngineCatalog.madlad.id,
+                                              EngineCatalog.qwen3TTS.id]
 
     private static func enabledKey(_ package: EnginePackage) -> String { "engine.enabled.\(package.id)" }
     private static func chosenKey(_ model: Model) -> String { "engine.chosen.\(model.rawValue)" }

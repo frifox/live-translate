@@ -5,7 +5,11 @@ Base-bf16), as the Python app ran it: there, on Apple Silicon, it generated
 at about 0.25-0.29x real time, against 0.71x on PyTorch (Metal).
 
 Speaks with a cloned voice: a reference clip and the words said in it, from
-python/voices/<id> (the app's bundled voices, from the Python app). Audio is
+python/voices/<id> (the app's bundled voices, from the Python app). In
+English the model continues from the clip and its words (in-context
+cloning, the closest to the voice). In another language it takes only the
+clip's timbre: continuing from an English clip, it reads German or Spanish
+with English pronunciation. Audio is
 streamed: a piece about every STREAM_INTERVAL seconds of speech, as it is
 generated, at the model's 24 kHz.
 """
@@ -29,6 +33,8 @@ MOST_SECONDS_PER_CHARACTER = 0.16
 
 VOICES = Path(__file__).resolve().parent.parent / "voices"
 STANDARD_VOICE = "default-1-15"
+# The language the voices' clips are spoken in: in-context cloning only for it.
+CLIP_LANGUAGE = "english"
 
 
 class Engine:
@@ -100,8 +106,10 @@ class Engine:
         options["top_k"] = int(options["top_k"])
         frames = int(len(text) * MOST_SECONDS_PER_CHARACTER * FRAMES_PER_SECOND) + 25
         prime.codes = codes
+        language = language.lower()
         results = self.model.generate(
-            text=text, ref_audio=clip, ref_text=words, lang_code=language.lower(), split_pattern="",
+            text=text, ref_audio=clip, ref_text=words if language == CLIP_LANGUAGE else None,
+            lang_code=language, split_pattern="",
             max_tokens=min(4096, frames), stream=True, streaming_interval=STREAM_INTERVAL, **options,
         )
         try:

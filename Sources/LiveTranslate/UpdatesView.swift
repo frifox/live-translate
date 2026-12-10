@@ -185,7 +185,7 @@ struct UpdatesView: View {
     private func details(_ release: AppRelease) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if !release.notes.isEmpty {
-                Text(release.notes)
+                Text(Self.formatted(release.notes))
                     .font(.callout)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -213,6 +213,32 @@ struct UpdatesView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+    }
+
+    /// A release's notes, written in GitHub's Markdown, with its basic
+    /// formatting: bold, italics, code and links in a line; a heading as a
+    /// bold line; a list item after a bullet.
+    static func formatted(_ notes: String) -> AttributedString {
+        var result = AttributedString()
+        let lines = notes.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        for (index, line) in lines.enumerated() {
+            var text = line
+            var heading = false
+            if let match = text.range(of: #"^\s{0,3}#{1,6}\s+"#, options: .regularExpression) {
+                text.removeSubrange(match)
+                heading = true
+            } else if let match = text.range(of: #"^(\s*)[-*+]\s+"#, options: .regularExpression) {
+                let indent = text[match].prefix { $0 == " " }
+                text.replaceSubrange(match, with: indent + "• ")
+            }
+            var piece = (try? AttributedString(
+                markdown: text,
+                options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+            if heading { piece.font = .callout.bold() }
+            result += piece
+            if index < lines.count - 1 { result += AttributedString("\n") }
+        }
+        return result
     }
 
     private func isOlder(_ release: AppRelease) -> Bool {

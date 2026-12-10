@@ -75,8 +75,9 @@ class Engine:
         if not text:
             return
         voice = cloned(header.get("voice")) or STANDARD_VOICE
-        for samples in self.pieces(text, header.get("language") or "English", voice,
-                                   header.get("sampling") or {}, check):
+        pieces = self.pieces(text, header.get("language") or "English", voice,
+                             header.get("sampling") or {}, check)
+        for samples in trimmed(pieces, self.sample_rate):
             reply({"type": "audio", "sampleRate": self.sample_rate}, samples.tobytes())
 
     def voice(self, name):
@@ -123,6 +124,42 @@ class Engine:
         finally:
             results.close()
             prime.codes = None
+
+
+# The model starts each take with about half a second of quiet, and ends it
+# with up to a fifth: between sentences that came on top of the voice's own
+# pause. Kept: this much before the first sound and after the last.
+QUIET = 0.02
+LEAD_IN = 0.05
+LEAD_OUT = 0.1
+
+
+def trimmed(pieces, sample_rate):
+    """`pieces` without the quiet before the first sound and after the last.
+    Quiet at the end of a piece is held back until sound follows it, so a
+    pause within the sentence stays; nothing sounding waits."""
+    import numpy as np
+
+    started = False
+    held = []
+    for samples in pieces:
+        loud = np.flatnonzero(np.abs(samples) > QUIET)
+        if not started:
+            if loud.size == 0:
+                continue
+            started = True
+            samples = samples[max(0, loud[0] - int(LEAD_IN * sample_rate)):]
+            loud = loud - loud[0] + min(loud[0], int(LEAD_IN * sample_rate))
+        if loud.size == 0:
+            held.append(samples)
+            continue
+        end = loud[-1] + 1
+        yield np.concatenate(held + [samples[:end]]) if held else samples[:end]
+        held = [samples[end:]] if end < samples.size else []
+    if held:
+        tail = np.concatenate(held)[:int(LEAD_OUT * sample_rate)]
+        if tail.size:
+            yield tail
 
 
 def most_seconds(text):

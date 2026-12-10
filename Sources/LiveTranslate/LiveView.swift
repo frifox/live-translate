@@ -225,9 +225,8 @@ private struct CaptionCard: View {
     @State private var viewport: CGFloat = 0
     /// The row under the pointer.
     @State private var hovered: Int?
-    /// The panes' size, and whether the pointer is in the Caption pane's
-    /// bottom quarter, where the ⋯ button for typed text shows.
-    @State private var panesSize: CGSize = .zero
+    /// Whether the pointer is in the Caption pane's bottom quarter, where
+    /// the ⋯ button for typed text shows.
     @State private var nearTyping = false
     /// The unfinished words, and when each last changed (Highlight changes).
     @State private var marks = ChangedWords()
@@ -433,14 +432,13 @@ private struct CaptionCard: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background { GeometryReader { Color.clear.preference(key: PanesSize.self, value: $0.size) } }
-            .onPreferenceChange(PanesSize.self) { panesSize = $0 }
-            // Watched, not covered: the text under it still scrolls and selects.
-            .onContinuousHover { phase in
-                if case .active(let at) = phase {
-                    nearTyping = at.x < panesSize.width / 2 && at.y > panesSize.height * 3 / 4
-                } else {
-                    nearTyping = false
+            // Watched, not covered: the text under it still scrolls and
+            // selects. (SwiftUI's hover never saw the pointer over the
+            // scrolling text: an AppKit tracking area does.)
+            .background {
+                PointerWatch { at, size in
+                    let near = at.map { $0.x < size.width / 2 && $0.y > size.height * 3 / 4 } ?? false
+                    if near != nearTyping { nearTyping = near }
                 }
             }
             // At the bottom centre of the Caption pane: opens and closes the
@@ -1397,9 +1395,36 @@ private struct PendingHeights: PreferenceKey {
     }
 }
 
-private struct PanesSize: PreferenceKey {
-    static let defaultValue = CGSize.zero
-    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
+/// Where the pointer is over this view (top-left origin), with the view's
+/// size; nil once it leaves. From a tracking area, which sees the pointer
+/// whatever is on top; the view itself takes no clicks.
+private struct PointerWatch: NSViewRepresentable {
+    let moved: (CGPoint?, CGSize) -> Void
+
+    func makeNSView(context: Context) -> Watcher { Watcher() }
+    func updateNSView(_ view: Watcher, context: Context) { view.moved = moved }
+
+    final class Watcher: NSView {
+        var moved: ((CGPoint?, CGSize) -> Void)?
+        override var isFlipped: Bool { true }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: .zero,
+                                           options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+                                           owner: self))
+        }
+
+        override func mouseEntered(with event: NSEvent) { report(event) }
+        override func mouseMoved(with event: NSEvent) { report(event) }
+        override func mouseExited(with event: NSEvent) { moved?(nil, bounds.size) }
+
+        private func report(_ event: NSEvent) {
+            moved?(convert(event.locationInWindow, from: nil), bounds.size)
+        }
+    }
 }
 
 private struct ViewportHeight: PreferenceKey {

@@ -75,19 +75,22 @@ struct Language: Identifiable, Hashable {
     var id: String { tag }
 
     static let targets = [
-        Language(tag: "en", name: "English", voice: "English"),
-        Language(tag: "de", name: "German", voice: "German"),
-        Language(tag: "es", name: "Spanish", voice: "Spanish"),
-        Language(tag: "fr", name: "French", voice: "French"),
-        Language(tag: "it", name: "Italian", voice: "Italian"),
-        Language(tag: "pt", name: "Portuguese", voice: "Portuguese"),
         Language(tag: "zh", name: "Chinese", voice: "Chinese"),
+        Language(tag: "en", name: "English", voice: "English"),
+        Language(tag: "fr", name: "French", voice: "French"),
+        Language(tag: "de", name: "German", voice: "German"),
+        Language(tag: "it", name: "Italian", voice: "Italian"),
         Language(tag: "ja", name: "Japanese", voice: "Japanese"),
         Language(tag: "ko", name: "Korean", voice: "Korean"),
+        Language(tag: "pt", name: "Portuguese", voice: "Portuguese"),
         Language(tag: "ru", name: "Russian", voice: "Russian"),
+        Language(tag: "es", name: "Spanish", voice: "Spanish"),
     ]
 
-    static func named(_ tag: String) -> Language { targets.first { $0.tag == tag } ?? targets[0] }
+    /// English when `tag` is none of them.
+    static func named(_ tag: String) -> Language {
+        targets.first { $0.tag == tag } ?? targets.first { $0.tag == "en" }!
+    }
 }
 
 /// What the pipeline is doing: which stages run, the captions so far. The

@@ -139,9 +139,9 @@ private struct EngineRow: View {
                                 .help("With \(weights.name), takes about \(memory) of GPU memory while it runs")
                         }
                     }
-                    // "10B params 4-bit on MLX".
-                    Text(weights.map { "\($0.parameters) params \($0.precision)"
-                                           + (package.acceleration.map { " on \($0.name)" } ?? "") } ?? package.detail)
+                    // "10B params, 4-bit, on MLX".
+                    Text(weights.map { "\($0.parameters) params, \($0.precision)"
+                                           + (package.acceleration.map { ", on \($0.name)" } ?? "") } ?? package.detail)
                         .font(.caption).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 6)

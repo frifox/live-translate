@@ -599,7 +599,7 @@ private struct CaptionCard: View {
                 }
                 .buttonStyle(.borderless)
                 .handCursor()
-                .help(typing ? "Close the box for typed text" : "Type Russian to translate")
+                .help(typing ? "Close the box for typed text" : "Enter text to translate")
                 .accessibilityLabel("Typed text")
                 Button { configuring.toggle() } label: {
                     Image(systemName: "gearshape").foregroundStyle(.secondary)

@@ -30,9 +30,11 @@ private struct PatchCard: View {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 8) {
                             Text(patch.name)
-                            Badge(text: patch.cause.name, tint: patch.cause == .unchecked ? .gray
-                                  : patch.cause == .model ? .blue : .appAmber)
-                                .help("Why it exists: a model problem, an engine bug, or not sorted yet")
+                            // Why it exists, once sorted: nothing shown while unchecked.
+                            if patch.cause != .unchecked {
+                                Badge(text: patch.cause.name, tint: patch.cause == .model ? .blue : .appAmber)
+                                    .help("Why it exists: a model problem, or an engine bug")
+                            }
                         }
                         Text(patch.purpose).font(.callout).foregroundStyle(.secondary)
                     }

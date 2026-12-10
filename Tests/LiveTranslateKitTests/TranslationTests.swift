@@ -109,6 +109,29 @@ struct TranslationTests {
         #expect(TranslationAdapter.withoutVerseNumber("Many came.", source: source) == "Many came.")
     }
 
+    @Test func removesVerseNumbersWithinTheText() {
+        let source = "Быв послушным даже до смерти и смерти крестной, посему и Бог превознёс Его"
+        #expect(TranslationAdapter.withoutVerseNumber(
+            "Who was obedient unto death, even death on a cross: 11 Wherefore God also hath highly exalted him",
+            source: source)
+            == "Who was obedient unto death, even death on a cross: Wherefore God also hath highly exalted him")
+        #expect(TranslationAdapter.withoutVerseNumber("9 Wherefore God. 10 That at the name; 11 And every tongue",
+                                                      source: source)
+            == "Wherefore God. That at the name; And every tongue")
+        // In the source, a reference, or counting: kept.
+        #expect(TranslationAdapter.withoutVerseNumber("He came. 12 Apostles followed.", source: "Он пришёл. 12 апостолов.")
+            == "He came. 12 Apostles followed.")
+        #expect(TranslationAdapter.withoutVerseNumber("See John 3:16 For God so loved", source: source)
+            == "See John 3:16 For God so loved")
+        #expect(TranslationAdapter.withoutVerseNumber("He came. 20 people followed.", source: source)
+            == "He came. 20 people followed.")
+        // While it streams, held back until the word after it shows.
+        #expect(TranslationAdapter.withoutTrailingNumber("death on a cross: 11") == "death on a cross:")
+        #expect(TranslationAdapter.withoutTrailingNumber("death on a cross: 11 ") == "death on a cross:")
+        #expect(TranslationAdapter.withoutTrailingNumber("a cross: 11 Wherefore") == "a cross: 11 Wherefore")
+        #expect(TranslationAdapter.withoutTrailingNumber("about 20") == "about 20")
+    }
+
     @Test func glossaryReplacesWholeWords() async throws {
         let glossary = Glossary.standard
         #expect(glossary.apply("Allah loves you. Allah's word, by Allah.") == "God loves you. God's word, by God.")

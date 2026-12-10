@@ -118,10 +118,11 @@ public struct TranslationAdapter: Sendable {
             let given = context > 0 ? Array(earlier.suffix(context)) : []
             if given.isEmpty {
                 translated = try await whole(sentence, to: language) { pieces in
-                    // A number alone may be a verse number about to go: held
-                    // back until the word after it shows.
+                    // A number alone, or last after a mark, may be a verse
+                    // number about to go: held back until the word after it.
                     var shown = verses && pieces.allSatisfy({ $0.isNumber || $0.isWhitespace }) ? ""
-                        : verses ? Self.withoutVerseNumber(pieces, source: sentence) : pieces
+                        : verses ? Self.withoutVerseNumber(Self.withoutTrailingNumber(pieces), source: sentence)
+                        : pieces
                     if let glossary { shown = glossary.apply(shown) }
                     partial((done + [shown]).joined(separator: " "))
                 }
@@ -189,22 +190,40 @@ public struct TranslationAdapter: Sendable {
         return (":;,".contains(last) ? String(trimmed.dropLast()) : trimmed) + "."
     }
 
-    /// `translation` without a number it starts with, before a capital
-    /// letter, that `source` doesn't have: a Bible verse number ("20 Many
-    /// of the Jews…"), which MADLAD writes when a sentence matches a verse
-    /// it learned from a numbered Bible. A number spoken ("2 других") is in
-    /// the source; one counting what follows ("20 people") is lowercase.
+    /// `translation` without the numbers, each before a capital letter, that
+    /// start it or a sentence or clause in it and that `source` doesn't
+    /// have: Bible verse numbers ("20 Many of the Jews…", "…on a cross: 11
+    /// Wherefore God…"), which MADLAD writes when the text matches verses it
+    /// learned from a numbered Bible. A number spoken ("2 других") is in the
+    /// source; one counting what follows ("20 people") is lowercase; one in a
+    /// reference ("3:16 For") has no space after its mark.
     public static func withoutVerseNumber(_ translation: String, source: String) -> String {
+        let numbers = Set(source.split(whereSeparator: { !$0.isNumber }).map(String.init))
+        var result = translation
         let range = NSRange(translation.startIndex..., in: translation)
-        guard let match = verseNumber.firstMatch(in: translation, range: range),
-              let number = Range(match.range(at: 1), in: translation),
-              let rest = Range(match.range, in: translation) else { return translation }
-        let numbers = source.split(whereSeparator: { !$0.isNumber }).map(String.init)
-        guard !numbers.contains(String(translation[number])) else { return translation }
-        return String(translation[rest.upperBound...])
+        // Last first, so the ranges before stay right.
+        for match in verseNumber.matches(in: translation, range: range).reversed() {
+            guard let number = Range(match.range(at: 2), in: translation),
+                  !numbers.contains(String(translation[number])),
+                  let whole = Range(match.range, in: result) else { continue }
+            let mark = Range(match.range(at: 1), in: translation).map { String(translation[$0]) } ?? ""
+            result.replaceSubrange(whole, with: mark.isEmpty ? "" : mark + " ")
+        }
+        return result
     }
 
-    private static let verseNumber = try! NSRegularExpression(pattern: #"^\s*(\d{1,3})\s+(?=\p{Lu})"#)
+    /// `pieces` so far without a number it ends with after a sentence or
+    /// clause mark: maybe a verse number, held back until the word after it.
+    static func withoutTrailingNumber(_ pieces: String) -> String {
+        let range = NSRange(pieces.startIndex..., in: pieces)
+        guard let match = trailingNumber.firstMatch(in: pieces, range: range),
+              let cut = Range(match.range, in: pieces) else { return pieces }
+        return String(pieces[..<cut.lowerBound])
+    }
+
+    private static let verseNumber = try! NSRegularExpression(
+        pattern: #"(?:^\s*|([.:;!?…])\s+)(\d{1,3})\s+(?=\p{Lu})"#)
+    private static let trailingNumber = try! NSRegularExpression(pattern: #"(?<=[.:;!?…])\s+\d{1,3}\s*$"#)
 
     /// One- and two-word replies are what translation models handle worst:
     /// given «Аминь.» alone, a model may invent a sentence. These are

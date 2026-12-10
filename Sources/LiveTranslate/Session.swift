@@ -84,6 +84,7 @@ struct Language: Identifiable, Hashable {
         Language(tag: "zh", name: "Chinese", voice: "Chinese"),
         Language(tag: "ja", name: "Japanese", voice: "Japanese"),
         Language(tag: "ko", name: "Korean", voice: "Korean"),
+        Language(tag: "ru", name: "Russian", voice: "Russian"),
     ]
 
     static func named(_ tag: String) -> Language { targets.first { $0.tag == tag } ?? targets[0] }

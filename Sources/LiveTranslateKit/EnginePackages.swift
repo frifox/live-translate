@@ -358,9 +358,15 @@ public struct EngineStore: Sendable {
         return environment
     }
 
-    /// For uv: its Pythons and cache here, no user config read.
+    /// For uv: its Pythons and cache here, no user config read. And no
+    /// /usr/bin on its PATH: after downloading a Python, uv runs
+    /// install_name_tool on its library, and on a Mac without the developer
+    /// tools /usr/bin/install_name_tool is a stand-in that asks to install
+    /// them. Not found, uv skips that step with a warning; it only matters for
+    /// compiling against that Python, and the engines install prebuilt packages.
     public var uvEnvironment: [String: String] {
         [
+            "PATH": "/bin:/usr/sbin:/sbin",
             "UV_PYTHON_INSTALL_DIR": root.appendingPathComponent("python").path,
             "UV_CACHE_DIR": root.appendingPathComponent("cache").path,
             "UV_NO_CONFIG": "1",

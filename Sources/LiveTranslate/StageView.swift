@@ -50,7 +50,9 @@ private struct StageGeneral: View {
 
             switch stage {
             case .caption: SentenceOptions()
-            case .voice: VoicesCard()
+            case .voice:
+                SpeechOptions()
+                VoicesCard()
             case .translate: EmptyView()
             }
         }
@@ -143,11 +145,27 @@ private struct SentenceOptions: View {
     }
 }
 
+/// How Voice paces what it says: the same for every voice.
+private struct SpeechOptions: View {
+    @AppStorage(SettingKey.sentencePause) private var pause = SettingKey.standardSentencePause
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitle(symbol: "waveform", title: "Speech")
+            SecondsRow(name: "Pause between sentences",
+                       detail: "0 plays each sentence right after the one before",
+                       value: $pause, range: 0 ... 3, step: 0.1)
+                .glassCard()
+        }
+    }
+}
+
 private struct SecondsRow: View {
     let name: String
     let detail: String
     @Binding var value: Double
     let range: ClosedRange<Double>
+    var step = 0.5
 
     var body: some View {
         HStack(spacing: 12) {
@@ -156,7 +174,7 @@ private struct SecondsRow: View {
                 Text(detail).font(.callout).foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
-            Slider(value: $value, in: range, step: 0.5).frame(width: 160).handCursor()
+            Slider(value: $value, in: range, step: step).frame(width: 160).handCursor()
             Text("\(value, specifier: "%.1f") s").monospacedDigit().foregroundStyle(.secondary)
                 .frame(width: 48, alignment: .trailing)
         }
@@ -214,8 +232,7 @@ private struct VoicesCard: View {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(voice.name)
-                                Text(verbatim: (voice.builtIn ? "Comes with the app" : "Added")
-                                     + ", \(voice.pause.formatted()) s between sentences")
+                                Text(voice.builtIn ? "Comes with the app" : "Added")
                                     .font(.callout).foregroundStyle(.secondary)
                             }
                             Spacer(minLength: 8)

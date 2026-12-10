@@ -61,6 +61,9 @@ enum SettingKey {
     static let storage = "storageFolder"
     static let lockAfterUnchanged = "caption.lockAfterUnchanged"
     static let lockAfterSilence = "caption.lockAfterSilence"
+    /// Seconds of quiet between spoken sentences, for every voice.
+    static let sentencePause = "voice.sentencePause"
+    static let standardSentencePause = 0.9
 }
 
 /// Languages MADLAD translates into that the app offers: its tag, and the name
@@ -540,8 +543,10 @@ final class Session {
                 var first = true
                 for try await piece in speaker.synthesize(request) {
                     if first {
-                        // Its own pause after the sentence before, if that is still playing or just ended.
-                        playback.pause(voice.pause)
+                        // The pause after the sentence before, if that is still
+                        // playing or just ended: as set now, from this sentence.
+                        playback.pause(defaults.object(forKey: SettingKey.sentencePause) as? Double
+                                       ?? SettingKey.standardSentencePause)
                         first = false
                     }
                     playback.play(piece, tag: id)

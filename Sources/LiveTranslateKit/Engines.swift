@@ -44,7 +44,7 @@ public enum Model: String, CaseIterable, Identifiable, Sendable, Codable {
         }
     }
 
-    /// The engine it starts on (docs/hybrid-swift-python.md, "Starting engines").
+    /// The engine it starts on.
     public var startingEngine: EngineKind { .python }
 }
 

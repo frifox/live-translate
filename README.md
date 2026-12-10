@@ -44,9 +44,9 @@ Models are saved to the standard Hugging Face cache. A model you already have is
 ## Building from source
 
 ```bash
-build/make-app.sh               # builds dist/Live Translate.app
-open "dist/Live Translate.app"
+make app                        # builds dist/Live Translate.app
+make install                    # builds it and puts it in /Applications
 swift test
 ```
 
-Build with `build/make-app.sh` rather than `swift run`, so the app gets the current macOS look. To make a notarized build on your Mac, copy `build/signing.env.example` to `build/signing.env`, fill it in, and run `build/make-app.sh --notarize`
+Build with `make` rather than `swift run`, so the app gets the current macOS look. To sign it with a Developer ID and notarize it, copy `build/signing.env.example` to `build/signing.env`, fill it in, and add `sign`: `make app sign` or `make install sign`.

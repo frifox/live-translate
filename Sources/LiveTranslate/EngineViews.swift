@@ -127,18 +127,21 @@ private struct EngineRow: View {
                     .font(.callout.weight(.semibold))
                     .opacity(chosen ? 1 : 0)
                     .frame(width: 14)
+                // Its name and the memory its selected weights take; under
+                // them, their size, precision and what runs them.
+                let weights = engines.weights(package)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(package.name)
-                        // The memory its selected weights take, to weigh engines
-                        // against each other; which ones, when it has several.
-                        if let weights = engines.weights(package), let memory = weights.memorySize {
-                            Text((package.weights.count > 1 ? weights.name + " · " : "") + memory)
+                        if let weights, let memory = weights.memorySize {
+                            Text(memory)
                                 .font(.caption).monospacedDigit().foregroundStyle(.secondary)
                                 .help("With \(weights.name), takes about \(memory) of GPU memory while it runs")
                         }
                     }
-                    Text(package.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(weights.map { [$0.parameters, $0.precision, package.acceleration?.name].compactMap { $0 }
+                                           .joined(separator: " ") } ?? package.detail)
+                        .font(.caption).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 6)
                 if LoadButton.shows(package, engines) {

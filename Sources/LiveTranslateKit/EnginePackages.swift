@@ -46,6 +46,10 @@ public struct EnginePackage: Identifiable, Hashable, Sendable {
         public let name: String
         /// What sets it apart, in a few words.
         public let detail: String
+        /// Its parameters: "10B", "236M".
+        public let parameters: String
+        /// What each weight is stored as: "bf16", "4-bit".
+        public let precision: String
         /// The Hugging Face repository downloaded on Install.
         public let repository: String
         /// What Install downloads, for its progress.
@@ -55,11 +59,13 @@ public struct EnginePackage: Identifiable, Hashable, Sendable {
         /// Selected when none is installed yet.
         public let standard: Bool
 
-        public init(_ id: String, _ name: String, detail: String, repository: String, bytes: Int64,
-                    memoryBytes: Int64, standard: Bool = false) {
+        public init(_ id: String, _ name: String, detail: String, parameters: String, precision: String,
+                    repository: String, bytes: Int64, memoryBytes: Int64, standard: Bool = false) {
             self.id = id
             self.name = name
             self.detail = detail
+            self.parameters = parameters
+            self.precision = precision
             self.repository = repository
             self.bytes = bytes
             self.memoryBytes = memoryBytes
@@ -140,6 +146,7 @@ public enum EngineCatalog {
         // Measured with MLX: 946 MB loaded, 1,410 MB at its peak (loading,
         // and recognizing a 22 s chunk).
         weights: [.init("v4-rnnt", "v4 RNN-T", detail: "The end-to-end RNN-T, converted to MLX",
+                  parameters: "236M", precision: "fp16",
                         repository: "aystream/GigaAM-v4-e2e-rnnt-mlx", bytes: 476_000_000,
                         memoryBytes: 1_410_000_000, standard: true)],
         runtime: .init(python: "3.12",
@@ -161,12 +168,16 @@ public enum EngineCatalog {
         license: "Apache-2.0", source: URL(string: "https://huggingface.co/collections/google/madlad-400"),
         weights: [
             .init("3b", "3B", detail: "3 billion parameters: fastest, least accurate",
+                  parameters: "3B", precision: "bf16",
                   repository: "google/madlad400-3b-mt", bytes: 11_783_000_000, memoryBytes: 6_000_000_000),
             .init("7b", "7B", detail: "7 billion parameters",
+                  parameters: "7B", precision: "bf16",
                   repository: "google/madlad400-7b-mt", bytes: 33_209_000_000, memoryBytes: 16_700_000_000),
             .init("7b-bt", "7B-BT", detail: "7B, also trained on back-translated text",
+                  parameters: "7B", precision: "bf16",
                   repository: "google/madlad400-7b-mt-bt", bytes: 33_209_000_000, memoryBytes: 16_700_000_000),
             .init("10b", "10B", detail: "10 billion parameters: the most accurate",
+                  parameters: "10B", precision: "bf16",
                   repository: "google/madlad400-10b-mt", bytes: 42_872_000_000, memoryBytes: 21_600_000_000,
                   standard: true),
         ],
@@ -188,9 +199,11 @@ public enum EngineCatalog {
         license: "Gemma", source: URL(string: "https://huggingface.co/collections/google/translategemma"),
         weights: [
             .init("12b-4bit", "12B", detail: "12 billion parameters, 4-bit",
+                  parameters: "12B", precision: "4-bit",
                   repository: "mlx-community/translategemma-12b-it-4bit", bytes: 6_659_048_097,
                   memoryBytes: 7_200_000_000, standard: true),
             .init("27b-4bit", "27B", detail: "27 billion parameters, 4-bit: slower, more accurate",
+                  parameters: "27B", precision: "4-bit",
                   repository: "mlx-community/translategemma-27b-it-4bit", bytes: 15_234_345_971,
                   memoryBytes: 15_600_000_000),
         ],
@@ -213,9 +226,11 @@ public enum EngineCatalog {
         license: "Tencent HY Community", source: URL(string: "https://huggingface.co/tencent/HY-MT1.5-7B"),
         weights: [
             .init("7b-8bit", "7B 8-bit", detail: "8-bit: as accurate as the original",
+                  parameters: "7B", precision: "8-bit",
                   repository: "mlx-community/HY-MT1.5-7B-8bit", bytes: 7_990_455_161,
                   memoryBytes: 8_300_000_000, standard: true),
             .init("7b-4bit", "7B 4-bit", detail: "4-bit: half the memory, a little less accurate",
+                  parameters: "7B", precision: "4-bit",
                   repository: "mlx-community/HY-MT1.5-7B-4bit", bytes: 4_238_295_904,
                   memoryBytes: 4_700_000_000),
         ],
@@ -238,6 +253,7 @@ public enum EngineCatalog {
         detail: "Voice, 1.7B parameters, cloned voices, on MLX", engine: .python, acceleration: .mlx, setup: 1,
         license: "Apache-2.0", source: URL(string: "https://huggingface.co/collections/Qwen/qwen3-tts"),
         weights: [.init("1.7b-base", "1.7B Base", detail: "Speaks in a voice cloned from a short clip",
+                  parameters: "1.7B", precision: "bf16",
                         repository: "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16", bytes: 4_540_000_000,
                         memoryBytes: 5_600_000_000, standard: true)],
         runtime: .init(python: "3.12",

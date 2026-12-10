@@ -699,19 +699,16 @@ private struct TypedCaption: View {
     @Environment(Session.self) private var session
     @Binding var typing: Bool
     @State private var text = ""
-    @FocusState private var focused: Bool
+    @State private var focused = false
 
     var body: some View {
         let why = session.whyNotTyped
         let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         VStack(alignment: .leading, spacing: 10) {
-            TextEditor(text: $text)
-                .font(.system(size: 15))
-                .scrollContentBackground(.hidden)
-                // Its scroller would stand as a dark bar at the right.
-                .scrollIndicators(.never)
-                .focused($focused)
+            // AppKit's text view, not SwiftUI's TextEditor: that one never
+            // drew its selection (⌘A selected, unseen).
+            TypingField(text: $text, focused: $focused) { typing = false }
                 .frame(height: 72)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 8)
@@ -728,10 +725,6 @@ private struct TypedCaption: View {
                 }
                 .overlay(shape.strokeBorder(focused ? Color.accentColor : Color(nsColor: .separatorColor),
                                             lineWidth: focused ? 2 : 1))
-                .onKeyPress(.escape) {
-                    typing = false
-                    return .handled
-                }
             HStack(spacing: 8) {
                 if let why {
                     Label(why, systemImage: "exclamationmark.triangle.fill")
@@ -766,6 +759,81 @@ private struct TypedCaption: View {
         session.type(text)
         text = ""
         focused = true
+    }
+}
+
+/// Plain text to type in, with no background or scroller of its own;
+/// `focused` follows it and, set, puts the cursor in it; Esc calls `escape`.
+private struct TypingField: NSViewRepresentable {
+    @Binding var text: String
+    @Binding var focused: Bool
+    let escape: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = false
+        scroll.hasHorizontalScroller = false
+        scroll.borderType = .noBorder
+        // TextKit 1, which draws the selection however it is made.
+        let view = Field(usingTextLayoutManager: false)
+        view.minSize = .zero
+        view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+        view.isVerticallyResizable = true
+        view.isHorizontallyResizable = false
+        view.autoresizingMask = [.width]
+        view.textContainer?.widthTracksTextView = true
+        view.drawsBackground = false
+        view.isRichText = false
+        view.allowsUndo = true
+        view.font = .systemFont(ofSize: 15)
+        view.textColor = .labelColor
+        view.insertionPointColor = .labelColor
+        view.textContainerInset = .zero
+        view.delegate = context.coordinator
+        scroll.documentView = view
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let view = scroll.documentView as? Field else { return }
+        context.coordinator.parent = self
+        view.focusChanged = { has in if focused != has { focused = has } }
+        view.escape = escape
+        if view.string != text { view.string = text }
+        if focused, view.window?.firstResponder !== view {
+            DispatchQueue.main.async { view.window?.makeFirstResponder(view) }
+        }
+    }
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: TypingField?
+
+        func textDidChange(_ notification: Notification) {
+            guard let view = notification.object as? NSTextView else { return }
+            parent?.text = view.string
+        }
+    }
+
+    final class Field: NSTextView {
+        var focusChanged: ((Bool) -> Void)?
+        var escape: (() -> Void)?
+
+        override func becomeFirstResponder() -> Bool {
+            let became = super.becomeFirstResponder()
+            if became { focusChanged?(true) }
+            return became
+        }
+
+        override func resignFirstResponder() -> Bool {
+            let resigned = super.resignFirstResponder()
+            if resigned { focusChanged?(false) }
+            return resigned
+        }
+
+        override func cancelOperation(_ sender: Any?) { escape?() }
     }
 }
 

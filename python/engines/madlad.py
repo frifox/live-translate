@@ -41,11 +41,65 @@ class Engine:
         repository = header.get("text")
         self.tokenizer = T5Tokenizer.from_pretrained(repository)
         dtype = torch.bfloat16 if self.device != "cpu" else torch.float32
-        self.model = T5ForConditionalGeneration.from_pretrained(repository, dtype=dtype).to(self.device)
+        self.model = self.read(repository, dtype)
         self.model.eval()
         step("warmup")
         self.generate("Добрый день.", "en", lambda piece: None, lambda: None)
         reply({"type": "progress", "progress": {"phase": "ready", "fraction": 1}})
+
+    def read(self, repository, dtype):
+        """The model, its weights read one tensor at a time straight onto the
+        device in `dtype`. from_pretrained read all the fp32 weights into
+        memory and cast them there first: 65 GB, on every core for seconds,
+        which made the whole Mac stutter. (Its device_map, which needs
+        accelerate, crashed loading onto Metal.)"""
+        import json
+        import os
+        import torch
+        from huggingface_hub import snapshot_download
+        from safetensors import safe_open
+        from transformers import GenerationConfig, T5Config, T5ForConditionalGeneration
+
+        folder = snapshot_download(repository, allow_patterns=["*.json", "*.safetensors"])
+        config = T5Config.from_pretrained(folder)
+        # The checkpoint has its own lm_head, unlike its embeddings: kept
+        # apart, as from_pretrained does.
+        config.tie_word_embeddings = False
+        # Built with no memory, then given it on the device in bf16.
+        default = torch.get_default_dtype()
+        torch.set_default_dtype(dtype)
+        try:
+            with torch.device("meta"):
+                model = T5ForConditionalGeneration(config)
+        finally:
+            torch.set_default_dtype(default)
+        model = model.to_empty(device=self.device)
+        tensors = dict(model.named_parameters(remove_duplicate=False))
+        tensors.update(model.named_buffers(remove_duplicate=False))
+        index = os.path.join(folder, "model.safetensors.index.json")
+        files = (sorted(set(json.load(open(index))["weight_map"].values())) if os.path.exists(index)
+                 else ["model.safetensors"])
+        missing = set(tensors)
+        with torch.no_grad():
+            for name in files:
+                with safe_open(os.path.join(folder, name), framework="pt", device="cpu") as weights:
+                    for key in weights.keys():
+                        if key in tensors:
+                            tensors[key].copy_(weights.get_tensor(key).to(dtype))
+                            missing.discard(key)
+        # The encoder's and decoder's embeddings are the shared one, as
+        # from_pretrained ties them (lm_head stays apart, above).
+        for name, source in model._tied_weights_keys.items():
+            if name in missing and source not in missing:
+                owner, _, attribute = name.rpartition(".")
+                setattr(model.get_submodule(owner), attribute, model.get_parameter(source))
+                missing.discard(name)
+        if self.device == "mps":
+            torch.mps.empty_cache()
+        if missing:
+            raise RuntimeError(f"weights missing from {repository}: {sorted(missing)[:5]}")
+        model.generation_config = GenerationConfig.from_pretrained(folder)
+        return model
 
     def translate(self, header, audio, reply, check):
         if self.model is None:

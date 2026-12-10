@@ -681,7 +681,7 @@ private struct TypedCaption: View {
                 .background(.black.opacity(0.2), in: shape)
                 .overlay(alignment: .topLeading) {
                     if text.isEmpty {
-                        Text("Type Russian to translate")
+                        Text("Enter text to translate")
                             .font(.system(size: 15))
                             .foregroundStyle(.tertiary)
                             .padding(.leading, 11)

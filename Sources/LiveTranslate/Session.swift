@@ -63,7 +63,7 @@ enum SettingKey {
     static let lockAfterSilence = "caption.lockAfterSilence"
     /// Seconds of quiet between spoken sentences, for every voice.
     static let sentencePause = "voice.sentencePause"
-    static let standardSentencePause = 0.9
+    static let standardSentencePause = 0.3
 }
 
 /// Languages MADLAD translates into that the app offers: its tag, and the name

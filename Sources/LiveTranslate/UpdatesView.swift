@@ -128,7 +128,7 @@ struct UpdatesView: View {
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(symbol: "shippingbox", title: "Releases")
             VStack(spacing: 0) {
-                SettingRow(name: "Releases on GitHub", detail: checkedText) {
+                SettingRow(name: "Releases on GitHub", trailingDetail: checkedText) {
                     Button(center.checking ? "Checking…" : "Check Now") { Task { await center.check() } }
                         .glassButton()
                         .disabled(center.checking || center.installing != nil)

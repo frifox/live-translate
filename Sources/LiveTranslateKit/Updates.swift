@@ -129,8 +129,11 @@ public struct Updater: Sendable {
     }
 
     /// Whether the running app is `release`'s very build: a tag can be moved
-    /// to another commit, and that build can be installed over this one.
+    /// to another commit, and that build can be installed over this one. A
+    /// build without a release's version is one when it's made from the
+    /// release's commit.
     public func isInstalled(_ release: AppRelease) -> Bool {
+        if version == nil, let mine = commit, let theirs = release.commit { return mine == theirs }
         guard ReleaseVersion(release.tag) == version, version != nil else { return false }
         guard let mine = commit, let theirs = release.commit else { return true }
         return mine == theirs

@@ -62,6 +62,10 @@ struct UpdatesTests {
         #expect(!updater.isInstalled(release("2026-12-10", "def")))  // the tag was moved
         #expect(updater.isInstalled(release("2026-12-10")))
         #expect(Updater(current: "0.1.0", commit: nil, bundle: bundle).unsupported != nil)
+        let development = Updater(current: "0.1.0", commit: "abc", bundle: bundle)
+        #expect(development.isInstalled(release("2026-12-10", "abc")))
+        #expect(!development.isInstalled(release("2026-12-10", "def")))
+        #expect(!development.isInstalled(release("2026-12-10")))
     }
 
     @Test func replacesTheBundle() throws {

@@ -62,12 +62,17 @@ struct RowDivider: View {
 struct SettingRow<Control: View>: View {
     let name: String
     var detail: String?
+    /// Beside the name, on its line, styled as `detail`.
+    var trailingDetail: String?
     @ViewBuilder var control: Control
 
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(name)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(name)
+                    if let trailingDetail { Text(trailingDetail).font(.callout).foregroundStyle(.secondary) }
+                }
                 if let detail { Text(detail).font(.callout).foregroundStyle(.secondary) }
             }
             Spacer(minLength: 8)

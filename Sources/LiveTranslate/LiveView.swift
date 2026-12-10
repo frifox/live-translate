@@ -173,6 +173,13 @@ private struct CaptionCard: View {
         _perLine = AppStorage(wrappedValue: true, key.perLine)
         _highlight = AppStorage(wrappedValue: false, key.highlight)
     }
+    private func hideConsole(_ stage: Stage) {
+        switch stage {
+        case .caption: captionConsole = false
+        case .translate: translateConsole = false
+        case .voice: voiceConsole = false
+        }
+    }
     private var consoles: [Stage] {
         [(Stage.caption, captionConsole), (.translate, translateConsole), (.voice, voiceConsole)]
             .filter(\.1).map(\.0)
@@ -409,7 +416,9 @@ private struct CaptionCard: View {
                             if index > 0 { Divider() }
                             let engine = session.engines.chosen(stage.model)
                             EngineConsole(stage: stage, engine: engine?.name,
-                                          lines: engine.flatMap { session.engines.consoles[$0.id] } ?? [])
+                                          lines: engine.flatMap { session.engines.consoles[$0.id] } ?? []) {
+                                hideConsole(stage)
+                            }
                         }
                     }
                     .frame(height: consoleHeight)
@@ -1120,6 +1129,8 @@ private struct EngineConsole: View {
     let stage: Stage
     let engine: String?
     let lines: [String]
+    /// Hides this console (its switch in the pane's settings).
+    let close: () -> Void
     /// Just copied: a tick in place of the copy icon for a moment.
     @State private var copied = false
 
@@ -1172,6 +1183,18 @@ private struct EngineConsole: View {
                     try? await Task.sleep(for: .seconds(1.5))
                     copied = false
                 }
+                Button(action: close) {
+                    Image(systemName: "xmark")
+                        .frame(width: 14, height: 14)
+                        .padding(4)
+                        .contentShape(Rectangle())
+                        .handCursor()
+                }
+                .buttonStyle(.borderless)
+                .padding(-4)
+                .handCursor()
+                .help("Close the console")
+                .accessibilityLabel("Close \(stage.rawValue) console")
             }
             .font(.caption.weight(.semibold))
             .foregroundStyle(.secondary)

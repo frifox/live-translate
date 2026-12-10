@@ -593,6 +593,8 @@ private struct CaptionCard: View {
                 Button { typing.toggle() } label: {
                     Image(systemName: "ellipsis")
                         .foregroundStyle(typing ? Color.accentColor : .secondary)
+                        // Its dots' bottom level with the gear's.
+                        .offset(y: 5)
                         .frame(width: 16, height: 16)
                         // All of the square, not just the dots.
                         .contentShape(Rectangle())

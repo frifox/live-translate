@@ -91,6 +91,11 @@ if [ -n "${VERSION:-}" ]; then
     plutil -replace CFBundleShortVersionString -string "$VERSION" "$app/Contents/Info.plist"
     plutil -replace CFBundleVersion -string "$VERSION" "$app/Contents/Info.plist"
 fi
+# The commit it's built from: the in-app updater tells a release's very build
+# from another made from a tag that was moved.
+if commit=$(git -C "$pkg" rev-parse HEAD 2>/dev/null); then
+    plutil -replace LTCommit -string "$commit" "$app/Contents/Info.plist"
+fi
 cp "$here/AppIcon.icns" "$app/Contents/Resources/"
 mkdir -p "$app/Contents/Resources/python/engines" "$app/Contents/Helpers"
 cp "$pkg/python/worker.py" "$app/Contents/Resources/python/"

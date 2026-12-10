@@ -2,7 +2,8 @@
 # notarizes and staples it, and publishes it as a GitHub release:
 # LiveTranslate-arm64.zip, with "Live Translate.app" inside: the same name in
 # every release, so releases/latest/download/LiveTranslate-arm64.zip is always
-# the newest.
+# the newest; and checksums.txt, its SHA-256, which the app's Settings ›
+# Updates checks a download against.
 #
 # Release with a tag named after the day (YYYY-MM-DD, or YYYY-MM-DD.2 for a
 # second one that day):
@@ -91,7 +92,8 @@ jobs:
           UV="$(command -v uv)" build/make-app.sh --notarize
           rm "$NOTARY_KEY"
           mv dist/LiveTranslate.zip "$ZIP"
-          ls -la "$ZIP"
+          shasum -a 256 "$ZIP" > checksums.txt
+          ls -la "$ZIP"; cat checksums.txt
 
       - name: Publish the release
         env:
@@ -99,9 +101,9 @@ jobs:
         run: |
           min_macos="$(plutil -extract LSMinimumSystemVersion raw "dist/Live Translate.app/Contents/Info.plist")"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$ZIP" --clobber
+            gh release upload "$TAG" "$ZIP" checksums.txt --clobber
           else
-            gh release create "$TAG" "$ZIP" --target "$GITHUB_SHA" --title "LiveTranslate $TAG" \
+            gh release create "$TAG" "$ZIP" checksums.txt --target "$GITHUB_SHA" --title "LiveTranslate $TAG" \
               --notes "Live Translate for Apple silicon Macs (macOS $min_macos or later), signed and notarized. Unzip and move **Live Translate.app** to Applications."
           fi
 

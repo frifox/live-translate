@@ -18,16 +18,18 @@ struct RootView: View {
 enum Page: Hashable, Identifiable {
     case stage(Stage)
     case general
+    case updates
 
     var id: Self { self }
 
     /// In the order the sidebar lists them.
-    static let all: [Page] = [.general] + Stage.allCases.map { .stage($0) }
+    static let all: [Page] = [.general] + Stage.allCases.map { .stage($0) } + [.updates]
 
     var title: String {
         switch self {
         case .stage(let stage): stage.rawValue
         case .general: "General"
+        case .updates: "Updates"
         }
     }
 
@@ -35,6 +37,7 @@ enum Page: Hashable, Identifiable {
         switch self {
         case .stage(let stage): stage.symbol
         case .general: "gearshape"
+        case .updates: "arrow.down.circle"
         }
     }
 }
@@ -104,6 +107,7 @@ struct SettingsRoot: View {
                 switch navigation.page {
                 case .stage(let stage): StageView(stage: stage)
                 case .general: SettingsView()
+                case .updates: UpdatesView()
                 }
             }
             .navigationTitle(navigation.page.title)

@@ -9,6 +9,7 @@ struct LiveTranslateApp: App {
     @State private var session = Session(engines: EngineCenter())
     @State private var devices = AudioDeviceList()
     @State private var patches = PatchBook()
+    @State private var updates = UpdateCenter()
     @State private var launched = false
 
     var body: some Scene {
@@ -25,6 +26,7 @@ struct LiveTranslateApp: App {
                     guard !launched else { return }
                     launched = true
                     Task { await session.loadAtStart() }
+                    updates.atLaunch()
                 }
         }
         .defaultSize(width: 1000, height: 720)
@@ -35,6 +37,7 @@ struct LiveTranslateApp: App {
                 .environment(navigation)
                 .environment(session)
                 .environment(patches)
+                .environment(updates)
                 .frame(minWidth: 720, minHeight: 480)
         }
         .defaultSize(width: 900, height: 620)

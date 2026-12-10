@@ -149,3 +149,9 @@ if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in names:
         sys.exit(f"usage: worker.py {{{'|'.join(names)}}}")
     Worker(engine_class(sys.argv[1])()).run()
+    # The app is done with it: gone at once. Python's own teardown released
+    # a big model's GPU memory a piece at a time, for a second at full CPU,
+    # holding up the GPU for other apps: the screen stuttered after quitting.
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0)

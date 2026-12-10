@@ -13,8 +13,8 @@ struct LiveView: View {
     @State private var configuring = false
     /// The font under the pointer in the open font menu: shown until it closes.
     @State private var trying: String?
-    /// Russian typed in place of speech: Shift+C opens a box for it under the
-    /// Caption pane, Shift+C (outside a text field) or Escape closes it.
+    /// Russian typed in place of speech: the ⋯ button on the Caption pane
+    /// opens a box for it under the pane, and closes it.
     @State private var typing = false
 
     var body: some View {
@@ -30,7 +30,7 @@ struct LiveView: View {
             CaptionCard(configuring: $configuring, trying: $trying, typing: $typing)
             .frame(maxHeight: .infinity)
         }
-        .background(TypingKeys(typing: $typing))
+
         .padding(.horizontal, 20)
         .padding(.bottom, 20)
         // The toolbar has no background, so the gap under the window's title
@@ -587,8 +587,20 @@ private struct CaptionCard: View {
             }
             Spacer()
             if stage == .translate { VoicePicker() }
-            // The panes' settings, at the card's top right.
+            // The box to type Russian in, and the panes' settings, at the
+            // card's top right.
             if stage == .caption {
+                Button { typing.toggle() } label: {
+                    Image(systemName: "ellipsis")
+                        .foregroundStyle(typing ? Color.accentColor : .secondary)
+                        .frame(width: 16, height: 16)
+                        // All of the square, not just the dots.
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .handCursor()
+                .help(typing ? "Close the box for typed text" : "Type Russian to translate")
+                .accessibilityLabel("Typed text")
                 Button { configuring.toggle() } label: {
                     Image(systemName: "gearshape").foregroundStyle(.secondary)
                 }
@@ -644,7 +656,7 @@ private struct CaptionCard: View {
     }
 }
 
-/// The box Russian is typed in, under the Caption pane (Shift+C): its
+/// The box Russian is typed in, under the Caption pane (its ⋯ button): its
 /// sentences go where spoken ones do, translated and spoken.
 private struct TypedCaption: View {
     @Environment(Session.self) private var session
@@ -679,6 +691,10 @@ private struct TypedCaption: View {
                 }
                 .overlay(shape.strokeBorder(focused ? Color.accentColor : Color(nsColor: .separatorColor),
                                             lineWidth: focused ? 2 : 1))
+                .onKeyPress(.escape) {
+                    typing = false
+                    return .handled
+                }
             HStack(spacing: 8) {
                 if let why {
                     Label(why, systemImage: "exclamationmark.triangle.fill")
@@ -713,70 +729,6 @@ private struct TypedCaption: View {
         session.type(text)
         text = ""
         focused = true
-    }
-}
-
-/// Shift+C and Escape on the Live page, for typed captions: not while a text
-/// field has the keyboard, where they type. The C key whatever the layout, so
-/// Russian's С too.
-private struct TypingKeys: NSViewRepresentable {
-    @Binding var typing: Bool
-
-    func makeNSView(context: Context) -> KeyView { KeyView() }
-
-    func updateNSView(_ view: KeyView, context: Context) {
-        view.typing = typing
-        view.set = { typing = $0 }
-    }
-
-    static func dismantleNSView(_ view: KeyView, coordinator: ()) { view.stop() }
-
-    final class KeyView: NSView {
-        var typing = false
-        var set: (Bool) -> Void = { _ in }
-        private var monitor: Any?
-        private static let cKey: UInt16 = 8, escapeKey: UInt16 = 53
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            stop()
-            guard window != nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                let key = Key(code: event.keyCode, window: event.windowNumber, repeated: event.isARepeat,
-                              modifiers: event.modifierFlags.intersection([.shift, .control, .option, .command]))
-                let used = MainActor.assumeIsolated { self?.handle(key) ?? false }
-                return used ? nil : event
-            }
-        }
-
-        func stop() {
-            if let monitor { NSEvent.removeMonitor(monitor) }
-            monitor = nil
-        }
-
-        private struct Key: Sendable {
-            let code: UInt16
-            let window: Int
-            let repeated: Bool
-            let modifiers: NSEvent.ModifierFlags
-        }
-
-        /// Whether `key` was ours.
-        private func handle(_ key: Key) -> Bool {
-            // This window's keys only, not Settings' or a sheet's.
-            guard let window, key.window == window.windowNumber, window.attachedSheet == nil else { return false }
-            let editing = window.firstResponder as? NSTextView
-            if key.code == Self.cKey, key.modifiers == .shift, editing == nil, !key.repeated {
-                set(!typing)
-                return true
-            }
-            // Escape closes the box from in it too, not from a one-line field.
-            if key.code == Self.escapeKey, key.modifiers.isEmpty, typing, editing?.isFieldEditor != true {
-                set(false)
-                return true
-            }
-            return false
-        }
     }
 }
 

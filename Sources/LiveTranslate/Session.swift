@@ -339,7 +339,7 @@ final class Session {
         return isOn(.translate) ? nil : whyNot(.translate, alone: true)
     }
 
-    /// Russian typed in place of speech (Shift+C on the Live page): each of
+    /// Russian typed in place of speech (the Live page's ⋯ button): each of
     /// its sentences joins the captions as a finished one does, to be
     /// translated, and spoken if Voice runs. Translate starts if it isn't
     /// running; Caption stays as it is.

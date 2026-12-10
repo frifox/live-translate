@@ -128,18 +128,6 @@ struct UpdatesView: View {
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(symbol: "shippingbox", title: "Releases")
             VStack(spacing: 0) {
-                SettingRow(name: "Version in use", detail: center.pending.map {
-                    "\($0) is installed and opens the next time Live Translate starts"
-                }) {
-                    HStack(spacing: 10) {
-                        Text(center.updater.current.isEmpty ? "unknown" : center.updater.current)
-                            .monospacedDigit().foregroundStyle(.secondary)
-                        if center.pending != nil {
-                            Button("Restart Now") { center.restart() }.glassButton(prominent: true)
-                        }
-                    }
-                }
-                RowDivider()
                 SettingRow(name: "Releases on GitHub", detail: checkedText) {
                     Button(center.checking ? "Checking…" : "Check Now") { Task { await center.check() } }
                         .glassButton()
@@ -149,6 +137,13 @@ struct UpdatesView: View {
                 releaseList
             }
             .glassCard()
+            if let pending = center.pending {
+                HStack(spacing: 10) {
+                    SectionFooter("\(pending) is installed and opens the next time Live Translate starts")
+                    Button("Restart Now") { center.restart() }.glassButton(prominent: true)
+                }
+                .padding(.trailing, 10)
+            }
             if let unsupported = center.updater.unsupported {
                 SectionFooter("Updating from here isn't possible: \(unsupported)")
             }

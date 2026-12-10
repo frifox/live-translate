@@ -19,8 +19,8 @@ Live Translate translates Russian to English and plays translated audio live. Bu
 
 ## Using it
 - **Start and Stop:** load and start Caption, Translate, Voice engines.
-- **Audio Devices:** click the microphone icon in Caption card or speaker icon in Voice card to select input/output device.
-- **Type instead of speaking:** click **⋯** at the top right of the Russian pane to open a text box under it. Type Russian and click **Translate** (⌘↩): it is translated, and spoken if Voice is running. Translate starts on its own if needed; the microphone isn't. **⋯** again or **Esc** closes the box.
+- **Audio Devices:** click the device name next to **Caption** or **Voice** to select the input/output device.
+- **Type instead of speaking:** point at the bottom of the Russian pane and click the **⋯** that shows there, to open a text box under it. Type Russian and click **Translate** (⌘↩): it is translated, and spoken if Voice is running. Translate starts on its own if needed; the microphone isn't. **⋯** again or **Esc** closes the box.
 
 ## Voices
 The app comes with three default voices. In **Settings → Voice** you can add new ones:

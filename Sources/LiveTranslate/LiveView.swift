@@ -122,7 +122,8 @@ private struct StageCard: View {
         return AnyView(menu
             .opacity(shown ? 1 : 0)
             .allowsHitTesting(shown)
-            .animation(.easeOut(duration: 0.5), value: shown))
+            // In quickly, out slowly.
+            .animation(shown ? .easeIn(duration: 0.2) : .easeOut(duration: 0.5), value: shown))
     }
 
     /// The device in use, by name: a change shows it.

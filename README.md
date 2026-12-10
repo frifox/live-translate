@@ -20,6 +20,7 @@ Live Translate translates Russian to English and plays translated audio live. Bu
 ## Using it
 - **Start and Stop:** load and start Caption, Translate, Voice engines.
 - **Audio Devices:** click the microphone icon in Caption card or speaker icon in Voice card to select input/output device.
+- **Type instead of speaking:** press **Shift+C** to open a text box under the Russian pane. Type Russian and click **Translate** (⌘↩): it is translated, and spoken if Voice is running. Translate starts on its own if needed; the microphone isn't. **Esc** closes the box.
 
 ## Voices
 The app comes with three default voices. In **Settings → Voice** you can add new ones:
@@ -32,7 +33,11 @@ The app comes with three default voices. In **Settings → Voice** you can add n
 |---|---|---|
 | Caption | GigaAM-v4 | about 0.5 GB |
 | Translate | MADLAD-400 10B (or 7B, 3B) | about 43 GB (3B: about 12 GB) |
+| Translate, optional | TranslateGemma 12B (or 27B) | about 7 GB (27B: about 15 GB) |
+| Translate, optional | HY-MT1.5 7B, 8-bit (or 4-bit) | about 8 GB (4-bit: about 4 GB) |
 | Voice | Qwen3-TTS 1.7B | about 4.5 GB |
+
+MADLAD is the standard translator. To try another, install it under **Settings → Translate** and pick it in the Translate card's engine menu. HY-MT1.5's license doesn't cover the EU, the UK or South Korea.
 
 Models are saved to the standard Hugging Face cache. A model you already have isn't downloaded again.
 

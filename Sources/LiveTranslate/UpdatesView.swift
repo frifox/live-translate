@@ -194,15 +194,17 @@ struct UpdatesView: View {
                     Text(center.progress.isEmpty ? "Installing…" : center.progress)
                         .monospacedDigit().foregroundStyle(.secondary)
                 }
-                if !center.updater.isInstalled(release) {
-                    Button("Install Now") { asking = release }
-                        .glassButton(prominent: true)
-                        .disabled(!release.installable || center.updater.unsupported != nil
-                                  || center.installing != nil || center.pending == release.tag)
-                        .help(center.updater.unsupported
-                              ?? (release.installable ? "Download \(release.tag) and put it in place of this app"
-                                                      : "This release has no download for this Mac"))
-                }
+                // Always laid out, so the footer keeps its height: hidden for the installed release.
+                let installed = center.updater.isInstalled(release)
+                Button("Install Now") { asking = release }
+                    .glassButton(prominent: true)
+                    .disabled(installed || !release.installable || center.updater.unsupported != nil
+                              || center.installing != nil || center.pending == release.tag)
+                    .help(center.updater.unsupported
+                          ?? (release.installable ? "Download \(release.tag) and put it in place of this app"
+                                                  : "This release has no download for this Mac"))
+                    .opacity(installed ? 0 : 1)
+                    .accessibilityHidden(installed)
             }
         }
         .padding(.horizontal, 16)

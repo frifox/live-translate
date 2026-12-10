@@ -1,6 +1,6 @@
 # Live Translate
 
-Live Translate is designed to translate Russian to English and play translated audio live. Built for MacOS on Apple Silicon (Macs with M1+ series CPUs).
+Live Translate translates Russian to English and plays translated audio live. Built for MacOS on Apple Silicon.
 
 ![Live Translate screenshot](docs/screenshot.png)
 

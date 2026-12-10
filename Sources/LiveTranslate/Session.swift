@@ -179,11 +179,19 @@ final class Session {
 
     /// Started, its engine (or one before it) still loading.
     func isStarting(_ stage: Stage) -> Bool {
-        isOn(stage) && (starting || (stage != .caption && translateStarting) || (stage == .voice && voiceStarting))
+        guard isOn(stage) else { return false }
+        switch stage {
+        case .caption: return starting
+        case .translate: return starting || translateStarting
+        // Its own engine: Voice keeps running while Translate restarts.
+        case .voice: return voiceStarting
+        }
     }
 
     /// Translation needs captions, and the voice needs translation: starting a
-    /// stage starts those before it, and stopping one, those after it.
+    /// stage starts those before it, and stopping one, those after it; but
+    /// stopping Translate leaves Voice running, to say what's left and to
+    /// speak again once Translate is back (stopped to switch its engine).
     /// `alone` starts just `stage`: Translate for typed captions, which need
     /// no microphone.
     func set(_ stage: Stage, on: Bool, alone: Bool = false) {
@@ -191,13 +199,14 @@ final class Session {
         let all = Stage.allCases
         let index = all.firstIndex(of: stage)!
         let was = listening
-        if on { stages.formUnion(alone ? [stage] : Array(all[...index])) } else { stages.subtract(all[index...]) }
+        let stopped = stage == .translate ? [stage] : Array(all[index...])
+        if on { stages.formUnion(alone ? [stage] : Array(all[...index])) } else { stages.subtract(stopped) }
         if !isOn(.voice) { outputLevel = 0 }
         if !on {
             markInUse()
             // A stopped stage's engine, if still waiting its turn, isn't loaded.
-            for stopped in all[index...] {
-                if let package = engines.chosen(stopped.model) { engines.cancelWaiting(package) }
+            for stage in stopped {
+                if let package = engines.chosen(stage.model) { engines.cancelWaiting(package) }
             }
         }
         if listening && !was { begin() }

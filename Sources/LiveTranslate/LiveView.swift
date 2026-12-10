@@ -70,13 +70,12 @@ private struct StageCard: View {
     @Environment(AudioDeviceList.self) private var devices
     @AppStorage(SettingKey.input) private var input = ""
     @AppStorage(SettingKey.output) private var output = ""
-    /// The pointer is over the device tile: the subtitle names the device.
-    @State private var overDevice = false
     let stage: Stage
 
     var body: some View {
         CardTitle(symbol: stage.symbol, title: stage.rawValue, state: session.state(stage),
-                  subtitle: subtitle, level: level, tile: tile) {
+                  subtitle: EngineMenu(model: stage.model, stage: stage), level: level,
+                  titleAccessory: device) {
             StageButton(stage: stage)
         }
         // The input's level shows even before Start: it works.
@@ -88,42 +87,16 @@ private struct StageCard: View {
         .glassCard()
     }
 
-    /// The engine menu; the device in its place while the pointer is over
-    /// the tile.
-    @ViewBuilder
-    private var subtitle: some View {
-        if overDevice, let device {
-            HStack(spacing: 5) {
-                Image(systemName: stage.symbol)
-                Text(device).lineLimit(1).truncationMode(.tail)
-            }
-            .font(.callout)
-            .foregroundStyle(.secondary)
-        } else {
-            EngineMenu(model: stage.model, stage: stage)
-        }
-    }
-
-    private var device: String? {
-        switch stage {
-        case .caption: DeviceMenu.name(selection: input, choices: devices.inputs, systemDefault: devices.defaultInput,
-                                     plain: true)
-        case .voice: DeviceMenu.name(selection: output, choices: devices.outputs, systemDefault: devices.defaultOutput,
-                                     plain: true)
-        case .translate: nil
-        }
-    }
-
-    /// Caption's tile is its microphone and Voice's its speaker: a click
-    /// chooses the device.
-    private var tile: AnyView? {
+    /// Caption's microphone and Voice's speaker, named after the title: a
+    /// click chooses the device.
+    private var device: AnyView? {
         switch stage {
         case .caption:
-            AnyView(DeviceMenu(symbol: stage.symbol, title: "Input", choices: devices.inputs,
-                               systemDefault: devices.defaultInput, selection: $input, level: level ?? 0, hovering: $overDevice))
+            AnyView(DeviceMenu(title: "Input", choices: devices.inputs, systemDefault: devices.defaultInput,
+                               selection: $input))
         case .voice:
-            AnyView(DeviceMenu(symbol: stage.symbol, title: "Output", choices: devices.outputs,
-                               systemDefault: devices.defaultOutput, selection: $output, level: level ?? 0, hovering: $overDevice))
+            AnyView(DeviceMenu(title: "Output", choices: devices.outputs, systemDefault: devices.defaultOutput,
+                               selection: $output))
         case .translate:
             nil
         }
@@ -214,6 +187,10 @@ private struct CaptionCard: View {
     @State private var viewport: CGFloat = 0
     /// The row under the pointer.
     @State private var hovered: Int?
+    /// The panes' size, and whether the pointer is in the Caption pane's
+    /// bottom quarter, where the ⋯ button for typed text shows.
+    @State private var panesSize: CGSize = .zero
+    @State private var nearTyping = false
     /// The unfinished words, and when each last changed (Highlight changes).
     @State private var marks = ChangedWords()
     /// When the unfinished text last changed: highlights fade after it.
@@ -418,6 +395,42 @@ private struct CaptionCard: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background { GeometryReader { Color.clear.preference(key: PanesSize.self, value: $0.size) } }
+            .onPreferenceChange(PanesSize.self) { panesSize = $0 }
+            // Watched, not covered: the text under it still scrolls and selects.
+            .onContinuousHover { phase in
+                if case .active(let at) = phase {
+                    nearTyping = at.x < panesSize.width / 2 && at.y > panesSize.height * 3 / 4
+                } else {
+                    nearTyping = false
+                }
+            }
+            // At the bottom centre of the Caption pane: opens and closes the
+            // box to type in.
+            .overlay(alignment: .bottom) {
+                HStack(spacing: 0) {
+                    Group {
+                        if nearTyping {
+                            Button { typing.toggle() } label: {
+                                Image(systemName: "ellipsis")
+                                    .foregroundStyle(typing ? Color.accentColor : .secondary)
+                                    .frame(width: 28, height: 18)
+                                    .background(.black.opacity(0.25), in: Capsule())
+                                    .contentShape(Capsule())
+                            }
+                            .buttonStyle(.borderless)
+                            .handCursor()
+                            .help(typing ? "Close the box for typed text" : "Enter text to translate")
+                            .accessibilityLabel("Typed text")
+                            .transition(.opacity)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    Color.clear.frame(maxWidth: .infinity, maxHeight: 0).allowsHitTesting(false)
+                }
+                .padding(.bottom, 6)
+                .animation(.easeOut(duration: 0.15), value: nearTyping)
+            }
             // Under the Caption pane, the box to type in.
             if typing {
                 HStack(spacing: 0) {
@@ -587,22 +600,8 @@ private struct CaptionCard: View {
             }
             Spacer()
             if stage == .translate { VoicePicker() }
-            // The box to type Russian in, and the panes' settings, at the
-            // card's top right.
+            // The panes' settings, at the card's top right.
             if stage == .caption {
-                Button { typing.toggle() } label: {
-                    Image(systemName: "ellipsis")
-                        .foregroundStyle(typing ? Color.accentColor : .secondary)
-                        // Its dots' bottom level with the gear's.
-                        .offset(y: 5)
-                        .frame(width: 16, height: 16)
-                        // All of the square, not just the dots.
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                .handCursor()
-                .help(typing ? "Close the box for typed text" : "Enter text to translate")
-                .accessibilityLabel("Typed text")
                 Button { configuring.toggle() } label: {
                     Image(systemName: "gearshape").foregroundStyle(.secondary)
                 }
@@ -1360,6 +1359,11 @@ private struct PendingHeights: PreferenceKey {
     }
 }
 
+private struct PanesSize: PreferenceKey {
+    static let defaultValue = CGSize.zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
+}
+
 private struct ViewportHeight: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
@@ -1387,16 +1391,12 @@ private struct PausedOverlay: View {
 /// open; choosing a device closes it.
 private struct DeviceMenu: View {
     @Environment(AudioDeviceList.self) private var devices
-    let symbol: String
     let title: String
     let choices: [AudioDevice]
     let systemDefault: String?
     @Binding var selection: String
-    /// The device's level, filling the tile.
-    let level: Float
     @State private var open = false
-    /// The pointer is over the tile (the card names the device meanwhile).
-    @Binding var hovering: Bool
+    @State private var hovering = false
     /// Turns the refresh arrow once per press, to show it was done.
     @State private var turns = 0.0
 
@@ -1411,13 +1411,13 @@ private struct DeviceMenu: View {
         .popover(isPresented: $open, arrowEdge: .bottom) { list }
     }
 
-    /// The stage's tile, ringed under the pointer or while open.
+    /// The device's name, brighter under the pointer or while open.
     private var label: some View {
-        IconTile(symbol: symbol, level: level)
-            .overlay {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(.secondary.opacity(hovering || open ? 0.6 : 0), lineWidth: 1)
-            }
+        Text(current)
+            .font(.callout)
+            .foregroundStyle(hovering || open ? .primary : .secondary)
+            .lineLimit(1)
+            .truncationMode(.tail)
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
     }
@@ -1581,8 +1581,8 @@ struct StageButton: View {
         } else if session.isOn(stage) {
             Button { session.set(stage, on: false) } label: { Text("Stop").frame(minWidth: 34) }
                 .buttonStyle(FilledButtonStyle(color: .appRed, height: 38))
-                .help(stage == .voice ? "Stop \(stage.rawValue) (\(key))"
-                      : "Stop \(stage.rawValue) and the stages after it (\(key))")
+                .help(stage == .caption ? "Stop \(stage.rawValue) and the stages after it (\(key))"
+                      : "Stop \(stage.rawValue) (\(key))")
         } else {
             Button { session.set(stage, on: true) } label: { Text("Start").frame(minWidth: 34) }
                 .buttonStyle(FilledButtonStyle(color: .appGreen, height: 38))

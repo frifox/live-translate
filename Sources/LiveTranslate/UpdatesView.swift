@@ -135,6 +135,10 @@ struct UpdatesView: View {
                 }
                 RowDivider()
                 releaseList
+                if let release = center.releases.first(where: { $0.tag == picked }) {
+                    RowDivider()
+                    details(release)
+                }
             }
             .glassCard()
             if let pending = center.pending {
@@ -148,9 +152,6 @@ struct UpdatesView: View {
                 SectionFooter("Updating from here isn't possible: \(unsupported)")
             }
             if let problem = center.problem { ErrorLabel(problem).padding(.horizontal, 10) }
-            if let release = center.releases.first(where: { $0.tag == picked }) {
-                details(release)
-            }
         }
     }
 
@@ -210,7 +211,8 @@ struct UpdatesView: View {
                 }
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
     }
 
     private func isOlder(_ release: AppRelease) -> Bool {

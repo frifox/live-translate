@@ -226,9 +226,13 @@ private struct CaptionCard: View {
     /// The gear's popover open on an empty card: sample text (Genesis 1, its
     /// last two sentences unfinished), so its settings show as they change.
     private var previewing: Bool { configuring && session.lines.isEmpty && session.pending.isEmpty }
+    /// The most sentences laid out: the newest. Every one shown is measured
+    /// and laid out again on each update, so with hundreds the window stalls.
+    static let shownSentences = 100
+
     private var rows: [Row] {
         guard previewing else {
-            return session.lines.map {
+            return session.lines.suffix(Self.shownSentences).map {
                 Row(id: $0.id, source: $0.source, translation: $0.translation)
             }
         }
@@ -346,11 +350,14 @@ private struct CaptionCard: View {
                             following = place.maxY <= viewport + 24
                         }
                     }
-                    .onChange(of: TextShape(rows: rows.count, pending: pending)) { old, new in
+                    // All the sentences, not those shown: once the cap is
+                    // reached, each new one still glides in (the oldest leaves).
+                    .onChange(of: TextShape(rows: previewing ? rows.count : session.lines.count, pending: pending)) { old, new in
                         // A new session (cleared text) follows again.
                         if new.rows == 0 { following = true }
                         guard following else { return }
-                        if new.rows > old.rows { glideUp(finished: Array(rows.suffix(new.rows - old.rows)), of: old.rows) }
+                        let added = min(new.rows - old.rows, rows.count)
+                        if added > 0 { glideUp(finished: Array(rows.suffix(added)), of: rows.count - added) }
                         reader.scrollTo("end", anchor: .bottom)
                     }
                     .onChange(of: pending) { _, now in

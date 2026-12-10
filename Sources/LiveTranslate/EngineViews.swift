@@ -82,7 +82,7 @@ private struct EngineList: View {
             }
             VStack(spacing: 2) {
                 ForEach(options) { package in
-                    EngineRow(package: package, chosen: package == chosen, switchable: switchable) {
+                    EngineRow(package: package, stage: stage, chosen: package == chosen, switchable: switchable) {
                         settings(.engine(package.id))
                     }
                 }
@@ -113,6 +113,7 @@ private struct EngineList: View {
 private struct EngineRow: View {
     @Environment(Session.self) private var session
     let package: EnginePackage
+    let stage: Stage
     let chosen: Bool
     let switchable: Bool
     let setUp: () -> Void
@@ -145,7 +146,14 @@ private struct EngineRow: View {
                         .font(.caption).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 6)
-                if LoadButton.shows(package, engines) {
+                if status == .inUse {
+                    // In place of its Running badge: stops the stage, as the
+                    // Live page's Stop does.
+                    Button("Stop") { session.set(stage, on: false) }
+                        .buttonStyle(FilledButtonStyle(color: .appRed))
+                        .handCursor()
+                        .help(stage == .caption ? "Stop Caption and the stages after it" : "Stop \(stage.rawValue)")
+                } else if LoadButton.shows(package, engines) {
                     LoadButton(package: package, chooses: true)
                 } else if status == .loaded {
                     // In place of its Loaded badge.

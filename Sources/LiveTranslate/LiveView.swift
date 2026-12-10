@@ -70,6 +70,14 @@ private struct StageCard: View {
     @Environment(AudioDeviceList.self) private var devices
     @AppStorage(SettingKey.input) private var input = ""
     @AppStorage(SettingKey.output) private var output = ""
+    /// The device's name shows while the pointer is over the card, its menu
+    /// is open, or for a few seconds after the app opens or the device
+    /// changes (one unplugged, say); it fades out after.
+    @State private var overCard = false
+    @State private var menuOpen = false
+    @State private var revealed = false
+    /// Counts reveals: each starts the few seconds again.
+    @State private var reveals = 0
     let stage: Stage
 
     var body: some View {
@@ -78,6 +86,13 @@ private struct StageCard: View {
                   titleAccessory: device) {
             StageButton(stage: stage)
         }
+        .onAppear { reveal() }
+        .onChange(of: deviceName) { reveal() }
+        .task(id: reveals) {
+            guard reveals > 0 else { return }
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled { revealed = false }
+        }
         // The input's level shows even before Start: it works.
         .onChange(of: input, initial: true) { if stage == .caption { session.meter() } }
         .padding(12)
@@ -85,21 +100,44 @@ private struct StageCard: View {
         // evenly, whatever the device or engine names (those truncate).
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .glassCard()
+        .contentShape(Rectangle())
+        .onHover { overCard = $0 }
     }
 
     /// Caption's microphone and Voice's speaker, named after the title: a
     /// click chooses the device.
     private var device: AnyView? {
+        let shown = overCard || menuOpen || revealed
+        let menu: DeviceMenu
         switch stage {
         case .caption:
-            AnyView(DeviceMenu(title: "Input", choices: devices.inputs, systemDefault: devices.defaultInput,
-                               selection: $input))
+            menu = DeviceMenu(title: "Input", choices: devices.inputs, systemDefault: devices.defaultInput,
+                              selection: $input, open: $menuOpen)
         case .voice:
-            AnyView(DeviceMenu(title: "Output", choices: devices.outputs, systemDefault: devices.defaultOutput,
-                               selection: $output))
+            menu = DeviceMenu(title: "Output", choices: devices.outputs, systemDefault: devices.defaultOutput,
+                              selection: $output, open: $menuOpen)
         case .translate:
-            nil
+            return nil
         }
+        return AnyView(menu
+            .opacity(shown ? 1 : 0)
+            .allowsHitTesting(shown)
+            .animation(.easeOut(duration: shown ? 0.15 : 0.8), value: shown))
+    }
+
+    /// The device in use, by name: a change shows it.
+    private var deviceName: String {
+        switch stage {
+        case .caption: DeviceMenu.name(selection: input, choices: devices.inputs, systemDefault: devices.defaultInput)
+        case .voice: DeviceMenu.name(selection: output, choices: devices.outputs, systemDefault: devices.defaultOutput)
+        case .translate: ""
+        }
+    }
+
+    private func reveal() {
+        guard stage != .translate else { return }
+        revealed = true
+        reveals += 1
     }
 
     /// The device's level, in the stage's tile.
@@ -1395,7 +1433,7 @@ private struct DeviceMenu: View {
     let choices: [AudioDevice]
     let systemDefault: String?
     @Binding var selection: String
-    @State private var open = false
+    @Binding var open: Bool
     @State private var hovering = false
     /// Turns the refresh arrow once per press, to show it was done.
     @State private var turns = 0.0

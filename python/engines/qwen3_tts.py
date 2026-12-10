@@ -30,6 +30,8 @@ SAMPLING = {"temperature": 0.6, "top_k": 30}
 # about 0.16 s a character: a cap relative to the text stops a runaway take.
 FRAMES_PER_SECOND = 12.5
 MOST_SECONDS_PER_CHARACTER = 0.16
+# A Chinese or Japanese character (or a Korean syllable) is a syllable or two.
+MOST_SECONDS_PER_CJK_CHARACTER = 0.45
 
 VOICES = Path(__file__).resolve().parent.parent / "voices"
 STANDARD_VOICE = "default-1-15"
@@ -104,7 +106,7 @@ class Engine:
         options = dict(SAMPLING)
         options.update({key: sampling[key] for key in ("temperature", "top_k", "top_p") if key in sampling})
         options["top_k"] = int(options["top_k"])
-        frames = int(len(text) * MOST_SECONDS_PER_CHARACTER * FRAMES_PER_SECOND) + 25
+        frames = int(most_seconds(text) * FRAMES_PER_SECOND) + 25
         prime.codes = codes
         language = language.lower()
         results = self.model.generate(
@@ -121,6 +123,13 @@ class Engine:
         finally:
             results.close()
             prime.codes = None
+
+
+def most_seconds(text):
+    """The longest `text` takes to say: its characters, CJK ones longer."""
+    cjk = sum(1 for c in text if "\u3040" <= c <= "\u30ff" or "\u3400" <= c <= "\u9fff"
+              or "\uac00" <= c <= "\ud7af" or "\uf900" <= c <= "\ufaff")
+    return cjk * MOST_SECONDS_PER_CJK_CHARACTER + (len(text) - cjk) * MOST_SECONDS_PER_CHARACTER
 
 
 def cloned(voice):

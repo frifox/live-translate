@@ -149,9 +149,10 @@ final class Session {
     /// for each, or the demo. One not loaded yet is loaded on Start.
     func canStart(_ stage: Stage) -> Bool { demo || whyNot(stage) == nil }
 
-    /// Why `stage` can't start, without the demo.
-    func whyNot(_ stage: Stage) -> String? {
-        for earlier in Stage.allCases.prefix(through: Stage.allCases.firstIndex(of: stage)!) {
+    /// Why `stage` can't start, without the demo; `alone`, without the
+    /// stages before it.
+    func whyNot(_ stage: Stage, alone: Bool = false) -> String? {
+        for earlier in alone ? [stage] : Array(Stage.allCases.prefix(through: Stage.allCases.firstIndex(of: stage)!)) {
             let model = earlier.model
             guard let package = engines.chosen(model) else {
                 return engines.packages(model).contains(where: \.available)
@@ -183,12 +184,14 @@ final class Session {
 
     /// Translation needs captions, and the voice needs translation: starting a
     /// stage starts those before it, and stopping one, those after it.
-    func set(_ stage: Stage, on: Bool) {
-        if on && !canStart(stage) { return }
+    /// `alone` starts just `stage`: Translate for typed captions, which need
+    /// no microphone.
+    func set(_ stage: Stage, on: Bool, alone: Bool = false) {
+        if on && !(demo || whyNot(stage, alone: alone) == nil) { return }
         let all = Stage.allCases
         let index = all.firstIndex(of: stage)!
         let was = listening
-        if on { stages.formUnion(all[...index]) } else { stages.subtract(all[index...]) }
+        if on { stages.formUnion(alone ? [stage] : Array(all[...index])) } else { stages.subtract(all[index...]) }
         if !isOn(.voice) { outputLevel = 0 }
         if !on {
             markInUse()
@@ -325,6 +328,27 @@ final class Session {
         inputLevel = 0
         meter()
         if !Task.isCancelled { set(.caption, on: false) }
+    }
+
+    // MARK: Typed captions
+
+    /// Why typed text can't be translated now, if it can't: Translate runs,
+    /// or can start on its own.
+    var whyNotTyped: String? {
+        if demo { return "Typed text isn't translated in Demo mode" }
+        return isOn(.translate) ? nil : whyNot(.translate, alone: true)
+    }
+
+    /// Russian typed in place of speech (Shift+C on the Live page): each of
+    /// its sentences joins the captions as a finished one does, to be
+    /// translated, and spoken if Voice runs. Translate starts if it isn't
+    /// running; Caption stays as it is.
+    func type(_ text: String) {
+        let sentences = text.split(whereSeparator: \.isNewline)
+            .flatMap { TranslationAdapter.sentences(String($0), minWords: 1) }
+        guard !sentences.isEmpty, whyNotTyped == nil else { return }
+        if !isOn(.translate) { set(.translate, on: true, alone: true) }
+        finish(sentences)
     }
 
     /// Finished sentences join the captions, and Translate's queue.

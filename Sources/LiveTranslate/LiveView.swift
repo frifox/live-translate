@@ -13,6 +13,9 @@ struct LiveView: View {
     @State private var configuring = false
     /// The font under the pointer in the open font menu: shown until it closes.
     @State private var trying: String?
+    /// Russian typed in place of speech: Shift+C opens a box for it under the
+    /// Caption pane, Shift+C (outside a text field) or Escape closes it.
+    @State private var typing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -24,9 +27,10 @@ struct LiveView: View {
             .fixedSize(horizontal: false, vertical: true)
             if let problem = session.problem { ErrorLabel(problem) }
             ForEach(session.engines.failedActivities) { ActivityCard(activity: $0) }
-            CaptionCard(configuring: $configuring, trying: $trying)
+            CaptionCard(configuring: $configuring, trying: $trying, typing: $typing)
             .frame(maxHeight: .infinity)
         }
+        .background(TypingKeys(typing: $typing))
         .padding(.horizontal, 20)
         .padding(.bottom, 20)
         // The toolbar has no background, so the gap under the window's title
@@ -162,10 +166,12 @@ private struct CaptionCard: View {
     @State private var dragFrom: Double?
     @Binding var configuring: Bool
     @Binding var trying: String?
+    @Binding var typing: Bool
 
-    init(configuring: Binding<Bool>, trying: Binding<String?>) {
+    init(configuring: Binding<Bool>, trying: Binding<String?>, typing: Binding<Bool>) {
         _configuring = configuring
         _trying = trying
+        _typing = typing
         let key = PaneKey(.caption)
         _font = AppStorage(wrappedValue: PaneFont.system.rawValue, key.font)
         _size = AppStorage(wrappedValue: 20, key.size)
@@ -243,7 +249,7 @@ private struct CaptionCard: View {
 
     var body: some View {
         let rows = rows, pending = pending
-        let captionOn = session.isOn(.caption) || previewing
+        let captionOn = session.isOn(.caption) || previewing || typing
         let translateOn = session.isOn(.translate) || previewing
         VStack(spacing: 0) {
             VStack(spacing: 10) {
@@ -412,6 +418,14 @@ private struct CaptionCard: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            // Under the Caption pane, the box to type in.
+            if typing {
+                HStack(spacing: 0) {
+                    TypedCaption(typing: $typing).frame(maxWidth: .infinity)
+                    Color.clear.frame(maxWidth: .infinity, maxHeight: 0)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
             // The card's footer, edge to edge.
             let consoles = consoles
             if !consoles.isEmpty {
@@ -456,6 +470,7 @@ private struct CaptionCard: View {
             }
         }
         .glassCard()
+        .animation(.snappy, value: typing)
         .animation(.snappy, value: captionOn)
         .animation(.snappy, value: translateOn)
     }
@@ -617,7 +632,8 @@ private struct CaptionCard: View {
             if !on {
                 PausedOverlay(stage: stage)
             } else if empty {
-                Text(session.listening ? "Listening…" : "Captions appear here once started")
+                Text(session.listening ? "Listening…" : stage == .caption && typing ? "Typed sentences appear here"
+                     : "Captions appear here once started")
                     .foregroundStyle(.tertiary)
             } else {
                 Color.clear
@@ -625,6 +641,140 @@ private struct CaptionCard: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .allowsHitTesting(false)
+    }
+}
+
+/// The box Russian is typed in, under the Caption pane (Shift+C): its
+/// sentences go where spoken ones do, translated and spoken.
+private struct TypedCaption: View {
+    @Environment(Session.self) private var session
+    @Binding var typing: Bool
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let why = session.whyNotTyped
+        let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        VStack(alignment: .leading, spacing: 10) {
+            TextEditor(text: $text)
+                .font(.system(size: 15))
+                .scrollContentBackground(.hidden)
+                .focused($focused)
+                .frame(height: 72)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 8)
+                .background(.black.opacity(0.2), in: shape)
+                .overlay(alignment: .topLeading) {
+                    if text.isEmpty {
+                        Text("Type Russian to translate")
+                            .font(.system(size: 15))
+                            .foregroundStyle(.tertiary)
+                            .padding(.leading, 11)
+                            .padding(.top, 8)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .overlay(shape.strokeBorder(focused ? Color.accentColor : Color(nsColor: .separatorColor),
+                                            lineWidth: focused ? 2 : 1))
+            HStack(spacing: 8) {
+                if let why {
+                    Label(why, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                } else {
+                    Text(session.isOn(.translate) ? "⌘↩ translates, Esc closes"
+                         : "Translate starts on the first one. ⌘↩ translates, Esc closes")
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 8)
+                Button("Close") { typing = false }
+                    .glassButton()
+                    .help("Stop typing (Esc)")
+                Button("Translate") { submit() }
+                    .glassButton(prominent: true)
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .disabled(empty || why != nil)
+                    .help(why ?? (session.isOn(.voice) ? "Translate it, and speak the translation (⌘↩)"
+                                  : "Translate it (⌘↩)"))
+            }
+            .font(.callout)
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 16)
+        .onAppear { focused = true }
+    }
+
+    private func submit() {
+        guard session.whyNotTyped == nil else { return }
+        session.type(text)
+        text = ""
+        focused = true
+    }
+}
+
+/// Shift+C and Escape on the Live page, for typed captions: not while a text
+/// field has the keyboard, where they type. The C key whatever the layout, so
+/// Russian's С too.
+private struct TypingKeys: NSViewRepresentable {
+    @Binding var typing: Bool
+
+    func makeNSView(context: Context) -> KeyView { KeyView() }
+
+    func updateNSView(_ view: KeyView, context: Context) {
+        view.typing = typing
+        view.set = { typing = $0 }
+    }
+
+    static func dismantleNSView(_ view: KeyView, coordinator: ()) { view.stop() }
+
+    final class KeyView: NSView {
+        var typing = false
+        var set: (Bool) -> Void = { _ in }
+        private var monitor: Any?
+        private static let cKey: UInt16 = 8, escapeKey: UInt16 = 53
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stop()
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                let key = Key(code: event.keyCode, window: event.windowNumber, repeated: event.isARepeat,
+                              modifiers: event.modifierFlags.intersection([.shift, .control, .option, .command]))
+                let used = MainActor.assumeIsolated { self?.handle(key) ?? false }
+                return used ? nil : event
+            }
+        }
+
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+
+        private struct Key: Sendable {
+            let code: UInt16
+            let window: Int
+            let repeated: Bool
+            let modifiers: NSEvent.ModifierFlags
+        }
+
+        /// Whether `key` was ours.
+        private func handle(_ key: Key) -> Bool {
+            // This window's keys only, not Settings' or a sheet's.
+            guard let window, key.window == window.windowNumber, window.attachedSheet == nil else { return false }
+            let editing = window.firstResponder as? NSTextView
+            if key.code == Self.cKey, key.modifiers == .shift, editing == nil, !key.repeated {
+                set(!typing)
+                return true
+            }
+            // Escape closes the box from in it too, not from a one-line field.
+            if key.code == Self.escapeKey, key.modifiers.isEmpty, typing, editing?.isFieldEditor != true {
+                set(false)
+                return true
+            }
+            return false
+        }
     }
 }
 

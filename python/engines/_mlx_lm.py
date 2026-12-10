@@ -19,6 +19,8 @@ class Base:
     NAME = "model"
     # Sampling's repetition penalty, if the model card recommends one.
     REPETITION_PENALTY = None
+    # Tokens that end the model's reply, besides those its config names.
+    END_TOKENS = []
 
     def __init__(self):
         self.model = None
@@ -52,6 +54,8 @@ class Base:
         step("weights")
         # From Hugging Face's cache, downloaded at setup; offline now.
         self.model, self.tokenizer = mlx_lm.load(header.get("text"))
+        for token in self.END_TOKENS:
+            self.tokenizer.add_eos_token(token)
         step("warmup")
         self.generate("Добрый день.", "en", lambda piece: None, lambda: None)
         reply({"type": "progress", "progress": {"phase": "ready", "fraction": 1}})

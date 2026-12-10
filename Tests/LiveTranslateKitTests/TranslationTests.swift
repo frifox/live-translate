@@ -45,6 +45,15 @@ private final class Pieces: @unchecked Sendable {
 }
 
 struct TranslationTests {
+    @Test func newTranslatorsShareThePatchesButVerseNumbers() {
+        for package in [EngineCatalog.translateGemma, EngineCatalog.hyMT] {
+            let ids = Set(Patches.of(package).map(\.id))
+            #expect(ids == ["translation.glossary", "translation.repetition", "translation.split",
+                            "translation.short", "translation.context"])
+        }
+        #expect(Patches.of(EngineCatalog.madlad).contains { $0.id == "translation.verse" })
+    }
+
     @Test func splitsAfterSentenceEnds() {
         #expect(TranslationAdapter.sentences("Добрый день. Как ваши дела? Всё хорошо… Идём домой!")
             == ["Добрый день.", "Как ваши дела?", "Всё хорошо…", "Идём домой!"])

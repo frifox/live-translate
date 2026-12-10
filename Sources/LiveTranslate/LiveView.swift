@@ -1138,10 +1138,33 @@ private struct EngineConsole: View {
                 } label: {
                     Image(systemName: copied ? "checkmark" : "doc.on.doc")
                         .frame(width: 14, height: 14)
+                        .padding(4)
+                        .contentShape(Rectangle())
+                        .handCursor(enabled: !lines.isEmpty)
                 }
                 .buttonStyle(.borderless)
+                .padding(-4)
                 .handCursor()
                 .disabled(lines.isEmpty)
+                // "Copied", beside the icon, for a moment (above, the
+                // console's rounded clip would cut it off).
+                .overlay(alignment: .trailing) {
+                    if copied {
+                        Text("Copied")
+                            .font(.callout)
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+                            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(0.12)))
+                            .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
+                            .fixedSize()
+                            .offset(x: -24)
+                            .transition(.opacity)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .animation(.easeOut(duration: 0.15), value: copied)
                 .help("Copy the output")
                 .accessibilityLabel("Copy \(stage.rawValue) console output")
                 .task(id: copied) {

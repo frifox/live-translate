@@ -660,6 +660,8 @@ private struct TypedCaption: View {
             TextEditor(text: $text)
                 .font(.system(size: 15))
                 .scrollContentBackground(.hidden)
+                // Its scroller would stand as a dark bar at the right.
+                .scrollIndicators(.never)
                 .focused($focused)
                 .frame(height: 72)
                 .padding(.horizontal, 6)

@@ -50,6 +50,6 @@ private struct SettingsMenuItems: View {
 
     private func open(_ page: Page) {
         navigation.page = page
-        openWindow(id: "settings")
+        SettingsWindow.open(openWindow)
     }
 }

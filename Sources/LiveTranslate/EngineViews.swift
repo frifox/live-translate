@@ -106,7 +106,7 @@ private struct EngineList: View {
     private func settings(_ tab: StageTab) {
         close()
         navigation.show(stage, tab)
-        openWindow(id: "settings")
+        SettingsWindow.open(openWindow)
     }
 }
 

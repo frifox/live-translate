@@ -39,6 +39,7 @@ struct LiveTranslateApp: App {
                 .environment(patches)
                 .environment(updates)
                 .frame(minWidth: 720, minHeight: 480)
+                .background(CenterOnMainWindow())
         }
         .defaultSize(width: 900, height: 620)
     }

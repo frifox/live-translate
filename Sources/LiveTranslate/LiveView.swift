@@ -45,7 +45,7 @@ struct LiveView: View {
                     .help("Clear the captions")
             }
             ToolbarItem(placement: .primaryAction) {
-                Button("Settings", systemImage: "gearshape") { openWindow(id: "settings") }
+                Button("Settings", systemImage: "gearshape") { SettingsWindow.open(openWindow) }
                     .handCursor()
                     .help("Open Settings (⌘,)")
             }

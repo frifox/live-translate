@@ -188,8 +188,8 @@ private struct SecondsRow: View {
 /// own back once any is deleted.
 private struct VoicesCard: View {
     @Environment(Session.self) private var session
+    @Environment(Navigation.self) private var navigation
     @State private var adding = false
-    @State private var taking = false
     @State private var editing: ClonedVoice?
     @State private var deleting: ClonedVoice?
 
@@ -207,7 +207,7 @@ private struct VoicesCard: View {
                         .help("Bring back the voices the app comes with")
                         .accessibilityLabel("Restore default voices")
                     }
-                    Button { taking = true } label: { Image(systemName: "mic.badge.plus") }
+                    Button { navigation.cloning = .settings } label: { Image(systemName: "mic.badge.plus") }
                         .help("Add the voice of whoever Caption hears now")
                         .accessibilityLabel("Add voice from Caption")
                     Button { adding = true } label: { Image(systemName: "plus") }
@@ -265,7 +265,6 @@ private struct VoicesCard: View {
             }
         }
         .sheet(isPresented: $adding) { AddVoiceSheet() }
-        .sheet(isPresented: $taking) { TakeVoiceSheet() }
         .sheet(item: $editing) { EditVoiceSheet(voice: $0) }
         .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
@@ -423,13 +422,43 @@ private struct EditVoiceSheet: View {
 /// timbre.
 struct TakeVoiceSheet: View {
     @Environment(Session.self) private var session
-    @Environment(\.dismiss) private var dismiss
     @State private var task: Task<Void, Never>?
     @State private var taken: (clip: URL, voice: HeardVoice)?
     @State private var name = ""
     @State private var problem: String?
+    /// A click outside it, once there is a recording to lose: asks first.
+    @State private var confirming = false
+    /// Closes it.
+    let done: () -> Void
+
+    /// Recording, or recorded and not saved: closing would lose it.
+    private var recorded: Bool { taken != nil || session.takingVoice != nil }
 
     var body: some View {
+        // Over the whole window, dimmed: a click outside the dialog closes it.
+        ZStack {
+            Color.black.opacity(0.35)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { if recorded { confirming = true } else { close() } }
+                .accessibilityHidden(true)
+            dialog
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color(nsColor: .windowBackgroundColor)))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.12)))
+                .shadow(color: .black.opacity(0.4), radius: 24, y: 8)
+        }
+        .alert(session.takingVoice != nil ? "Stop recording and discard it?" : "Discard the recording?",
+               isPresented: $confirming) {
+            Button("Discard", role: .destructive) { close() }
+            Button("Keep", role: .cancel) {}
+        } message: {
+            Text("The voice isn't saved.")
+        }
+    }
+
+    private var dialog: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Clone Voice").font(.headline)
@@ -536,7 +565,7 @@ struct TakeVoiceSheet: View {
     private func close() {
         task?.cancel()
         discard()
-        dismiss()
+        done()
     }
 
     private func discard() {

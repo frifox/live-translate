@@ -9,6 +9,7 @@ struct RootView: View {
             LiveView()
                 .navigationTitle("Live Translate")
         }
+        .overlay { CloneVoiceHost(window: .live) }
         .translucentWindow { EmptyView() }
     }
 }
@@ -60,6 +61,22 @@ enum StageTab: Hashable, Identifiable {
 /// The General page's tabs.
 enum GeneralTab { case general, huggingFace }
 
+/// The app's two windows.
+enum AppWindow { case live, settings }
+
+/// Clone Voice over the whole of `window`, when it is open there.
+private struct CloneVoiceHost: View {
+    @Environment(Navigation.self) private var navigation
+    let window: AppWindow
+
+    var body: some View {
+        if navigation.cloning == window {
+            TakeVoiceSheet { navigation.cloning = nil }
+                .transition(.opacity)
+        }
+    }
+}
+
 /// What the Settings window shows, shared with the menus.
 @MainActor @Observable
 final class Navigation {
@@ -68,6 +85,8 @@ final class Navigation {
     var tabs: [Stage: StageTab] = [:]
     /// The General page's tab.
     var generalTab = GeneralTab.general
+    /// The window Clone Voice is open over, if it is.
+    var cloning: AppWindow?
 
     func tab(_ stage: Stage) -> Binding<StageTab> {
         Binding { self.tabs[stage] ?? .general } set: { self.tabs[stage] = $0 }
@@ -112,6 +131,7 @@ struct SettingsRoot: View {
             }
             .navigationTitle(navigation.page.title)
         }
+        .overlay { CloneVoiceHost(window: .settings) }
         .translucentWindow { EmptyView() }
     }
 }

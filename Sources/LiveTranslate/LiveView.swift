@@ -1265,7 +1265,7 @@ private struct CloneVoiceIcon: View {
 private struct VoicePicker: View {
     @Environment(Session.self) private var session
     @AppStorage(SettingKey.voice) private var voice = SettingKey.standardVoice
-    @State private var cloning = false
+    @Environment(Navigation.self) private var navigation
     @State private var choosing = false
 
     var body: some View {
@@ -1287,13 +1287,12 @@ private struct VoicePicker: View {
                 .padding(.trailing, 4)
             }
             // Clone Voice, as in Settings: the voice of whoever Caption hears.
-            Button { cloning = true } label: { CloneVoiceIcon() }
+            Button { navigation.cloning = .live } label: { CloneVoiceIcon() }
             .buttonStyle(.borderless)
             .foregroundStyle(.secondary)
             .handCursor()
             .help("Clone the voice of whoever Caption hears")
             .accessibilityLabel("Clone voice")
-            .sheet(isPresented: $cloning) { TakeVoiceSheet() }
             // A voice deleted in Settings: the first there is shows, as Voice speaks in it.
             Button { choosing.toggle() } label: {
                 HStack(spacing: 3) {

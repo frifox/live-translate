@@ -389,11 +389,11 @@ private struct TakeVoiceSheet: View {
                     Text("Name").foregroundStyle(.secondary)
                     TextField("Voice name", text: $name).textFieldStyle(.roundedBorder)
                 }
+                GridRow(alignment: .top) {
+                    Text("Recording").foregroundStyle(.secondary)
+                    recording
+                }
                 if let taken {
-                    GridRow {
-                        Text("Recording").foregroundStyle(.secondary)
-                        Text("\(taken.voice.seconds, specifier: "%.1f") s").monospacedDigit()
-                    }
                     GridRow(alignment: .top) {
                         Text("Words said").foregroundStyle(.secondary)
                         ScrollView {
@@ -405,35 +405,15 @@ private struct TakeVoiceSheet: View {
                     }
                 }
             }
-            if taken == nil, let seconds = session.takingVoice {
-                VStack(alignment: .leading, spacing: 6) {
-                    ProgressView(value: seconds, total: VoiceClip.longest)
-                    Text(seconds < VoiceClip.longest ? "Listening… \(Int(VoiceClip.longest - seconds)) s left"
-                                                     : "Captioning…")
-                        .font(.callout).monospacedDigit().foregroundStyle(.secondary)
-                }
-            } else if taken == nil, let why = session.whyNotTakeVoice {
-                Text(why).font(.callout).foregroundStyle(.appAmber)
-            }
-            if let problem {
-                Text(problem).font(.callout).foregroundStyle(.red)
-            }
             HStack {
                 Spacer()
                 Button("Cancel") { close() }
                     .keyboardShortcut(.cancelAction)
                     .glassButton()
-                if taken != nil {
-                    Button("Add") { add() }
-                        .keyboardShortcut(.defaultAction)
-                        .glassButton(prominent: true)
-                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-                } else {
-                    Button(problem == nil ? "Start" : "Try Again") { take() }
-                        .keyboardShortcut(.defaultAction)
-                        .glassButton(prominent: true)
-                        .disabled(session.whyNotTakeVoice != nil)
-                }
+                Button("Save") { add() }
+                    .keyboardShortcut(.defaultAction)
+                    .glassButton(prominent: true)
+                    .disabled(taken == nil || name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
         .padding(20)
@@ -441,7 +421,40 @@ private struct TakeVoiceSheet: View {
         .onDisappear { task?.cancel(); discard() }
     }
 
+    /// Start, then how far it has listened, then how long the kept speech is.
+    @ViewBuilder private var recording: some View {
+        if let taken {
+            HStack(spacing: 10) {
+                Text("\(taken.voice.seconds, specifier: "%.1f") s").monospacedDigit()
+                Spacer()
+                Button("Take Again") { take() }
+                    .glassButton()
+                    .disabled(session.whyNotTakeVoice != nil)
+            }
+        } else if let seconds = session.takingVoice {
+            VStack(alignment: .leading, spacing: 6) {
+                ProgressView(value: seconds, total: VoiceClip.longest)
+                Text(seconds < VoiceClip.longest ? "Listening… \(Int(VoiceClip.longest - seconds)) s left"
+                                                 : "Captioning…")
+                    .font(.callout).monospacedDigit().foregroundStyle(.secondary)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                Button(problem == nil ? "Start" : "Try Again") { take() }
+                    .glassButton(prominent: true)
+                    .disabled(session.whyNotTakeVoice != nil)
+                if let why = session.whyNotTakeVoice {
+                    Text(why).font(.callout).foregroundStyle(.appAmber)
+                }
+                if let problem {
+                    Text(problem).font(.callout).foregroundStyle(.red)
+                }
+            }
+        }
+    }
+
     private func take() {
+        discard()
         problem = nil
         task = Task {
             do {

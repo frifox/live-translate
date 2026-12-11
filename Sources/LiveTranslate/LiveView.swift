@@ -1239,6 +1239,8 @@ private struct CloneVoiceIcon: View {
             Image(systemName: "person")
             Image(systemName: "plus")
                 .font(.system(size: 9, weight: .semibold))
+                // Its top level with the top of the head.
+                .offset(y: -1.5)
         }
     }
 }

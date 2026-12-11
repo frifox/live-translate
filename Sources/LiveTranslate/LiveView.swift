@@ -1277,6 +1277,7 @@ private struct VoicePicker: View {
             .handCursor()
             .help("Clone the voice of whoever Caption hears")
             .accessibilityLabel("Clone voice")
+            .padding(.trailing, 4)
             // A voice deleted in Settings: the first there is shows, as Voice speaks in it.
             Button { choosing.toggle() } label: {
                 HStack(spacing: 3) {

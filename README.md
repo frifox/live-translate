@@ -30,15 +30,28 @@ The app comes with three default voices. In **Settings → Voice** you can add n
 - **Clone a speaker:** click mic icon next to **+** to automatically capture and prepare a custom voice for the speaker.
 
 ## Models
-| Stage | Model | Size |
+
+### Caption
+| Model | Languages | Size |
 |---|---|---|
-| Caption | GigaAM-v4 | about 0.5 GB |
-| Translate | MADLAD-400 10B (or 7B, 3B) | about 43 GB (3B: about 12 GB) |
-| Translate, optional | TranslateGemma 12B (or 27B) | about 7 GB (27B: about 15 GB) |
-| Translate, optional | HY-MT1.5 7B, 8-bit (or 4-bit) | about 8 GB (4-bit: about 4 GB) |
-| Voice | Qwen3-TTS 1.7B | about 4.5 GB |
+| GigaAM-v4 | Russian | about 0.5 GB |
+| Parakeet v3, optional | 25 European languages, including English, Spanish, Romanian and Ukrainian | about 2.5 GB |
+
+GigaAM is the standard caption engine, and the only one turned on at first. To caption another language, turn on and install Parakeet v3 under **Settings → Caption**, then pick it in the Caption card's engine menu. Choose the language being spoken from the Caption pane's title.
+
+### Translate
+| Model | Size |
+|---|---|
+| MADLAD-400 10B (or 7B, 3B) | about 43 GB (3B: about 12 GB) |
+| TranslateGemma 12B (or 27B), optional | about 7 GB (27B: about 15 GB) |
+| HY-MT1.5 7B, 8-bit (or 4-bit), optional | about 8 GB (4-bit: about 4 GB) |
 
 MADLAD is the standard translator, and the only one turned on at first. To try another, turn it on and install it under **Settings → Translate**, then pick it in the Translate card's engine menu. HY-MT1.5's license doesn't cover the EU, the UK or South Korea.
+
+### Voice
+| Model | Size |
+|---|---|
+| Qwen3-TTS 1.7B | about 4.5 GB |
 
 Models are saved to the standard Hugging Face cache. A model you already have isn't downloaded again.
 

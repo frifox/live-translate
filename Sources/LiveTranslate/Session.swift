@@ -150,6 +150,8 @@ final class Session {
     /// Speaks each translation finished while Voice runs, in order.
     private var voicing: Task<Void, Never>?
     private var voiceQueue: AsyncStream<UUID>.Continuation?
+    /// Where Voice plays, while it runs: Clear stops it.
+    private var voicePlayback: AudioPlayback?
     /// Captioning hears the input itself, and gives its level.
     private var capturing = false
     /// Hears the chosen input only for its level, while nothing captions:
@@ -310,7 +312,12 @@ final class Session {
         outputLevel = 0
     }
 
-    func clear() { lines = [] }
+    /// Clears the captions, and Voice's speech with them: what plays now
+    /// stops, and nothing made or being made for them is heard.
+    func clear() {
+        lines = []
+        voicePlayback?.dropAll()
+    }
 
     // MARK: Captions
 
@@ -611,6 +618,7 @@ final class Session {
                                        MainActor.assumeIsolated { self.voicePlaying = busy && self.voicing != nil }
                                    }
                                })
+            voicePlayback = playback
             // Sentences to speak before the next from the queue: those whose
             // audio was dropped when the voice changed, to speak again in it.
             var again: [UUID] = []
@@ -647,6 +655,8 @@ final class Session {
                 var first = true
                 var changed = false
                 for try await piece in speaker.synthesize(request) {
+                    // Cleared: its line is gone, so nothing more of it is made.
+                    guard lines.contains(where: { $0.id == id }) else { break }
                     // Another voice before this sentence is heard: made again in it.
                     if chosenVoiceID != voiceID, playback.current != id {
                         changed = true
@@ -677,6 +687,7 @@ final class Session {
             }
             if !Task.isCancelled { set(.voice, on: false) }
         }
+        if voicePlayback === playback { voicePlayback = nil }
         playback.stop()
         outputLevel = 0
         speaking = nil

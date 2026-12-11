@@ -158,6 +158,26 @@ public final class AudioPlayback: @unchecked Sendable {
         return dropped
     }
 
+    /// Stops what is heard now and drops everything given to play; the
+    /// device stays open for what is given next.
+    public func dropAll() {
+        guard format != nil else { return }
+        let had = lock.withLock { () -> Bool in
+            let had = queued > 0
+            generation += 1
+            queued = 0
+            tags = []
+            buffers = []
+            starts = []
+            scheduledFrames = 0
+            playing = nil
+            return had
+        }
+        player.stop()
+        player.play()
+        if had { finishedAll() }
+    }
+
     /// Silence enough that what plays next starts at least `seconds` after
     /// what played before: none if that ended long enough ago.
     public func pause(_ seconds: Double) {

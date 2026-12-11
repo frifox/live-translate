@@ -1235,7 +1235,7 @@ private struct FontPopUp: NSViewRepresentable {
 /// A person with a + where the speaking person's waves would be: Clone Voice.
 private struct CloneVoiceIcon: View {
     var body: some View {
-        HStack(alignment: .top, spacing: -1) {
+        HStack(alignment: .top, spacing: -3) {
             Image(systemName: "person")
             Image(systemName: "plus")
                 .font(.system(size: 9, weight: .semibold))

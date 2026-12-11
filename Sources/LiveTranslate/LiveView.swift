@@ -481,6 +481,9 @@ private struct CaptionCard: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
+            // Full width even while empty: only its height grows, so the
+            // box slides straight up, not in from the side too.
+            .frame(maxWidth: .infinity)
             .clipped()
             // The card's footer, edge to edge.
             let consoles = consoles

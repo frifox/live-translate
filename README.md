@@ -41,8 +41,8 @@ The app comes with three default voices. In **Settings → Voice** you can add n
 | Model | Notes |
 |---|---|
 | MADLAD-400 10B, 7B, 3B | Usually most accurate |
-| TranslateGemma 27B, 12B | Google's Gemma 3 tuned for translation; smaller download |
-| HY-MT1.5 7B (8-bit, 4-bit) | Tencent's translation model; smallest. License excludes the EU, UK and South Korea |
+| TranslateGemma 27B, 12B | Smaller download |
+| HY-MT1.5 7B (8-bit, 4-bit) | Smallest download |
 
 ### Voice
 | Model | Notes |

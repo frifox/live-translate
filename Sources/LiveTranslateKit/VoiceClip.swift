@@ -64,8 +64,8 @@ public enum VoiceClip {
     }
 }
 
-/// A voice taken from what Caption hears: the stretch of a recording that
-/// holds only whole sentences, and what was said in it.
+/// A voice taken from what Caption hears: the stretch of a recording from
+/// its first word to its last, and the words said in it.
 public struct HeardVoice: Equatable, Sendable {
     /// Seconds into the recording.
     public var start: Double
@@ -74,29 +74,19 @@ public struct HeardVoice: Equatable, Sendable {
 
     public var seconds: Double { end - start }
 
-    /// Speech this close to either edge of the recording was likely cut off.
-    public static let edge = 0.25
     /// Kept around the first and last word, so neither is clipped.
     public static let leadIn = 0.1
     public static let tail = 0.2
 
-    /// The whole sentences in a recording `duration` s long that `heard`
-    /// times. Dropped: the first sentence if it was under way as recording
-    /// began (it starts at the very beginning, or lowercase), and the last if
-    /// it doesn't end with a sentence mark or runs to the very end. Nil if no
-    /// whole sentence is left.
-    public static func pick(_ heard: [TimedWord], duration: Double) -> HeardVoice? {
-        var sentences = Sentences.joinContinuations(Sentences.from(heard))
-        if let first = sentences.first,
-           first.start < edge || Sentences.startsLowercase(first.text) {
-            sentences.removeFirst()
-        }
-        if let last = sentences.last, !last.complete || last.end > duration - edge {
-            sentences.removeLast()
-        }
-        guard let first = sentences.first, let last = sentences.last else { return nil }
+    /// All of the speech in a recording `duration` s long that `heard`
+    /// times, only the silence before and after it left out: a voice cloned
+    /// by timbre alone takes it from all the speech there is, cut-off words
+    /// at the edges included. Nil if nothing was heard.
+    public static func spoken(_ heard: [TimedWord], duration: Double) -> HeardVoice? {
+        let said = heard.filter { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
+        guard let first = said.first, let last = said.last else { return nil }
         return HeardVoice(start: max(0, first.start - leadIn), end: min(duration, last.end + tail),
-                          words: sentences.map(\.text).joined(separator: " "))
+                          words: said.map(\.text).joined(separator: " "))
     }
 }
 

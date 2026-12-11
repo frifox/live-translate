@@ -360,10 +360,9 @@ final class Session {
         return nil
     }
 
-    /// Keeps `seconds` of what Caption hears, captions it, and keeps the
-    /// whole sentences in it: their audio, as a WAV file the caller deletes,
-    /// and their words. Throws if Caption stops, or no whole sentence was
-    /// heard.
+    /// Keeps `seconds` of what Caption hears and captions it: its speech, from
+    /// the first word to the last, as a WAV file the caller deletes, and the
+    /// words said. Throws if Caption stops, or too little was said.
     func takeVoice(seconds: Double = VoiceClip.longest) async throws -> (clip: URL, voice: HeardVoice) {
         guard whyNotTakeVoice == nil, let package = engines.chosen(.recognition),
               let recognizer = engines.recognizer(package)
@@ -380,12 +379,13 @@ final class Session {
             guard capturing else { throw TakeError.notListening }
             takingVoice = min(seconds, Double(heard.count) / rate)
         }
-        let audio = heard.stop()
+        // No more than asked for: a clip may be no longer.
+        let audio = Array(heard.stop().prefix(Int(seconds * rate)))
         // The words as said, disfluencies too: they go with the audio.
         let words = try await RecognitionAdapter(engine: recognizer, cleans: false).words(audio)
-        guard let voice = HeardVoice.pick(words, duration: Double(audio.count) / rate),
+        guard let voice = HeardVoice.spoken(words, duration: Double(audio.count) / rate),
               voice.seconds >= VoiceClip.shortest
-        else { throw TakeError.noSentence }
+        else { throw TakeError.tooLittle }
         let clip = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).wav")
         let range = Int(voice.start * rate) ..< min(audio.count, Int(voice.end * rate))
         try VoiceClip.write(Array(audio[range]), rate: rate, to: clip)
@@ -393,13 +393,13 @@ final class Session {
     }
 
     enum TakeError: LocalizedError {
-        case notListening, noSentence
+        case notListening, tooLittle
 
         var errorDescription: String? {
             switch self {
             case .notListening: "Caption stopped: start it, then try again"
-            case .noSentence:
-                "No whole sentence of \(Int(VoiceClip.shortest)) s or more was heard: try again while they speak"
+            case .tooLittle:
+                "Less than \(Int(VoiceClip.shortest)) s of speech was heard: try again while they speak"
             }
         }
     }

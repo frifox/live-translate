@@ -50,31 +50,28 @@ final class VoiceTests: XCTestCase {
         spec.map { TimedWord($0.0, start: $0.1, end: $0.2) }
     }
 
-    /// A sentence under way as recording began, and one cut off at its end,
-    /// are dropped; the audio runs from just before the first kept word to
-    /// just after the last.
-    func testHeardVoiceKeepsWholeSentences() throws {
-        let heard = words([("сказал", 0.0, 0.4), ("Он.", 0.5, 0.8),
-                           ("В", 1.0, 1.1), ("начале", 1.2, 1.6), ("было", 1.7, 2.0), ("Слово.", 2.1, 2.6),
-                           ("И", 3.0, 3.1), ("Слово", 3.2, 3.6), ("было", 3.7, 4.0), ("у", 4.1, 4.2), ("Бога.", 4.3, 4.9),
-                           ("И", 5.5, 5.6), ("Слово", 5.7, 6.0)])
-        let voice = try XCTUnwrap(HeardVoice.pick(heard, duration: 6.1))
-        XCTAssertEqual(voice.words, "В начале было Слово. И Слово было у Бога.")
-        XCTAssertEqual(voice.start, 0.9, accuracy: 1e-9)
-        XCTAssertEqual(voice.end, 5.1, accuracy: 1e-9)
+    /// All the speech is kept, cut-off words at the edges too; only the
+    /// silence before the first word and after the last is left out.
+    func testHeardVoiceKeepsAllSpeech() throws {
+        let heard = words([("сказал", 0.5, 0.9), ("Он.", 1.0, 1.3),
+                           ("В", 1.6, 1.7), ("начале", 1.8, 2.2), ("было", 2.3, 2.6), ("Слово.", 2.7, 3.2),
+                           ("И", 3.6, 3.7), ("Слово", 3.8, 4.2)])
+        let voice = try XCTUnwrap(HeardVoice.spoken(heard, duration: 5))
+        XCTAssertEqual(voice.words, "сказал Он. В начале было Слово. И Слово")
+        XCTAssertEqual(voice.start, 0.4, accuracy: 1e-9)
+        XCTAssertEqual(voice.end, 4.4, accuracy: 1e-9)
     }
 
-    /// After a pause, a capitalized first sentence is whole; so is a last
-    /// one that ends with a mark well before the end.
-    func testHeardVoiceKeepsWholeEdges() throws {
-        let heard = words([("В", 1.0, 1.1), ("начале.", 1.2, 1.6), ("Аминь.", 2.0, 2.5)])
-        let voice = try XCTUnwrap(HeardVoice.pick(heard, duration: 4))
-        XCTAssertEqual(voice.words, "В начале. Аминь.")
+    /// Speech from the very start to the very end: all of it, no further.
+    func testHeardVoiceAtTheEdges() throws {
+        let voice = try XCTUnwrap(HeardVoice.spoken(words([("и", 0.0, 0.3), ("было", 0.4, 1.05)]), duration: 1.1))
+        XCTAssertEqual(voice.start, 0)
+        XCTAssertEqual(voice.end, 1.1, accuracy: 1e-9)
     }
 
-    /// Speech all through, one sentence cut at both ends: nothing to keep.
-    func testHeardVoiceNoneWhole() {
-        XCTAssertNil(HeardVoice.pick(words([("и", 0.0, 0.3), ("было", 0.4, 1.0)]), duration: 1.1))
+    /// Nothing said: no voice.
+    func testHeardVoiceNothingSaid() {
+        XCTAssertNil(HeardVoice.spoken([], duration: 30))
     }
 
     /// A voice taken from Caption names its clip's language.

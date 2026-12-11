@@ -383,12 +383,13 @@ private struct TakeVoiceSheet: View {
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let taken {
-                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 10) {
-                    GridRow {
-                        Text("Name").foregroundStyle(.secondary)
-                        TextField("Voice name", text: $name).textFieldStyle(.roundedBorder)
-                    }
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 10) {
+                // Named before or while it listens, to save time after.
+                GridRow {
+                    Text("Name").foregroundStyle(.secondary)
+                    TextField("Voice name", text: $name).textFieldStyle(.roundedBorder)
+                }
+                if let taken {
                     GridRow {
                         Text("Recording").foregroundStyle(.secondary)
                         Text("\(taken.voice.seconds, specifier: "%.1f") s").monospacedDigit()
@@ -403,14 +404,15 @@ private struct TakeVoiceSheet: View {
                         .frame(height: 80)
                     }
                 }
-            } else if let seconds = session.takingVoice {
+            }
+            if taken == nil, let seconds = session.takingVoice {
                 VStack(alignment: .leading, spacing: 6) {
                     ProgressView(value: seconds, total: VoiceClip.longest)
                     Text(seconds < VoiceClip.longest ? "Listening… \(Int(VoiceClip.longest - seconds)) s left"
                                                      : "Captioning…")
                         .font(.callout).monospacedDigit().foregroundStyle(.secondary)
                 }
-            } else if let why = session.whyNotTakeVoice {
+            } else if taken == nil, let why = session.whyNotTakeVoice {
                 Text(why).font(.callout).foregroundStyle(.appAmber)
             }
             if let problem {

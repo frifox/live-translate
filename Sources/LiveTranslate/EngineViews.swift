@@ -87,10 +87,6 @@ private struct EngineList: View {
                     }
                 }
             }
-            if !switchable {
-                Label("Stop \(stage.rawValue) to switch engines", systemImage: "info.circle")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
             Divider()
             HStack {
                 ConsoleToggle(stage: stage)

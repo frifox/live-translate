@@ -42,8 +42,10 @@ final class VoiceLibrary {
     /// Adds a voice cloned from `clip`, whose speech is `words`, in `language`
     /// as Qwen3-TTS names it (nil: English).
     @discardableResult
-    func add(named name: String, clip: URL, words: String, language: String? = nil) throws -> ClonedVoice {
-        let voice = try ClonedVoice.create(named: name, clip: clip, words: words, language: language, in: added)
+    func add(named name: String, clip: URL, words: String, language: String? = nil,
+             cloned: Bool = false) throws -> ClonedVoice {
+        let voice = try ClonedVoice.create(named: name, clip: clip, words: words, language: language, cloned: cloned,
+                                           in: added)
         reload()
         return voice
     }

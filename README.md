@@ -27,6 +27,7 @@ The app comes with three default voices. In **Settings → Voice** you can add n
 - **Hear a voice:** ▶ plays a short sample.
 - **Delete one:** 🗑 removes it. If you delete a built-in voice, ↺ brings it back.
 - **Add your own:** click **+** and give it a recording of 3 to 30 seconds of one person speaking clearly, along with the exact words they say.
+- **Clone a speaker:** click mic icon next to **+** to automatically capture and prepare a custom voice for the speaker.
 
 ## Models
 | Stage | Model | Size |

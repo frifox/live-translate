@@ -65,6 +65,8 @@ public struct ClonedVoice: Identifiable, Hashable, Sendable {
     public let folder: URL
     /// Came with the app: deleting it only hides it.
     public let builtIn: Bool
+    /// Taken from what Caption heard (Clone Voice), not imported from a file.
+    public let cloned: Bool
 
     struct File: Codable {
         var name: String
@@ -74,6 +76,9 @@ public struct ClonedVoice: Identifiable, Hashable, Sendable {
         /// speech in that language continues from its words (in-context
         /// cloning); any other takes just its timbre. Absent: English.
         var language: String?
+        /// Taken from what Caption heard. Absent in voices from before it
+        /// was kept: those with a language were.
+        var cloned: Bool?
     }
 
     /// Each voice in `folder`'s subfolders, by name.
@@ -85,7 +90,7 @@ public struct ClonedVoice: Identifiable, Hashable, Sendable {
                   FileManager.default.fileExists(atPath: item.appendingPathComponent("reference.wav").path)
             else { return nil }
             return ClonedVoice(id: item.lastPathComponent, name: file.name, pause: file.pause ?? 1,
-                               folder: item, builtIn: builtIn)
+                               folder: item, builtIn: builtIn, cloned: file.cloned ?? (file.language != nil))
         }
         .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
@@ -93,12 +98,13 @@ public struct ClonedVoice: Identifiable, Hashable, Sendable {
     /// Makes a voice in a new folder in `parent`: `clip` (any audio file
     /// AVFoundation reads) as 24 kHz mono, and the words said in it.
     public static func create(named name: String, clip: URL, words: String, pause: Double = 1,
-                              language: String? = nil, in parent: URL) throws -> ClonedVoice {
+                              language: String? = nil, cloned: Bool = false,
+                              in parent: URL) throws -> ClonedVoice {
         let folder = parent.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         do {
             try VoiceClip.convert(clip, to: folder.appendingPathComponent("reference.wav"))
-            let file = File(name: name, text: words, pause: pause, language: language)
+            let file = File(name: name, text: words, pause: pause, language: language, cloned: cloned)
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             try encoder.encode(file).write(to: folder.appendingPathComponent("voice.json"))
@@ -106,6 +112,7 @@ public struct ClonedVoice: Identifiable, Hashable, Sendable {
             try? FileManager.default.removeItem(at: folder)
             throw error
         }
-        return ClonedVoice(id: folder.lastPathComponent, name: name, pause: pause, folder: folder, builtIn: false)
+        return ClonedVoice(id: folder.lastPathComponent, name: name, pause: pause, folder: folder, builtIn: false,
+                           cloned: cloned)
     }
 }

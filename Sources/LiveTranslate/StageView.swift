@@ -236,7 +236,7 @@ private struct VoicesCard: View {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(voice.name)
-                                Text(voice.builtIn ? "Comes with the app" : "Added")
+                                Text(voice.builtIn ? "Comes with the app" : voice.cloned ? "Cloned voice" : "Imported voice")
                                     .font(.callout).foregroundStyle(.secondary)
                             }
                             Spacer(minLength: 8)
@@ -470,7 +470,7 @@ private struct TakeVoiceSheet: View {
         guard let taken else { return }
         do {
             try session.engines.voices.add(named: name.trimmingCharacters(in: .whitespaces), clip: taken.clip,
-                                           words: taken.voice.words, language: "russian")
+                                           words: taken.voice.words, language: "russian", cloned: true)
             close()
         } catch {
             problem = error.localizedDescription

@@ -1232,7 +1232,35 @@ private struct FontPopUp: NSViewRepresentable {
     }
 }
 
-/// The gear's popover: how the panes set their text.
+/// The speaking person with a + badge at its lower right: Clone Voice. The
+/// badge cuts a ring out of the person, so it reads apart on any background.
+private struct CloneVoiceIcon: View {
+    private let badge: CGFloat = 10
+    private let ring: CGFloat = 1.5
+    private let offset = CGSize(width: 3, height: 3)
+
+    var body: some View {
+        Image(systemName: "person.wave.2")
+            .mask {
+                Rectangle()
+                    .overlay(alignment: .bottomTrailing) {
+                        Circle()
+                            .frame(width: badge + ring * 2, height: badge + ring * 2)
+                            .offset(x: offset.width + ring, y: offset.height + ring)
+                            .blendMode(.destinationOut)
+                    }
+                    .compositingGroup()
+            }
+            .overlay(alignment: .bottomTrailing) {
+                Image(systemName: "plus.circle.fill")
+                    .font(.system(size: badge, weight: .bold))
+                    .offset(offset)
+            }
+            .padding(.trailing, offset.width)
+            .padding(.bottom, offset.height)
+    }
+}
+
 /// The voice Voice speaks in, at the translation's top right.
 private struct VoicePicker: View {
     @Environment(Session.self) private var session
@@ -1258,9 +1286,7 @@ private struct VoicePicker: View {
                 .padding(.trailing, 4)
             }
             // Clone Voice, as in Settings: the voice of whoever Caption hears.
-            Button { cloning = true } label: {
-                Image(systemName: "person.badge.plus")
-            }
+            Button { cloning = true } label: { CloneVoiceIcon() }
             .buttonStyle(.borderless)
             .foregroundStyle(.secondary)
             .handCursor()
@@ -1283,6 +1309,7 @@ private struct VoicePicker: View {
     }
 }
 
+/// The gear's popover: how the panes set their text.
 private struct PaneSettings: View {
     @Binding var font: String
     @Binding var trying: String?

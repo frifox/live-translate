@@ -36,7 +36,7 @@ struct EngineMenu: View {
 
 /// Whether the stage's engine console shows under the captions: each stage
 /// its own, so up to three at once.
-private struct ConsoleToggle: View {
+private struct ConsoleButton: View {
     @AppStorage private var shown: Bool
     let stage: Stage
 
@@ -46,15 +46,9 @@ private struct ConsoleToggle: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Toggle("Console", isOn: $shown)
-                .labelsHidden()
-                .toggleStyle(GreenSwitch())
-            // The label switches it too.
-            Button("Console") { shown.toggle() }
-                .buttonStyle(.plain)
-        }
-        .help("The engine's output, under the captions")
+        Button(shown ? "Hide Console" : "Show Console") { shown.toggle() }
+            .glassButton()
+            .help("The engine's output, under the captions")
     }
 }
 
@@ -89,8 +83,8 @@ private struct EngineList: View {
             }
             Divider()
             HStack {
-                ConsoleToggle(stage: stage)
                 Spacer()
+                ConsoleButton(stage: stage)
                 Button("Config") { settings(.general) }
                     .glassButton()
             }

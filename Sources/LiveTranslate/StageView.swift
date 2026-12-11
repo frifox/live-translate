@@ -376,10 +376,9 @@ private struct TakeVoiceSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Add Voice from Caption").font(.headline)
-                Text(verbatim: "Takes \(Int(VoiceClip.longest)) s of what Caption hears now, keeps its whole "
-                     + "sentences, and saves them as a voice. Voice speaks in its timbre. Best with one person "
-                     + "speaking clearly, without music.")
+                Text("Clone Voice").font(.headline)
+                Text(verbatim: "Record \(Int(VoiceClip.longest))s worth of audio and automatically create a "
+                     + "Custom Voice for the speaker.")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -440,7 +439,7 @@ private struct TakeVoiceSheet: View {
             }
         } else {
             VStack(alignment: .leading, spacing: 6) {
-                Button(problem == nil ? "Start" : "Try Again") { take() }
+                Button(problem == nil ? "Start Recording" : "Try Again") { take() }
                     .glassButton(prominent: true)
                     .disabled(session.whyNotTakeVoice != nil)
                 if let why = session.whyNotTakeVoice {

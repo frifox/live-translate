@@ -224,17 +224,17 @@ final class Session {
     }
 
     /// Translation needs captions, and the voice needs translation: starting a
-    /// stage starts those before it, and stopping one, those after it; but
-    /// stopping Translate leaves Voice running, to say what's left and to
-    /// speak again once Translate is back (stopped to switch its engine).
-    /// `alone` starts just `stage`: Translate for typed captions, which need
-    /// no microphone.
+    /// stage starts those before it. Stopping one stops only it: the others
+    /// keep running, Translate to finish what was heard, Voice to say what's
+    /// translated (and to speak again once Translate is back, stopped to
+    /// switch its engine). `alone` starts just `stage`: Translate for typed
+    /// captions, which need no microphone.
     func set(_ stage: Stage, on: Bool, alone: Bool = false) {
         if on && !(demo || whyNot(stage, alone: alone) == nil) { return }
         let all = Stage.allCases
         let index = all.firstIndex(of: stage)!
         let was = listening
-        let stopped = stage == .translate ? [stage] : Array(all[index...])
+        let stopped = [stage]
         if on { stages.formUnion(alone ? [stage] : Array(all[...index])) } else { stages.subtract(stopped) }
         if !isOn(.voice) { outputLevel = 0 }
         if !on {
@@ -285,9 +285,9 @@ final class Session {
         Binding { self.isOn(stage) } set: { self.set(stage, on: $0) }
     }
 
-    func stopAll() { set(.caption, on: false) }
+    func stopAll() { for stage in Stage.allCases.reversed() { set(stage, on: false) } }
 
-    /// Stops `stage` (and those after it), lets its run finish with the
+    /// Stops `stage`, lets its run finish with the
     /// engine, then unloads the engine.
     func stopAndUnload(_ stage: Stage, _ package: EnginePackage) async {
         let run = feeding

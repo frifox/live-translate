@@ -1232,32 +1232,14 @@ private struct FontPopUp: NSViewRepresentable {
     }
 }
 
-/// The speaking person with a + badge at its lower right: Clone Voice. The
-/// badge cuts a ring out of the person, so it reads apart on any background.
+/// A person with a + where the speaking person's waves would be: Clone Voice.
 private struct CloneVoiceIcon: View {
-    private let badge: CGFloat = 10
-    private let ring: CGFloat = 1.5
-    private let offset = CGSize(width: 3, height: 3)
-
     var body: some View {
-        Image(systemName: "person.wave.2")
-            .mask {
-                Rectangle()
-                    .overlay(alignment: .bottomTrailing) {
-                        Circle()
-                            .frame(width: badge + ring * 2, height: badge + ring * 2)
-                            .offset(x: offset.width + ring, y: offset.height + ring)
-                            .blendMode(.destinationOut)
-                    }
-                    .compositingGroup()
-            }
-            .overlay(alignment: .bottomTrailing) {
-                Image(systemName: "plus.circle.fill")
-                    .font(.system(size: badge, weight: .bold))
-                    .offset(offset)
-            }
-            .padding(.trailing, offset.width)
-            .padding(.bottom, offset.height)
+        HStack(alignment: .top, spacing: -1) {
+            Image(systemName: "person")
+            Image(systemName: "plus")
+                .font(.system(size: 9, weight: .semibold))
+        }
     }
 }
 

@@ -115,4 +115,19 @@ public struct ClonedVoice: Identifiable, Hashable, Sendable {
         return ClonedVoice(id: folder.lastPathComponent, name: name, pause: pause, folder: folder, builtIn: false,
                            cloned: cloned)
     }
+
+    /// Renames a voice the user added, in its voice.json.
+    public static func rename(_ voice: ClonedVoice, to name: String) throws {
+        let url = voice.folder.appendingPathComponent("voice.json")
+        var file = try JSONDecoder().decode(File.self, from: Data(contentsOf: url))
+        file.name = name
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(file).write(to: url, options: .atomic)
+    }
+
+    /// The same voice by another name.
+    public func named(_ name: String) -> ClonedVoice {
+        ClonedVoice(id: id, name: name, pause: pause, folder: folder, builtIn: builtIn, cloned: cloned)
+    }
 }

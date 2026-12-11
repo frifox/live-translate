@@ -11,6 +11,9 @@ final class VoiceLibrary {
     let added: URL
     private let defaults: UserDefaults
     private static let hiddenKey = "voice.hiddenDefaults"
+    /// The app's own voices are in the app, which can't change: their new
+    /// names are kept here, by id.
+    private static let namesKey = "voice.defaultNames"
 
     init(bundled: URL, defaults: UserDefaults = .standard) {
         self.bundled = bundled
@@ -30,8 +33,11 @@ final class VoiceLibrary {
 
     func reload() {
         let hidden = hidden
-        voices = ClonedVoice.all(in: bundled, builtIn: true).filter { !hidden.contains($0.id) }
-            + ClonedVoice.all(in: added, builtIn: false)
+        let names = defaults.dictionary(forKey: Self.namesKey) as? [String: String] ?? [:]
+        let own = ClonedVoice.all(in: bundled, builtIn: true).filter { !hidden.contains($0.id) }
+            .map { voice in names[voice.id].map(voice.named) ?? voice }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        voices = own + ClonedVoice.all(in: added, builtIn: false)
     }
 
     /// The voice with `id`, or, if it's gone, the first there is.
@@ -48,6 +54,18 @@ final class VoiceLibrary {
                                            in: added)
         reload()
         return voice
+    }
+
+    /// Gives `voice` a new name.
+    func rename(_ voice: ClonedVoice, to name: String) throws {
+        if voice.builtIn {
+            var names = defaults.dictionary(forKey: Self.namesKey) as? [String: String] ?? [:]
+            names[voice.id] = name
+            defaults.set(names, forKey: Self.namesKey)
+        } else {
+            try ClonedVoice.rename(voice, to: name)
+        }
+        reload()
     }
 
     /// Hides one of the app's voices; deletes one the user added, with its clip.

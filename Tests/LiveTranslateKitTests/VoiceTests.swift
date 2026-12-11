@@ -84,4 +84,15 @@ final class VoiceTests: XCTestCase {
         let json = try String(contentsOf: voice.folder.appendingPathComponent("voice.json"), encoding: .utf8)
         XCTAssertTrue(json.contains("\"language\" : \"russian\""))
     }
+
+    /// A renamed voice keeps its clip, words and the rest; only its name changes.
+    func testRenameVoice() throws {
+        let voice = try ClonedVoice.create(named: "Pastor", clip: recording(4), words: "Аминь.", language: "russian",
+                                           cloned: true, in: folder)
+        try ClonedVoice.rename(voice, to: "Osipov")
+        let again = try XCTUnwrap(ClonedVoice.all(in: folder, builtIn: false).first)
+        XCTAssertEqual(again.id, voice.id)
+        XCTAssertEqual(again.name, "Osipov")
+        XCTAssertTrue(again.cloned)
+    }
 }

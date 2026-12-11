@@ -190,6 +190,7 @@ private struct VoicesCard: View {
     @Environment(Session.self) private var session
     @State private var adding = false
     @State private var taking = false
+    @State private var editing: ClonedVoice?
     @State private var deleting: ClonedVoice?
 
     var body: some View {
@@ -240,6 +241,12 @@ private struct VoicesCard: View {
                                     .font(.callout).foregroundStyle(.secondary)
                             }
                             Spacer(minLength: 8)
+                            Button { editing = voice } label: {
+                                Image(systemName: "pencil").frame(width: 14, height: 14)
+                            }
+                            .glassButton()
+                            .help("Edit this voice")
+                            .accessibilityLabel("Edit voice")
                             SampleButton(voice: voice)
                             Button {
                                 if voice.builtIn { library.delete(voice) } else { deleting = voice }
@@ -259,6 +266,7 @@ private struct VoicesCard: View {
         }
         .sheet(isPresented: $adding) { AddVoiceSheet() }
         .sheet(isPresented: $taking) { TakeVoiceSheet() }
+        .sheet(item: $editing) { EditVoiceSheet(voice: $0) }
         .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
             Button("Delete", role: .destructive) {
@@ -355,6 +363,54 @@ private struct AddVoiceSheet: View {
             try session.engines.voices.add(
                 named: name.trimmingCharacters(in: .whitespaces), clip: clip,
                 words: words.trimmingCharacters(in: .whitespacesAndNewlines))
+            dismiss()
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+}
+
+/// A voice's name, to change.
+private struct EditVoiceSheet: View {
+    @Environment(Session.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    let voice: ClonedVoice
+    @State private var name = ""
+    @State private var problem: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Edit Voice").font(.headline)
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 10) {
+                GridRow {
+                    Text("Name").foregroundStyle(.secondary)
+                    TextField("Voice name", text: $name).textFieldStyle(.roundedBorder)
+                }
+            }
+            if let problem {
+                Text(problem).font(.callout).foregroundStyle(.red)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .glassButton()
+                Button("Save") { save() }
+                    .keyboardShortcut(.defaultAction)
+                    .glassButton(prominent: true)
+                    .disabled(trimmed.isEmpty || trimmed == voice.name)
+            }
+        }
+        .padding(20)
+        .frame(width: 400)
+        .onAppear { name = voice.name }
+    }
+
+    private var trimmed: String { name.trimmingCharacters(in: .whitespaces) }
+
+    private func save() {
+        do {
+            try session.engines.voices.rename(voice, to: trimmed)
             dismiss()
         } catch {
             problem = error.localizedDescription

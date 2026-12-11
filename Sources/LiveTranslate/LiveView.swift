@@ -1266,6 +1266,7 @@ private struct VoicePicker: View {
     @Environment(Session.self) private var session
     @AppStorage(SettingKey.voice) private var voice = SettingKey.standardVoice
     @State private var cloning = false
+    @State private var choosing = false
 
     var body: some View {
         let library = session.engines.voices
@@ -1294,18 +1295,108 @@ private struct VoicePicker: View {
             .accessibilityLabel("Clone voice")
             .sheet(isPresented: $cloning) { TakeVoiceSheet() }
             // A voice deleted in Settings: the first there is shows, as Voice speaks in it.
-            Picker("Voice", selection: Binding(get: { library.chosen(voice)?.id ?? "" }, set: { voice = $0 })) {
-                ForEach(library.voices) { Text($0.name).tag($0.id) }
-                if library.voices.isEmpty { Text("No voices").tag("") }
+            Button { choosing.toggle() } label: {
+                HStack(spacing: 3) {
+                    Text(library.chosen(voice)?.name ?? "No voices")
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
+                }
+                .contentShape(Rectangle())
             }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .buttonStyle(.borderless)
+            .buttonStyle(.plain)
             .fixedSize()
             .handCursor()
+            .accessibilityLabel("Voice")
+            .accessibilityValue(library.chosen(voice)?.name ?? "No voices")
+            .popover(isPresented: $choosing, arrowEdge: .bottom) { list }
             .help("The voice Voice speaks the translation in")
         }
         .onChange(of: voice) { session.voiceChanged() }
+    }
+
+    /// Each voice to choose; those the user added, to delete with their ✕.
+    private var list: some View {
+        let library = session.engines.voices
+        let chosen = library.chosen(voice)?.id
+        return VStack(alignment: .leading, spacing: 2) {
+            Text("Voice").font(.headline)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 6)
+            ForEach(library.voices) { item in
+                if item.id == library.voices.first(where: { !$0.builtIn })?.id {
+                    Divider().padding(.vertical, 3)
+                }
+                VoiceChoice(name: item.name, chosen: item.id == chosen,
+                            delete: item.builtIn ? nil : { remove(item) }) {
+                    voice = item.id
+                    choosing = false
+                }
+            }
+            if library.voices.isEmpty {
+                Text("No voices").foregroundStyle(.secondary).padding(8)
+            }
+        }
+        .padding(10)
+        .frame(width: 260)
+    }
+
+    private func remove(_ item: ClonedVoice) {
+        session.engines.voices.delete(item)
+        // The voice chosen may have been it: Voice speaks in the next one there is.
+        session.voiceChanged()
+    }
+}
+
+/// A voice in the voice picker's list: chosen with a click. One the user
+/// added has a ✕, which asks once more (Delete) before deleting it.
+private struct VoiceChoice: View {
+    let name: String
+    let chosen: Bool
+    let delete: (() -> Void)?
+    let choose: () -> Void
+    @State private var hovered = false
+    @State private var asking = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button(action: choose) {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark")
+                        .font(.callout.weight(.semibold))
+                        .opacity(chosen ? 1 : 0)
+                        .frame(width: 14)
+                        .accessibilityHidden(true)
+                    Text(name).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .handCursor()
+            .accessibilityAddTraits(chosen ? .isSelected : [])
+            if let delete {
+                if asking {
+                    Button("Delete", role: .destructive) { delete() }
+                        .buttonStyle(.plain)
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(.red)
+                        .handCursor()
+                } else {
+                    Button { asking = true } label: {
+                        Image(systemName: "xmark").font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .handCursor()
+                    .help("Delete \(name)")
+                    .accessibilityLabel("Delete \(name)")
+                }
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(hovered ? Color.neutral.opacity(0.25) : .clear,
+                    in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .onHover { hovered = $0; if !$0 { asking = false } }
     }
 }
 

@@ -469,14 +469,19 @@ private struct CaptionCard: View {
                 .padding(.bottom, 6)
                 .animation(.easeOut(duration: 0.15), value: nearTyping)
             }
-            // Under the Caption pane, the box to type in.
-            if typing {
-                HStack(spacing: 0) {
-                    TypedCaption(typing: $typing).frame(maxWidth: .infinity)
-                    Color.clear.frame(maxWidth: .infinity, maxHeight: 0)
+            // Under the Caption pane, the box to type in. It slides up from
+            // the pane's bottom edge, not the window's: its own clipped
+            // container is the edge it moves from.
+            VStack(spacing: 0) {
+                if typing {
+                    HStack(spacing: 0) {
+                        TypedCaption(typing: $typing).frame(maxWidth: .infinity)
+                        Color.clear.frame(maxWidth: .infinity, maxHeight: 0)
+                    }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+            .clipped()
             // The card's footer, edge to edge.
             let consoles = consoles
             if !consoles.isEmpty {

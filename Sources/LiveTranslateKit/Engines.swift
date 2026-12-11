@@ -100,7 +100,8 @@ public protocol RecognitionEngine: Engine {
 /// Text → text, in pieces as they are decoded. Joined, the pieces are the
 /// translation. `language` is MADLAD's target tag without its brackets: "en".
 public protocol TranslationEngine: Engine {
-    func translate(_ text: String, to language: String) -> AsyncThrowingStream<String, Error>
+    /// `text` in `source` (its tag, "ru") translated into `language`, piece by piece.
+    func translate(_ text: String, from source: String, to language: String) -> AsyncThrowingStream<String, Error>
 }
 
 /// Who speaks.

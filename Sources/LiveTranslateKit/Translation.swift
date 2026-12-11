@@ -36,8 +36,8 @@ public final class PythonTranslationEngine: TranslationEngine, WorkerEngine, @un
 
     public var alive: Bool { worker.running }
 
-    public func translate(_ text: String, to language: String) -> AsyncThrowingStream<String, Error> {
-        let replies = worker.request(.translate, text: text, language: language)
+    public func translate(_ text: String, from source: String, to language: String) -> AsyncThrowingStream<String, Error> {
+        let replies = worker.request(.translate, text: text, language: language, source: source)
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
@@ -98,18 +98,19 @@ public struct TranslationAdapter: Sendable {
         self.context = context
     }
 
-    /// `text` in `language` (MADLAD's tag: "en"); `before`, the sentences
+    /// `text`, said in `source`, in `language` (MADLAD's tags: "ru", "en"); `before`, the sentences
     /// said before it, for the context patch. `partial` gets the translation
     /// so far as it is decoded: not with context, where a translation is
     /// kept or redone only once it is whole.
-    public func translate(_ text: String, to language: String, before: [String] = [],
+    public func translate(_ text: String, from source: String = "ru", to language: String, before: [String] = [],
                           partial: @Sendable (String) -> Void = { _ in }) async throws -> Translation {
         var done: [String] = []
         var fellBack = false
         var earlier = before.flatMap { Self.sentences($0) }
         for sentence in splits ? Self.sentences(text) : [text] {
             defer { earlier.append(sentence) }
-            if short, language == "en", let known = Self.shortReply(sentence) {
+            // Russian replies, known in English.
+            if short, source == "ru", language == "en", let known = Self.shortReply(sentence) {
                 done.append(known)
                 if context == 0 { partial(done.joined(separator: " ")) }
                 continue
@@ -117,7 +118,7 @@ public struct TranslationAdapter: Sendable {
             var translated: String
             let given = context > 0 ? Array(earlier.suffix(context)) : []
             if given.isEmpty {
-                translated = try await whole(sentence, to: language) { pieces in
+                translated = try await whole(sentence, from: source, to: language) { pieces in
                     // A number alone, or last after a mark, may be a verse
                     // number about to go: held back until the word after it.
                     var shown = verses && pieces.allSatisfy({ $0.isNumber || $0.isWhitespace }) ? ""
@@ -134,11 +135,11 @@ public struct TranslationAdapter: Sendable {
                 let input = (ended + [sentence]).joined(separator: " ")
                 let parts = Self.sentences(input, minWords: 1).count
                 let output = parts == ended.count + 1
-                    ? Self.sentences(try await whole(input, to: language), minWords: 1) : []
+                    ? Self.sentences(try await whole(input, from: source, to: language), minWords: 1) : []
                 if output.count == parts, let last = output.last {
                     translated = last
                 } else {
-                    translated = try await whole(sentence, to: language)
+                    translated = try await whole(sentence, from: source, to: language)
                     fellBack = true
                 }
             }
@@ -151,10 +152,10 @@ public struct TranslationAdapter: Sendable {
     }
 
     /// The engine's translation of `text`, whole; `pieces` gets it so far.
-    private func whole(_ text: String, to language: String,
+    private func whole(_ text: String, from source: String, to language: String,
                        pieces: (String) -> Void = { _ in }) async throws -> String {
         var translation = ""
-        for try await piece in engine.translate(text, to: language) {
+        for try await piece in engine.translate(text, from: source, to: language) {
             translation += piece
             pieces(translation)
         }

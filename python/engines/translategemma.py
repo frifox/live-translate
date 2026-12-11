@@ -17,5 +17,5 @@ class Engine(Base):
 
     def prompt(self, text, language):
         messages = [{"role": "user", "content": [{
-            "type": "text", "source_lang_code": "ru", "target_lang_code": language, "text": text}]}]
+            "type": "text", "source_lang_code": self.source, "target_lang_code": language, "text": text}]}]
         return self.encode(messages)

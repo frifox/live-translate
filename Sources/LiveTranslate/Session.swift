@@ -45,6 +45,8 @@ struct CaptionLine: Identifiable, Equatable {
 
 enum SettingKey {
     static let target = "targetLanguage"
+    /// The language spoken, chosen from those Caption's engine hears.
+    static let speech = "caption.language"
     static let showPending = "showPendingText"
     static let input = "inputDevice"
     static let output = "outputDevice"
@@ -90,6 +92,21 @@ struct Language: Identifiable, Hashable {
     /// English when `tag` is none of them.
     static func named(_ tag: String) -> Language {
         targets.first { $0.tag == tag } ?? targets.first { $0.tag == "en" }!
+    }
+
+    /// Any language, by its tag: its English name, and Qwen3-TTS's if it
+    /// speaks it.
+    static func any(_ tag: String) -> Language {
+        targets.first { $0.tag == tag }
+            ?? Language(tag: tag, name: Locale(identifier: "en").localizedString(forLanguageCode: tag) ?? tag,
+                        voice: nil)
+    }
+
+    /// The language spoken: `chosen`, if Caption's engine `package` hears
+    /// it, else the first it hears (Russian for none).
+    static func spoken(by package: EnginePackage?, chosen: String) -> Language {
+        let heard = package?.languages ?? []
+        return any(heard.contains(chosen) ? chosen : heard.first ?? "ru")
     }
 }
 
@@ -185,6 +202,11 @@ final class Session {
     }
 
     func isOn(_ stage: Stage) -> Bool { stages.contains(stage) }
+
+    /// The language spoken, as Caption's engine hears it.
+    var speech: Language {
+        Language.spoken(by: engines.chosen(.recognition), chosen: defaults.string(forKey: SettingKey.speech) ?? "")
+    }
 
     private var targetLanguage: Language { Language.named(defaults.string(forKey: SettingKey.target) ?? "en") }
 
@@ -312,7 +334,7 @@ final class Session {
             return
         }
         let switches = PatchSwitches(defaults: defaults)
-        let cleans = Patches.named("recognition.clean").map { $0.package != package.id || switches.isOn($0) } ?? true
+        let cleans = Patches.named("recognition.clean").map { !$0.applies(to: package) || switches.isOn($0) } ?? true
         let adapter = RecognitionAdapter(engine: recognizer, cleans: cleans)
         let transcript = Transcript(afterUnchanged: setting(SettingKey.lockAfterUnchanged, or: 3),
                                     afterSilence: setting(SettingKey.lockAfterSilence, or: 7),
@@ -488,7 +510,8 @@ final class Session {
                 let before = lines[..<index].suffix(adapter.context).map(\.source)
                 let target = Language.named(defaults.string(forKey: SettingKey.target) ?? "en").tag
                 translatingLine = id
-                let translation = try await adapter.translate(source, to: target, before: before) { partial in
+                let translation = try await adapter.translate(source, from: speech.tag, to: target,
+                                                              before: before) { partial in
                     Task { @MainActor in self.showTranslation(partial, of: id, partial: true) }
                 }
                 translatingLine = nil

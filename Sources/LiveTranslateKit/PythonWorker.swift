@@ -64,7 +64,7 @@ public final class PythonWorker: @unchecked Sendable {
     public var running: Bool { lock.withLock { process?.isRunning ?? false } }
 
     /// Sends a request; its replies, up to and without its `done`.
-    public func request(_ type: WorkerMessage, text: String? = nil, language: String? = nil,
+    public func request(_ type: WorkerMessage, text: String? = nil, language: String? = nil, source: String? = nil,
                         voice: VoiceChoice? = nil, sampling: [String: Double]? = nil,
                         audio: [Float] = []) -> AsyncThrowingStream<WorkerFrame, Error> {
         AsyncThrowingStream { continuation in
@@ -77,7 +77,7 @@ public final class PythonWorker: @unchecked Sendable {
                     open[id] = continuation
                     return id
                 }
-                try send(WorkerFrame(WorkerHeader(id: id, type: type, text: text, language: language, voice: voice,
+                try send(WorkerFrame(WorkerHeader(id: id, type: type, text: text, language: language, source: source, voice: voice,
                                                   sampling: sampling), audio: audio))
             } catch {
                 continuation.finish(throwing: error)

@@ -27,6 +27,8 @@ public struct WorkerHeader: Equatable, Sendable, Codable {
     /// Text to translate or speak, a word, a translated piece, a path to load from.
     public var text: String?
     public var language: String?
+    /// The language translated from (its tag, "ru").
+    public var source: String?
     public var voice: VoiceChoice?
     public var sampling: [String: Double]?
     public var progress: LoadProgress?
@@ -35,12 +37,13 @@ public struct WorkerHeader: Equatable, Sendable, Codable {
     public var sampleRate: Int?
 
     public init(id: UInt64, type: WorkerMessage, text: String? = nil, language: String? = nil,
-                voice: VoiceChoice? = nil, sampling: [String: Double]? = nil, progress: LoadProgress? = nil,
+                source: String? = nil, voice: VoiceChoice? = nil, sampling: [String: Double]? = nil, progress: LoadProgress? = nil,
                 start: Double? = nil, end: Double? = nil, sampleRate: Int? = nil) {
         self.id = id
         self.type = type
         self.text = text
         self.language = language
+        self.source = source
         self.voice = voice
         self.sampling = sampling
         self.progress = progress

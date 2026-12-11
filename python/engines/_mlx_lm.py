@@ -25,10 +25,12 @@ class Base:
     def __init__(self):
         self.model = None
         self.tokenizer = None
+        # The language translated from (its tag), as the request names it.
+        self.source = "ru"
 
     def prompt(self, text, language):
-        """The model's prompt, as token ids, translating Russian `text` into
-        `language` (its tag, "en")."""
+        """The model's prompt, as token ids, translating `text`, in
+        `self.source`, into `language` (its tag, "en")."""
         raise NotImplementedError
 
     def encode(self, messages):
@@ -64,6 +66,7 @@ class Base:
         if self.model is None:
             raise RuntimeError(f"{self.NAME} is not loaded")
         text = (header.get("text") or "").strip()
+        self.source = header.get("source") or "ru"
         if text:
             self.generate(text, header.get("language") or "en",
                           lambda piece: reply({"type": "text", "text": piece}), check)

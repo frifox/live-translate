@@ -23,6 +23,9 @@ public struct EnginePackage: Identifiable, Hashable, Sendable {
     public let engine: EngineKind
     /// What runs it on the Mac's GPU, or nil for none (or not known yet).
     public var acceleration: Acceleration? = nil
+    /// The languages a speech recognizer hears, by tag ("ru"), the first
+    /// heard unless another is chosen; none for other kinds.
+    public var languages: [String] = []
     /// Bumped when what setting it up installs changes; an older setup then
     /// has to be redone.
     public let setup: Int
@@ -141,7 +144,8 @@ public enum Acceleration: String, Sendable, Hashable {
 public enum EngineCatalog {
     public static let gigaamV4 = EnginePackage(
         id: "gigaam-v4-mlx", model: .recognition, name: "GigaAM-v4",
-        detail: "Russian speech recognition, RNN-T, on MLX", engine: .python, acceleration: .mlx, setup: 1,
+        detail: "Russian speech recognition, RNN-T, on MLX", engine: .python, acceleration: .mlx,
+        languages: ["ru"], setup: 1,
         license: "MIT", source: URL(string: "https://github.com/aystream/gigaam-mlx"),
         // Measured with MLX: 946 MB loaded, 1,410 MB at its peak (loading,
         // and recognizing a 22 s chunk).
@@ -153,6 +157,30 @@ public enum EngineCatalog {
                        requirements: ["gigaam-mlx @ https://github.com/aystream/gigaam-mlx/archive/"
                            + "3cc96995b7e5d8b5e427933f35b089670567eef6.tar.gz"],
                        worker: "gigaam_v4",
+                       loadSteps: [.init("import", "Loading MLX"),
+                                   .init("weights", "Reading the model into memory"),
+                                   .init("warmup", "Warming up")]),
+        developer: false)
+
+    /// NVIDIA's Parakeet TDT 0.6B v3: speech in 25 European languages,
+    /// punctuated and capitalized. The model hears which language it is; the
+    /// one chosen tells Translate and Clone Voice what is spoken.
+    public static let parakeetV3 = EnginePackage(
+        id: "parakeet-tdt-0.6b-v3", model: .recognition, name: "Parakeet v3",
+        detail: "Speech recognition in 25 European languages, TDT, on MLX", engine: .python, acceleration: .mlx,
+        languages: ["en", "es", "ro", "uk", "ru", "bg", "hr", "cs", "da", "nl", "et", "fi", "fr", "de", "el",
+                    "hu", "it", "lv", "lt", "mt", "pl", "pt", "sk", "sl", "sv"],
+        setup: 1,
+        license: "CC-BY-4.0", source: URL(string: "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3"),
+        // Measured with MLX: 1,278 MB loaded (fp32 weights, run as bf16),
+        // 3,433 MB at its peak (casting them as they load).
+        weights: [.init("tdt-0.6b-v3", "TDT 0.6B v3", detail: "The multilingual TDT, converted to MLX",
+                  parameters: "600M", precision: "bf16",
+                        repository: "mlx-community/parakeet-tdt-0.6b-v3", bytes: 2_509_000_000,
+                        memoryBytes: 3_430_000_000, standard: true)],
+        runtime: .init(python: "3.12",
+                       requirements: ["parakeet-mlx==0.8.1", "mlx==0.32.5"],
+                       worker: "parakeet_v3",
                        loadSteps: [.init("import", "Loading MLX"),
                                    .init("weights", "Reading the model into memory"),
                                    .init("warmup", "Warming up")]),
@@ -273,7 +301,7 @@ public enum EngineCatalog {
                        loadSteps: [.init("import", "Pretending to load"), .init("warmup", "Warming up")]),
         developer: true)
 
-    public static let all = [gigaamV4, testWords, madlad, translateGemma, hyMT, qwen3TTS]
+    public static let all = [gigaamV4, parakeetV3, testWords, madlad, translateGemma, hyMT, qwen3TTS]
 
     public static func of(_ model: Model) -> [EnginePackage] { all.filter { $0.model == model } }
 

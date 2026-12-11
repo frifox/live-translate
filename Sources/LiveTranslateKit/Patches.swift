@@ -118,11 +118,12 @@ public enum Patches {
             standard: false,
             amount: .init(key: "patch.translation.context.sentences", unit: ("sentence", "sentences"),
                           range: 1 ... 5, standard: 1), also: translators),
-        // GigaAM-v4
+        // GigaAM-v4, and Parakeet v3
         Patch("recognition.words", EngineCatalog.gigaamV4, "Word timing",
-            "Turns tokens into words with times"),
+            "Turns tokens into words with times", also: [EngineCatalog.parakeetV3]),
         Patch("recognition.clean", EngineCatalog.gigaamV4, "Text cleaning",
-            "Cleaning specific to its output; carried over from v3 only if v4 needs it"),
+            "Cleaning specific to its output; carried over from v3 only if v4 needs it",
+            also: [EngineCatalog.parakeetV3]),
     ]
 
     /// The translators other than MADLAD that share its general patches (all

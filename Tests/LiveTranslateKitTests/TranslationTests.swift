@@ -15,7 +15,7 @@ private final class EchoTranslator: TranslationEngine, @unchecked Sendable {
     func load(progress: @escaping @Sendable (LoadProgress) -> Void) async throws {}
     func unload() async {}
 
-    func translate(_ text: String, to language: String) -> AsyncThrowingStream<String, Error> {
+    func translate(_ text: String, from source: String, to language: String) -> AsyncThrowingStream<String, Error> {
         lock.withLock { given.append(text) }
         let words = "[\(language)] \(output(text))".split(separator: " ")
         return AsyncThrowingStream { continuation in
@@ -30,7 +30,7 @@ private final class TranslatorWithoutTag: TranslationEngine, @unchecked Sendable
     let kind = EngineKind.python
     func load(progress: @escaping @Sendable (LoadProgress) -> Void) async throws {}
     func unload() async {}
-    func translate(_ text: String, to language: String) -> AsyncThrowingStream<String, Error> {
+    func translate(_ text: String, from source: String, to language: String) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
             for word in ["20 ", "Many ", "of ", "the ", "Jews"] { continuation.yield(word) }
             continuation.finish()
@@ -86,6 +86,9 @@ struct TranslationTests {
         #expect(try await TranslationAdapter(engine: engine).translate("Аминь.", to: "de").text == "[de] Аминь.")
         #expect(try await TranslationAdapter(engine: engine, short: false).translate("Аминь.", to: "en").text
             == "[en] Аминь.")
+        // Only from Russian: "Да." said in Ukrainian goes to the model.
+        #expect(try await TranslationAdapter(engine: engine).translate("Да.", from: "uk", to: "en").text
+            == "[en] Да.")
     }
 
     @Test func collapsesRepeats() async throws {

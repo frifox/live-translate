@@ -418,8 +418,8 @@ private struct EditVoiceSheet: View {
 }
 
 /// A new voice from whoever Caption hears: 30 s of it, captioned, the
-/// silence at its ends cut. Spoken in Russian, so other languages take only
-/// its timbre.
+/// silence at its ends cut. Saved as spoken in the language Caption hears:
+/// other languages take only its timbre.
 struct TakeVoiceSheet: View {
     @Environment(Session.self) private var session
     @State private var task: Task<Void, Never>?
@@ -555,7 +555,7 @@ struct TakeVoiceSheet: View {
         guard let taken else { return }
         do {
             try session.engines.voices.add(named: name.trimmingCharacters(in: .whitespaces), clip: taken.clip,
-                                           words: taken.voice.words, language: "russian", cloned: true)
+                                           words: taken.voice.words, language: session.speech.name.lowercased(), cloned: true)
             close()
         } catch {
             problem = error.localizedDescription

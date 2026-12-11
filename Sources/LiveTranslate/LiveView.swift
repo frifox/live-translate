@@ -160,6 +160,7 @@ private struct StageCard: View {
 private struct CaptionCard: View {
     @Environment(Session.self) private var session
     @AppStorage(SettingKey.target) private var target = "en"
+    @AppStorage(SettingKey.speech) private var speech = ""
     @AppStorage(SettingKey.showPending) private var showPending = true
     /// How the panes set their text (the gear): one setting for both.
     @AppStorage private var font: String
@@ -269,7 +270,7 @@ private struct CaptionCard: View {
         VStack(spacing: 0) {
             VStack(spacing: 10) {
                 HStack(spacing: 0) {
-                    header(.caption, "Russian")
+                    header(.caption, spoken.name)
                     header(.translate, Language.named(target).name)
                 }
                 ScrollViewReader { reader in
@@ -609,10 +610,35 @@ private struct CaptionCard: View {
         return Text(marked)
     }
 
+    /// Caption's engine: the languages it hears.
+    private var recognizer: EnginePackage? { session.engines.chosen(.recognition) }
+
+    /// The language spoken: the one chosen, if Caption's engine hears it.
+    private var spoken: Language { Language.spoken(by: recognizer, chosen: speech) }
+
     private func header(_ stage: Stage, _ language: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: stage.symbol).foregroundStyle(.secondary)
-            if stage == .translate {
+            if stage == .caption, let heard = recognizer?.languages, heard.count > 1 {
+                // The language spoken, of those the engine hears: it tells
+                // Translate what it translates from, from the next sentence.
+                Menu {
+                    Picker("Spoken language", selection: Binding(get: { spoken.tag }, set: { speech = $0 })) {
+                        ForEach(heard.map(Language.any).sorted { $0.name < $1.name }) { Text($0.name).tag($0.tag) }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } label: {
+                    (Text(language).font(.headline) + Text(" ")
+                        + Text(Image(systemName: "chevron.up.chevron.down")).font(.caption2.weight(.semibold)))
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .handCursor()
+                .help("The language spoken")
+                .accessibilityLabel("Spoken language")
+            } else if stage == .translate {
                 // The language translated into: a change applies from the next sentence.
                 // A menu, not a pop-up: its title bold like the caption's language.
                 Menu {

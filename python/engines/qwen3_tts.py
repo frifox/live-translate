@@ -35,7 +35,8 @@ MOST_SECONDS_PER_CJK_CHARACTER = 0.45
 
 VOICES = Path(__file__).resolve().parent.parent / "voices"
 STANDARD_VOICE = "default-1-15"
-# The language the voices' clips are spoken in: in-context cloning only for it.
+# The language the voices' clips are spoken in, unless voice.json names another:
+# in-context cloning only for speech in it.
 CLIP_LANGUAGE = "english"
 
 
@@ -91,11 +92,11 @@ class Engine:
             folder = Path(name) if Path(name).is_absolute() else VOICES / name
             if not (folder / "voice.json").is_file():
                 raise RuntimeError(f"No voice named {name!r}")
-            words = json.loads((folder / "voice.json").read_text())["text"]
+            about = json.loads((folder / "voice.json").read_text())
             clip = load_audio(str(folder / "reference.wav"), sample_rate=self.sample_rate)
             codes = self.model.speech_tokenizer.encode(clip.reshape(1, 1, -1))
             mx.eval(codes)
-            self.voices[name] = (clip, words, codes)
+            self.voices[name] = (clip, about["text"], about.get("language", CLIP_LANGUAGE), codes)
         return self.voices[name]
 
     def pieces(self, text, language, voice, sampling, check):
@@ -103,7 +104,7 @@ class Engine:
         generated; `check` raises once the app cancels, which stops it."""
         import numpy as np
 
-        clip, words, codes = self.voice(voice)
+        clip, words, spoken, codes = self.voice(voice)
         options = dict(SAMPLING)
         options.update({key: sampling[key] for key in ("temperature", "top_k", "top_p") if key in sampling})
         options["top_k"] = int(options["top_k"])
@@ -111,7 +112,7 @@ class Engine:
         prime.codes = codes
         language = language.lower()
         results = self.model.generate(
-            text=text, ref_audio=clip, ref_text=words if language == CLIP_LANGUAGE else None,
+            text=text, ref_audio=clip, ref_text=words if language == spoken else None,
             lang_code=language, split_pattern="",
             max_tokens=min(4096, frames), stream=True, streaming_interval=STREAM_INTERVAL, **options,
         )

@@ -139,6 +139,10 @@ final class Session {
     /// shows that the input works before Start.
     private var metering: AudioCapture?
     private var meteredDevice = ""
+    /// What Caption hears, kept while a voice is taken from it.
+    private let heard = HeardAudio()
+    /// A voice is being taken from what Caption hears: the seconds so far.
+    private(set) var takingVoice: Double?
     private let defaults: UserDefaults
     let engines: EngineCenter
 
@@ -317,7 +321,7 @@ final class Session {
         let device = defaults.string(forKey: SettingKey.input) ?? ""
         do {
             try capture.start(deviceUID: device.isEmpty ? nil : device,
-                              samples: { transcript.add($0) },
+                              samples: { [heard] in transcript.add($0); heard.add($0) },
                               level: { level in Task { @MainActor in self.inputLevel = level } })
             capturing = true
             meter()
@@ -344,6 +348,60 @@ final class Session {
         inputLevel = 0
         meter()
         if !Task.isCancelled { set(.caption, on: false) }
+    }
+
+    // MARK: A voice from what Caption hears
+
+    /// Why a voice can't be taken from the input now.
+    var whyNotTakeVoice: String? {
+        if demo { return "A voice can't be taken in Demo mode" }
+        if !capturing { return "Start Caption first: the voice is taken from what it hears" }
+        if takingVoice != nil { return "A voice is being taken" }
+        return nil
+    }
+
+    /// Keeps `seconds` of what Caption hears, captions it, and keeps the
+    /// whole sentences in it: their audio, as a WAV file the caller deletes,
+    /// and their words. Throws if Caption stops, or no whole sentence was
+    /// heard.
+    func takeVoice(seconds: Double = VoiceClip.longest) async throws -> (clip: URL, voice: HeardVoice) {
+        guard whyNotTakeVoice == nil, let package = engines.chosen(.recognition),
+              let recognizer = engines.recognizer(package)
+        else { throw TakeError.notListening }
+        takingVoice = 0
+        heard.start()
+        defer {
+            heard.stop()
+            takingVoice = nil
+        }
+        let rate = Double(AudioCapture.sampleRate)
+        while Double(heard.count) < seconds * rate {
+            try await Task.sleep(for: .milliseconds(100))
+            guard capturing else { throw TakeError.notListening }
+            takingVoice = min(seconds, Double(heard.count) / rate)
+        }
+        let audio = heard.stop()
+        // The words as said, disfluencies too: they go with the audio.
+        let words = try await RecognitionAdapter(engine: recognizer, cleans: false).words(audio)
+        guard let voice = HeardVoice.pick(words, duration: Double(audio.count) / rate),
+              voice.seconds >= VoiceClip.shortest
+        else { throw TakeError.noSentence }
+        let clip = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).wav")
+        let range = Int(voice.start * rate) ..< min(audio.count, Int(voice.end * rate))
+        try VoiceClip.write(Array(audio[range]), rate: rate, to: clip)
+        return (clip, voice)
+    }
+
+    enum TakeError: LocalizedError {
+        case notListening, noSentence
+
+        var errorDescription: String? {
+            switch self {
+            case .notListening: "Caption stopped: start it, then try again"
+            case .noSentence:
+                "No whole sentence of \(Int(VoiceClip.shortest)) s or more was heard: try again while they speak"
+            }
+        }
     }
 
     // MARK: Typed captions
@@ -672,4 +730,30 @@ final class Session {
         ("Это слово обращено к каждому из нас.", "This word is addressed to each of us."),
         ("Спасибо, что вы сегодня здесь.", "Thank you for being here today."),
     ]
+}
+
+
+/// Samples from the audio thread, kept only between start and stop.
+final class HeardAudio: @unchecked Sendable {
+    private let lock = NSLock()
+    private var samples: [Float] = []
+    private var keeping = false
+
+    var count: Int { lock.withLock { samples.count } }
+
+    func start() { lock.withLock { samples = []; keeping = true } }
+
+    /// Stops keeping: what was kept.
+    @discardableResult
+    func stop() -> [Float] {
+        lock.withLock {
+            keeping = false
+            defer { samples = [] }
+            return samples
+        }
+    }
+
+    func add(_ new: [Float]) {
+        lock.withLock { if keeping { samples += new } }
+    }
 }

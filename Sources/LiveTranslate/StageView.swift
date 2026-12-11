@@ -189,6 +189,7 @@ private struct SecondsRow: View {
 private struct VoicesCard: View {
     @Environment(Session.self) private var session
     @State private var adding = false
+    @State private var taking = false
     @State private var deleting: ClonedVoice?
 
     var body: some View {
@@ -205,6 +206,9 @@ private struct VoicesCard: View {
                         .help("Bring back the voices the app comes with")
                         .accessibilityLabel("Restore default voices")
                     }
+                    Button { taking = true } label: { Image(systemName: "mic.badge.plus") }
+                        .help("Add the voice of whoever Caption hears now")
+                        .accessibilityLabel("Add voice from Caption")
                     Button { adding = true } label: { Image(systemName: "plus") }
                         .help("Add a voice from a recording")
                         .accessibilityLabel("Add voice")
@@ -254,6 +258,7 @@ private struct VoicesCard: View {
             }
         }
         .sheet(isPresented: $adding) { AddVoiceSheet() }
+        .sheet(isPresented: $taking) { TakeVoiceSheet() }
         .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
             Button("Delete", role: .destructive) {
@@ -354,6 +359,119 @@ private struct AddVoiceSheet: View {
         } catch {
             problem = error.localizedDescription
         }
+    }
+}
+
+/// A new voice from whoever Caption hears: 30 s of it, captioned, cut to
+/// its whole sentences. Spoken in Russian, so other languages take only its
+/// timbre.
+private struct TakeVoiceSheet: View {
+    @Environment(Session.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    @State private var task: Task<Void, Never>?
+    @State private var taken: (clip: URL, voice: HeardVoice)?
+    @State private var name = ""
+    @State private var problem: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Add Voice from Caption").font(.headline)
+                Text(verbatim: "Takes \(Int(VoiceClip.longest)) s of what Caption hears now, keeps its whole "
+                     + "sentences, and saves them as a voice. Voice speaks in its timbre. Best with one person "
+                     + "speaking clearly, without music.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let taken {
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 10) {
+                    GridRow {
+                        Text("Name").foregroundStyle(.secondary)
+                        TextField("Voice name", text: $name).textFieldStyle(.roundedBorder)
+                    }
+                    GridRow {
+                        Text("Recording").foregroundStyle(.secondary)
+                        Text("\(taken.voice.seconds, specifier: "%.1f") s").monospacedDigit()
+                    }
+                    GridRow(alignment: .top) {
+                        Text("Words said").foregroundStyle(.secondary)
+                        ScrollView {
+                            Text(taken.voice.words)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .textSelection(.enabled)
+                        }
+                        .frame(height: 80)
+                    }
+                }
+            } else if let seconds = session.takingVoice {
+                VStack(alignment: .leading, spacing: 6) {
+                    ProgressView(value: seconds, total: VoiceClip.longest)
+                    Text(seconds < VoiceClip.longest ? "Listening… \(Int(VoiceClip.longest - seconds)) s left"
+                                                     : "Captioning…")
+                        .font(.callout).monospacedDigit().foregroundStyle(.secondary)
+                }
+            } else if let why = session.whyNotTakeVoice {
+                Text(why).font(.callout).foregroundStyle(.appAmber)
+            }
+            if let problem {
+                Text(problem).font(.callout).foregroundStyle(.red)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { close() }
+                    .keyboardShortcut(.cancelAction)
+                    .glassButton()
+                if taken != nil {
+                    Button("Add") { add() }
+                        .keyboardShortcut(.defaultAction)
+                        .glassButton(prominent: true)
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                } else {
+                    Button(problem == nil ? "Start" : "Try Again") { take() }
+                        .keyboardShortcut(.defaultAction)
+                        .glassButton(prominent: true)
+                        .disabled(session.whyNotTakeVoice != nil)
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 480)
+        .onDisappear { task?.cancel(); discard() }
+    }
+
+    private func take() {
+        problem = nil
+        task = Task {
+            do {
+                taken = try await session.takeVoice()
+            } catch is CancellationError {
+                // Closed.
+            } catch {
+                problem = error.localizedDescription
+            }
+        }
+    }
+
+    private func add() {
+        guard let taken else { return }
+        do {
+            try session.engines.voices.add(named: name.trimmingCharacters(in: .whitespaces), clip: taken.clip,
+                                           words: taken.voice.words, language: "russian")
+            close()
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+
+    private func close() {
+        task?.cancel()
+        discard()
+        dismiss()
+    }
+
+    private func discard() {
+        if let clip = taken?.clip { try? FileManager.default.removeItem(at: clip) }
+        taken = nil
     }
 }
 

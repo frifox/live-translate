@@ -70,6 +70,10 @@ public struct ClonedVoice: Identifiable, Hashable, Sendable {
         var name: String
         var text: String
         var pause: Double?
+        /// The language spoken in the clip, as Qwen3-TTS names it: only
+        /// speech in that language continues from its words (in-context
+        /// cloning); any other takes just its timbre. Absent: English.
+        var language: String?
     }
 
     /// Each voice in `folder`'s subfolders, by name.
@@ -89,12 +93,12 @@ public struct ClonedVoice: Identifiable, Hashable, Sendable {
     /// Makes a voice in a new folder in `parent`: `clip` (any audio file
     /// AVFoundation reads) as 24 kHz mono, and the words said in it.
     public static func create(named name: String, clip: URL, words: String, pause: Double = 1,
-                              in parent: URL) throws -> ClonedVoice {
+                              language: String? = nil, in parent: URL) throws -> ClonedVoice {
         let folder = parent.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         do {
             try VoiceClip.convert(clip, to: folder.appendingPathComponent("reference.wav"))
-            let file = File(name: name, text: words, pause: pause)
+            let file = File(name: name, text: words, pause: pause, language: language)
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             try encoder.encode(file).write(to: folder.appendingPathComponent("voice.json"))

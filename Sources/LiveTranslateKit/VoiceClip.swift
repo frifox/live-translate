@@ -63,3 +63,54 @@ public enum VoiceClip {
         try output.write(from: out)
     }
 }
+
+/// A voice taken from what Caption hears: the stretch of a recording that
+/// holds only whole sentences, and what was said in it.
+public struct HeardVoice: Equatable, Sendable {
+    /// Seconds into the recording.
+    public var start: Double
+    public var end: Double
+    public var words: String
+
+    public var seconds: Double { end - start }
+
+    /// Speech this close to either edge of the recording was likely cut off.
+    public static let edge = 0.25
+    /// Kept around the first and last word, so neither is clipped.
+    public static let leadIn = 0.1
+    public static let tail = 0.2
+
+    /// The whole sentences in a recording `duration` s long that `heard`
+    /// times. Dropped: the first sentence if it was under way as recording
+    /// began (it starts at the very beginning, or lowercase), and the last if
+    /// it doesn't end with a sentence mark or runs to the very end. Nil if no
+    /// whole sentence is left.
+    public static func pick(_ heard: [TimedWord], duration: Double) -> HeardVoice? {
+        var sentences = Sentences.joinContinuations(Sentences.from(heard))
+        if let first = sentences.first,
+           first.start < edge || Sentences.startsLowercase(first.text) {
+            sentences.removeFirst()
+        }
+        if let last = sentences.last, !last.complete || last.end > duration - edge {
+            sentences.removeLast()
+        }
+        guard let first = sentences.first, let last = sentences.last else { return nil }
+        return HeardVoice(start: max(0, first.start - leadIn), end: min(duration, last.end + tail),
+                          words: sentences.map(\.text).joined(separator: " "))
+    }
+}
+
+extension VoiceClip {
+    /// Writes mono float `samples` at `rate` to `destination` as a WAV file.
+    public static func write(_ samples: [Float], rate: Double, to destination: URL) throws {
+        guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1,
+                                         interleaved: false),
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count))
+        else { throw ClipError.unreadable(destination.lastPathComponent) }
+        buffer.frameLength = AVAudioFrameCount(samples.count)
+        samples.withUnsafeBufferPointer { buffer.floatChannelData![0].update(from: $0.baseAddress!, count: samples.count) }
+        let file = try AVAudioFile(forWriting: destination, settings: format.settings, commonFormat: .pcmFormatFloat32,
+                                   interleaved: false)
+        try file.write(from: buffer)
+    }
+}

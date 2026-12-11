@@ -1237,6 +1237,7 @@ private struct FontPopUp: NSViewRepresentable {
 private struct VoicePicker: View {
     @Environment(Session.self) private var session
     @AppStorage(SettingKey.voice) private var voice = SettingKey.standardVoice
+    @State private var cloning = false
 
     var body: some View {
         let library = session.engines.voices
@@ -1256,7 +1257,16 @@ private struct VoicePicker: View {
                 .accessibilityLabel("Pause Voice")
                 .padding(.trailing, 4)
             }
-            Image(systemName: "person.wave.2").foregroundStyle(.secondary)
+            // Clone Voice, as in Settings: the voice of whoever Caption hears.
+            Button { cloning = true } label: {
+                Image(systemName: "person.badge.plus")
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .handCursor()
+            .help("Clone the voice of whoever Caption hears")
+            .accessibilityLabel("Clone voice")
+            .sheet(isPresented: $cloning) { TakeVoiceSheet() }
             // A voice deleted in Settings: the first there is shows, as Voice speaks in it.
             Picker("Voice", selection: Binding(get: { library.chosen(voice)?.id ?? "" }, set: { voice = $0 })) {
                 ForEach(library.voices) { Text($0.name).tag($0.id) }
@@ -1267,8 +1277,9 @@ private struct VoicePicker: View {
             .buttonStyle(.borderless)
             .fixedSize()
             .handCursor()
+            .help("The voice Voice speaks the translation in")
         }
-        .help("The voice Voice speaks the translation in")
+        .onChange(of: voice) { session.voiceChanged() }
     }
 }
 

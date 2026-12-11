@@ -421,7 +421,7 @@ private struct EditVoiceSheet: View {
 /// A new voice from whoever Caption hears: 30 s of it, captioned, cut to
 /// its whole sentences. Spoken in Russian, so other languages take only its
 /// timbre.
-private struct TakeVoiceSheet: View {
+struct TakeVoiceSheet: View {
     @Environment(Session.self) private var session
     @Environment(\.dismiss) private var dismiss
     @State private var task: Task<Void, Never>?

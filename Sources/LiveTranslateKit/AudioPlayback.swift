@@ -32,8 +32,14 @@ public final class AudioPlayback: @unchecked Sendable {
     private var waiting: [CheckedContinuation<Void, Never>] = []
     /// When the last of what was given to play finished.
     private var finished = Date.distantPast
-    /// Each scheduled piece's tag, in order: the first is playing.
+    /// Each scheduled piece, in order: the first is playing.
     private var tags: [UUID?] = []
+    private var buffers: [AVAudioPCMBuffer] = []
+    /// Where each scheduled piece starts, in frames since the player started.
+    private var starts: [AVAudioFramePosition] = []
+    private var scheduledFrames: AVAudioFramePosition = 0
+    /// Counts restarts of the player: a piece's end from before one is ignored.
+    private var generation = 0
     private var playing: UUID?
     private var onPlaying: (@Sendable (UUID?) -> Void)?
     private var onBusy: (@Sendable (Bool) -> Void)?
@@ -80,14 +86,76 @@ public final class AudioPlayback: @unchecked Sendable {
         else { return }
         buffer.frameLength = AVAudioFrameCount(samples.count)
         samples.withUnsafeBufferPointer { buffer.floatChannelData![0].update(from: $0.baseAddress!, count: samples.count) }
-        let (now, started) = lock.withLock { () -> (UUID??, Bool) in
+        schedule(buffer, tag: tag)
+    }
+
+    /// Under no lock.
+    private func schedule(_ buffer: AVAudioPCMBuffer, tag: UUID?) {
+        let (now, started, generation) = lock.withLock { () -> (UUID??, Bool, Int) in
             queued += 1
             tags.append(tag)
-            return (tags.count == 1 ? changed(to: tag) : nil, queued == 1)
+            buffers.append(buffer)
+            starts.append(scheduledFrames)
+            scheduledFrames += AVAudioFramePosition(buffer.frameLength)
+            return (tags.count == 1 ? changed(to: tag) : nil, queued == 1, self.generation)
         }
         if started { onBusy?(true) }
         if let now { onPlaying?(now) }
-        player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in self?.played() }
+        player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            self?.played(generation)
+        }
+    }
+
+    /// The tag of the piece heard now.
+    public var current: UUID? { lock.withLock { playing } }
+
+    /// Drops everything given to play and not heard yet, except the rest of
+    /// what is heard now (a sentence plays to its end): the tags dropped, in
+    /// order, each once.
+    @discardableResult
+    public func dropUnheard() -> [UUID] {
+        guard format != nil else { return [] }
+        let heard = player.lastRenderTime.flatMap { player.playerTime(forNodeTime: $0) }?.sampleTime ?? 0
+        let (dropped, kept) = lock.withLock { () -> ([UUID], [(UUID?, AVAudioPCMBuffer, AVAudioFramePosition)]) in
+            // The piece heard now and those after it with the same tag.
+            var keep = 0
+            if let playing {
+                while keep < tags.count, tags[keep] == playing { keep += 1 }
+            }
+            var dropped: [UUID] = []
+            for tag in tags.dropFirst(keep) {
+                if let tag, tag != playing, !dropped.contains(tag) { dropped.append(tag) }
+            }
+            return (dropped, (0 ..< keep).map { (tags[$0], buffers[$0], starts[$0]) })
+        }
+        guard !dropped.isEmpty else { return [] }
+        lock.withLock {
+            generation += 1
+            queued = 0
+            tags = []
+            buffers = []
+            starts = []
+            scheduledFrames = 0
+            playing = nil
+        }
+        player.stop()
+        player.play()
+        // What is heard now, from where it was.
+        for (index, piece) in kept.enumerated() {
+            var buffer = piece.1
+            if index == 0, let format, heard > piece.2 {
+                let skip = AVAudioFrameCount(min(Int64(buffer.frameLength), heard - piece.2))
+                guard skip < buffer.frameLength,
+                      let rest = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: buffer.frameLength - skip)
+                else { continue }
+                rest.frameLength = buffer.frameLength - skip
+                rest.floatChannelData![0].update(from: buffer.floatChannelData![0] + Int(skip), count: Int(rest.frameLength))
+                buffer = rest
+            }
+            schedule(buffer, tag: piece.0)
+        }
+        if kept.isEmpty { finishedAll() }
+        return dropped
     }
 
     /// Silence enough that what plays next starts at least `seconds` after
@@ -119,6 +187,8 @@ public final class AudioPlayback: @unchecked Sendable {
         let waiting = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
             queued = 0
             tags = []
+            buffers = []
+            starts = []
             playing = nil
             defer { self.waiting = [] }
             return self.waiting
@@ -128,16 +198,34 @@ public final class AudioPlayback: @unchecked Sendable {
         onBusy?(false)
     }
 
-    private func played() {
-        let (done, now) = lock.withLock { () -> ([CheckedContinuation<Void, Never>], UUID??) in
+    /// Nothing is left to play: whoever waits for that is told.
+    private func finishedAll() {
+        let done = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+            finished = Date()
+            defer { waiting = [] }
+            return waiting
+        }
+        onPlaying?(nil)
+        onBusy?(false)
+        done.forEach { $0.resume() }
+    }
+
+    private func played(_ generation: Int) {
+        let (done, now) = lock.withLock { () -> ([CheckedContinuation<Void, Never>]?, UUID??) in
+            guard generation == self.generation else { return (nil, nil) }
             queued = max(0, queued - 1)
-            if !tags.isEmpty { tags.removeFirst() }
+            if !tags.isEmpty {
+                tags.removeFirst()
+                buffers.removeFirst()
+                starts.removeFirst()
+            }
             let now = changed(to: tags.first ?? nil)
             guard queued == 0 else { return ([], now) }
             finished = Date()
             defer { waiting = [] }
             return (waiting, now)
         }
+        guard let done else { return }
         if let now { onPlaying?(now) }
         if !done.isEmpty || lock.withLock({ queued == 0 }) { onBusy?(false) }
         done.forEach { $0.resume() }

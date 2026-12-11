@@ -588,22 +588,47 @@ final class Session {
                                        MainActor.assumeIsolated { self.voicePlaying = busy && self.voicing != nil }
                                    }
                                })
-            for await id in queue {
+            // Sentences to speak before the next from the queue: those whose
+            // audio was dropped when the voice changed, to speak again in it.
+            var again: [UUID] = []
+            var sentences = queue.makeAsyncIterator()
+            var voiceID = chosenVoiceID
+            while true {
+                let id: UUID
+                if !again.isEmpty {
+                    id = again.removeFirst()
+                } else if let next = await sentences.next() {
+                    id = next
+                } else {
+                    break
+                }
                 if voiceEnding {
                     // Paused: what's playing finishes, nothing after it starts.
                     await playback.drained()
                     if !Task.isCancelled { set(.voice, on: false) }
                     break
                 }
+                if chosenVoiceID != voiceID {
+                    // Another voice: what was made in the old one and isn't heard
+                    // yet is made again in the new one.
+                    voiceID = chosenVoiceID
+                    again = playback.dropUnheard() + [id] + again
+                    continue
+                }
                 // The translation as it reads, without the marks the Live page
                 // adds to it: those are for the eye.
                 guard let text = lines.first(where: { $0.id == id })?.translation, !text.isEmpty,
-                      let language = targetLanguage.voice else { continue }
-                // The voice chosen now: a change applies from the next sentence.
-                guard let voice = engines.voices.chosen(defaults.string(forKey: SettingKey.voice)) else { continue }
+                      let language = targetLanguage.voice,
+                      let voice = engines.voices.chosen(voiceID) else { continue }
                 let request = SpeechRequest(text: text, language: language, voice: .cloned(voice.folder.path))
                 var first = true
+                var changed = false
                 for try await piece in speaker.synthesize(request) {
+                    // Another voice before this sentence is heard: made again in it.
+                    if chosenVoiceID != voiceID, playback.current != id {
+                        changed = true
+                        break
+                    }
                     if first {
                         // The pause after the sentence before, if that is still
                         // playing or just ended: as set now, from this sentence.
@@ -614,6 +639,10 @@ final class Session {
                     playback.play(piece, tag: id)
                 }
                 try Task.checkCancellation()
+                if changed {
+                    voiceID = chosenVoiceID
+                    again = playback.dropUnheard().filter { $0 != id } + [id] + again
+                }
             }
         } catch is CancellationError {
             // Stopped.
@@ -628,6 +657,16 @@ final class Session {
         playback.stop()
         outputLevel = 0
         speaking = nil
+    }
+
+    /// The voice chosen now, by id.
+    private var chosenVoiceID: String? { engines.voices.chosen(defaults.string(forKey: SettingKey.voice))?.id }
+
+    /// Another voice was chosen: what Voice made in the old one and hasn't
+    /// played yet is made again in it.
+    func voiceChanged() {
+        // Wakes the voice if it's waiting for a sentence: it sees the change.
+        voiceQueue?.yield(UUID())
     }
 
     /// What a voice's sample says: Genesis 1:1 (King James).

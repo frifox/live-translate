@@ -62,9 +62,8 @@ swift test
 Build with `make` rather than `swift run`, so the app gets the current macOS look. To sign it with a Developer ID and notarize it, copy `build/signing.env.example` to `build/signing.env`, fill it in, and add `sign`: `make app sign` or `make install sign`.
 
 ## License
-Live Translate is free for noncommercial use, under the [Live Translate License](LICENSE.md): the PolyForm Noncommercial License plus a share-alike condition.
-- **Free to use:** personal use, churches, charities and schools are all fine. You may copy, change and share it.
-- **Not for profit:** you may not use the app, or any part of it, commercially.
-- **Derivatives stay open:** if you share something based on it, you must publish its source code under the same license.
+Copyright © 2026 Denis G. Live Translate is free and open source under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only), without any warranty.
+- **Free to use:** for any purpose. You may copy, change, share and sell it.
+- **Derivatives stay open:** if you share or sell something based on it, or let people use your modified version over a network, you must give them its source code under the same license.
 
 The models aren't covered by it: each has its own license, on its Hugging Face page.

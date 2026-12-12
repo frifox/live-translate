@@ -96,7 +96,7 @@ fi
 if commit=$(git -C "$pkg" rev-parse HEAD 2>/dev/null); then
     plutil -replace LTCommit -string "$commit" "$app/Contents/Info.plist"
 fi
-cp "$here/AppIcon.icns" "$pkg/LICENSE.md" "$app/Contents/Resources/"
+cp "$here/AppIcon.icns" "$pkg/LICENSE" "$app/Contents/Resources/"
 mkdir -p "$app/Contents/Resources/python/engines" "$app/Contents/Helpers"
 cp "$pkg/python/worker.py" "$app/Contents/Resources/python/"
 cp "$pkg"/python/engines/*.py "$app/Contents/Resources/python/engines/"

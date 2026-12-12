@@ -78,7 +78,7 @@ class Engine:
         voice = cloned(header.get("voice")) or STANDARD_VOICE
         pieces = self.pieces(text, header.get("language") or "English", voice,
                              header.get("sampling") or {}, check)
-        for samples in trimmed(pieces, self.sample_rate):
+        for samples in leading(trimmed(pieces, self.sample_rate), self.sample_rate):
             reply({"type": "audio", "sampleRate": self.sample_rate}, samples.tobytes())
 
     def voice(self, name):
@@ -161,6 +161,29 @@ def trimmed(pieces, sample_rate):
         tail = np.concatenate(held)[:int(LEAD_OUT * sample_rate)]
         if tail.size:
             yield tail
+
+
+def leading(pieces, sample_rate, seconds=STREAM_INTERVAL):
+    """`pieces`, the first held until it has `seconds` of audio (or the take
+    ends). Trimmed, the first piece is about half a piece: the next, a full
+    piece's generation later, came close to its end on a fast Mac, and after
+    it on an M1, a gap in the voice. A full first piece plays while the next
+    is made."""
+    import numpy as np
+
+    held = []
+    count = 0
+    for samples in pieces:
+        if held is None:
+            yield samples
+            continue
+        held.append(samples)
+        count += samples.size
+        if count >= seconds * sample_rate:
+            yield np.concatenate(held)
+            held = None
+    if held:
+        yield np.concatenate(held)
 
 
 def most_seconds(text):

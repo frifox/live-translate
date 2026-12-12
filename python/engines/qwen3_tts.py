@@ -129,36 +129,57 @@ class Engine:
 
 # The model starts each take with about half a second of quiet, and ends it
 # with up to a fifth: between sentences that came on top of the voice's own
-# pause. Kept: this much before the first sound and after the last.
-QUIET = 0.02
+# pause. Speech is above LOUD. The breath before it (a peak of 0.01-0.02, up
+# to 0.3 s) and the last word's fading are softer, above SOFT: they stay, as
+# far from the speech as no gap in them is longer than GAP, up to MOST_SOFT.
+# A cloned voice can have noise as loud as a breath where a take starts, with
+# quiet between it and the speech: that goes.
+LOUD = 0.02
+SOFT = 0.002
+GAP = 0.1
+MOST_SOFT = 0.5
+# Kept beyond those, before the first sound and after the last.
 LEAD_IN = 0.05
 LEAD_OUT = 0.1
 
 
+def softly(samples, sample_rate):
+    """How many of `samples`, from the first, are soft sound and not yet quiet."""
+    import numpy as np
+
+    gap = int(GAP * sample_rate)
+    sound = np.flatnonzero(np.abs(samples[:int(MOST_SOFT * sample_rate)]) > SOFT)
+    if sound.size == 0 or sound[0] > gap:
+        return 0
+    ends = np.flatnonzero(np.diff(sound) > gap)
+    return int(sound[ends[0] if ends.size else -1]) + 1
+
+
 def trimmed(pieces, sample_rate):
     """`pieces` without the quiet before the first sound and after the last.
-    Quiet at the end of a piece is held back until sound follows it, so a
-    pause within the sentence stays; nothing sounding waits."""
+    What isn't loud at the end of a piece is held back until speech follows
+    it, so a pause within the sentence stays; no speech waits."""
     import numpy as np
 
     started = False
     held = []
     for samples in pieces:
-        loud = np.flatnonzero(np.abs(samples) > QUIET)
-        if not started:
-            if loud.size == 0:
-                continue
-            started = True
-            samples = samples[max(0, loud[0] - int(LEAD_IN * sample_rate)):]
-            loud = loud - loud[0] + min(loud[0], int(LEAD_IN * sample_rate))
+        loud = np.flatnonzero(np.abs(samples) > LOUD)
         if loud.size == 0:
             held.append(samples)
             continue
-        end = loud[-1] + 1
-        yield np.concatenate(held + [samples[:end]]) if held else samples[:end]
+        before = sum(piece.size for piece in held)
+        samples = np.concatenate(held + [samples])
+        first, end = before + loud[0], before + loud[-1] + 1
+        start = 0
+        if not started:
+            started = True
+            start = max(0, first - softly(samples[:first][::-1], sample_rate) - int(LEAD_IN * sample_rate))
+        yield samples[start:end]
         held = [samples[end:]] if end < samples.size else []
-    if held:
-        tail = np.concatenate(held)[:int(LEAD_OUT * sample_rate)]
+    if started and held:
+        tail = np.concatenate(held)
+        tail = tail[:softly(tail, sample_rate) + int(LEAD_OUT * sample_rate)]
         if tail.size:
             yield tail
 

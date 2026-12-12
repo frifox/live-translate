@@ -40,7 +40,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Release tag
         env:
@@ -58,7 +58,10 @@ jobs:
 
       # The app carries uv: it sets up each engine's Python on the user's Mac.
       - name: Install uv
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          # Only the binary is wanted: nothing is installed here to cache.
+          enable-cache: false
 
       - name: Import the signing certificate
         env:

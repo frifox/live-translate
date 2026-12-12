@@ -64,6 +64,7 @@ class Engine:
         self.model = load_model(header.get("text"))
         self.sample_rate = int(getattr(self.model, "sample_rate", 24_000))
         install_prime_hook()
+        install_ending_hook(self.model)
         step("warmup")
         for _ in self.pieces("Good morning.", "English", STANDARD_VOICE, {}, lambda: None):
             pass
@@ -110,21 +111,39 @@ class Engine:
         options["top_k"] = int(options["top_k"])
         frames = int(most_seconds(text) * FRAMES_PER_SECOND) + 25
         prime.codes = codes
+        ending.sampled, ending.at = 0, None
         language = language.lower()
         results = self.model.generate(
             text=text, ref_audio=clip, ref_text=words if language == spoken else None,
             lang_code=language, split_pattern="",
             max_tokens=min(4096, frames), stream=True, streaming_interval=STREAM_INTERVAL, **options,
         )
+        made = 0
+        last = np.zeros(0, dtype=np.float32)
+        most = None
         try:
             for result in results:
                 check()
                 samples = np.asarray(result.audio, dtype=np.float32).reshape(-1)
-                if samples.size:
-                    yield samples.astype("<f4", copy=False)
+                if not samples.size:
+                    continue
+                frame = samples.size // result.token_count
+                if most is None and ending.at is not None:
+                    # The model ended the take in this piece, or right before it.
+                    stop = ending.at * frame
+                    sound = np.concatenate([last, samples])
+                    end = last.size + stop - made
+                    sounding = np.abs(sound[max(0, end - frame // 4):end]).max(initial=0) > STILL_SOUNDING
+                    most = stop + (ENDING_FRAMES if sounding else 1) * frame
+                last = samples[-(frame // 4):]
+                kept = samples if most is None else samples[:max(0, most - made)]
+                made += samples.size
+                if kept.size:
+                    yield kept.astype("<f4", copy=False)
         finally:
             results.close()
             prime.codes = None
+            ending.sampled = None
 
 
 # The model starts each take with about half a second of quiet, and ends it
@@ -247,3 +266,45 @@ def install_prime_hook():
 
     Decoder.reset_streaming_state = reset_streaming_state
     Decoder._primes = True
+
+
+# About one take in fifty, the model ends while its last sound is still loud:
+# "wake up!" stops inside the vowel. Made to go on, it finishes the sound
+# within two frames (0.16 s); later come quiet and, now and then, a click. So
+# it makes that many more, and `pieces` keeps both if the voice was sounding
+# where the model ended, or else one, for a soft last consonant.
+ENDING_FRAMES = 2
+STILL_SOUNDING = 0.01
+# This take's frames sampled so far, and how many there were when the model
+# ended it.
+ending = threading.local()
+
+
+def install_ending_hook(model):
+    import mlx.core as mx
+
+    cls = type(model)
+    if getattr(cls, "_finishes", False):
+        return
+    sample = cls._sample_token
+    eos = model.config.talker_config.codec_eos_token_id
+
+    def sample_token(self, logits, *args, **options):
+        suppressed = options.get("suppress_tokens")
+        # Only a frame's first token, the one that can end the take, has these.
+        if not suppressed or getattr(ending, "sampled", None) is None:
+            return sample(self, logits, *args, **options)
+        frame = ending.sampled
+        ending.sampled += 1
+        if ending.at is None:
+            token = sample(self, logits, *args, **options)
+            if int(token[0, 0]) != eos:
+                return token
+            ending.at = frame
+        if frame < ending.at + ENDING_FRAMES:
+            options["suppress_tokens"] = suppressed + [eos]
+            return sample(self, logits, *args, **options)
+        return mx.full((1, 1), eos, dtype=mx.uint32)
+
+    cls._sample_token = sample_token
+    cls._finishes = True

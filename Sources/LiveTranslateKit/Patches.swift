@@ -124,6 +124,9 @@ public enum Patches {
         Patch("recognition.clean", EngineCatalog.gigaamV4, "Text cleaning",
             "Cleaning specific to its output; carried over from v3 only if v4 needs it",
             also: [EngineCatalog.parakeetV3]),
+        Patch("recognition.foreign", EngineCatalog.gigaamV4, "Invented English",
+            "Drops sentences of 1 to 3 words with no Russian in them: it hears \"Okay.\" in background noise",
+            cause: .model),
     ]
 
     /// The translators other than MADLAD that share its general patches (all

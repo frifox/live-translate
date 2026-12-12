@@ -67,6 +67,34 @@ public enum Sentences {
         return sentences
     }
 
+    /// `words` without the short sentences that have no Russian in them: in
+    /// background noise GigaAM-v4 hears "Okay.", "Oh." or "Of course.". It
+    /// writes a spoken "окей" in Cyrillic, and a name such as "YouTube" stands
+    /// in a Russian sentence, which stays whole, as does a longer foreign one.
+    public static func withoutInventedEnglish(_ words: [TimedWord]) -> [TimedWord] {
+        var kept: [TimedWord] = []
+        var current: [TimedWord] = []
+        func end() {
+            if !inventedEnglish(current.map(\.text)) { kept += current }
+            current = []
+        }
+        for word in words {
+            current.append(word)
+            if matches(endsSentence, word.text) { end() }
+        }
+        end()
+        return kept
+    }
+
+    /// The most words a sentence is dropped with.
+    static let mostInvented = 3
+
+    private static func inventedEnglish(_ sentence: [String]) -> Bool {
+        let letters = sentence.joined().unicodeScalars.filter(\.properties.isAlphabetic)
+        guard !letters.isEmpty, !letters.contains(where: { (0x0400 ... 0x052F).contains($0.value) }) else { return false }
+        return sentence.filter { $0.contains { $0.isLetter || $0.isNumber } }.count <= mostInvented
+    }
+
     /// A "sentence" whose first letter is lowercase is joined onto the one
     /// before, whose end mark is dropped: the model ended a sentence where the
     /// speaker only paused.

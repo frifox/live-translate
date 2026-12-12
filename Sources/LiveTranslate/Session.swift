@@ -342,7 +342,8 @@ final class Session {
         }
         let switches = PatchSwitches(defaults: defaults)
         let cleans = Patches.named("recognition.clean").map { !$0.applies(to: package) || switches.isOn($0) } ?? true
-        let adapter = RecognitionAdapter(engine: recognizer, cleans: cleans)
+        let adapter = RecognitionAdapter(engine: recognizer, cleans: cleans,
+                                         dropsInventedEnglish: dropsInventedEnglish(package))
         let transcript = Transcript(afterUnchanged: setting(SettingKey.lockAfterUnchanged, or: 3),
                                     afterSilence: setting(SettingKey.lockAfterSilence, or: 7),
                                     clean: adapter.clean)
@@ -379,6 +380,12 @@ final class Session {
         if !Task.isCancelled { set(.caption, on: false) }
     }
 
+    private func dropsInventedEnglish(_ package: EnginePackage) -> Bool {
+        Patches.named("recognition.foreign").map {
+            $0.applies(to: package) && PatchSwitches(defaults: defaults).isOn($0)
+        } ?? false
+    }
+
     // MARK: A voice from what Caption hears
 
     /// Why a voice can't be taken from the input now.
@@ -411,7 +418,8 @@ final class Session {
         // No more than asked for: a clip may be no longer.
         let audio = Array(heard.stop().prefix(Int(seconds * rate)))
         // The words as said, disfluencies too: they go with the audio.
-        let words = try await RecognitionAdapter(engine: recognizer, cleans: false).words(audio)
+        let words = try await RecognitionAdapter(engine: recognizer, cleans: false,
+                                                 dropsInventedEnglish: dropsInventedEnglish(package)).words(audio)
         guard let voice = HeardVoice.spoken(words, duration: Double(audio.count) / rate),
               voice.seconds >= VoiceClip.shortest
         else { throw TakeError.tooLittle }

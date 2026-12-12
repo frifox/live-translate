@@ -192,3 +192,31 @@ final class TranscriptTests: XCTestCase {
         XCTAssertEqual(asr.heard.last!.0, 0, accuracy: 1e-6)
     }
 }
+
+/// GigaAM-v4's patch recognition.foreign.
+final class InventedEnglishTests: XCTestCase {
+    private func kept(_ text: String) -> String {
+        let words = text.split(separator: " ").enumerated().map {
+            TimedWord(String($1), start: Double($0), end: Double($0) + 0.5)
+        }
+        return Sentences.withoutInventedEnglish(words).map(\.text).joined(separator: " ")
+    }
+
+    func testShortSentencesWithoutRussianGo() {
+        for text in ["Okay.", "Okay", "Oh.", "Of course.", "Oh my God!"] { XCTAssertEqual(kept(text), "", text) }
+        XCTAssertEqual(kept("Слава Богу. Okay. Откроем Библию. Okay."), "Слава Богу. Откроем Библию.")
+    }
+
+    func testTheRestStays() {
+        for text in ["Окей.", "Да.", "Посмотрите на YouTube.", "YouTube это сайт.", "10.", "I have a dream."] {
+            XCTAssertEqual(kept(text), text)
+        }
+    }
+
+    func testOnForGigaAMOnly() throws {
+        let patch = try XCTUnwrap(Patches.named("recognition.foreign"))
+        XCTAssertTrue(patch.standard)
+        XCTAssertTrue(patch.applies(to: EngineCatalog.gigaamV4))
+        XCTAssertFalse(patch.applies(to: EngineCatalog.parakeetV3))
+    }
+}

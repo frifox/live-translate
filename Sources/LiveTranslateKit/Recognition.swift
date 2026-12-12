@@ -61,10 +61,14 @@ public struct RecognitionAdapter: Sendable {
     public let engine: any RecognitionEngine
     /// recognition.clean: disfluencies removed from what it hears.
     public var cleans: Bool
+    /// recognition.foreign: short sentences without Russian, heard in noise,
+    /// are dropped. Only for a recognizer of Russian alone.
+    public var dropsInventedEnglish: Bool
 
-    public init(engine: any RecognitionEngine, cleans: Bool = true) {
+    public init(engine: any RecognitionEngine, cleans: Bool = true, dropsInventedEnglish: Bool = false) {
         self.engine = engine
         self.cleans = cleans
+        self.dropsInventedEnglish = dropsInventedEnglish
     }
 
     /// Words with times, for a Transcript's step.
@@ -73,7 +77,7 @@ public struct RecognitionAdapter: Sendable {
         for try await word in engine.recognize(audio) { words.append(word) }
         // A cancelled stream just ends: its words are only some of them.
         try Task.checkCancellation()
-        return words
+        return dropsInventedEnglish ? Sentences.withoutInventedEnglish(words) : words
     }
 
     public var clean: @Sendable (String) -> String {

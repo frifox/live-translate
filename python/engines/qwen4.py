@@ -12,14 +12,20 @@ The app names the conversation (`context`): a new name, or none, starts a new
 one. It changes when the captions are cleared or a language changes; none is
 the Whole sermon patch switched off, each line on its own.
 
-Greedy decoding; the reply ends at its first line break ("Wait, let me
-re-read" came after one, on a Bible reading), and a label such as
-"Translation:" before it is dropped. Run by mlx-lm at the commit of its pull
+Greedy decoding. A reply is the translation only: it is checked whole
+before the app gets it, so it isn't streamed. Told a reading was coming, the model
+recited verses from memory and went on "Wait, no — let me re-read." A
+reply with a note to itself, a label, more quotation than the sentence has,
+or far more words, is made again from before it, with quotation marks it
+may not open and a length near the sentence's (`checked`). Only the reply
+kept stays in the conversation: one gone wrong, left in it, was copied. Run by mlx-lm at the commit of its pull
 request for the model (ml-explore/mlx-lm#2140), until a release has it.
 """
 
+import re
 import sys
 
+from engines import _rewind as rewind
 from engines._mlx_lm import LABEL
 
 # The languages' English names, as the instructions name them.
@@ -44,6 +50,34 @@ BAPTIST_TERMS = """
 MOST_TOKENS = 400
 CHUNK = 2048
 
+# The model talking to itself, not translating.
+NOTE = re.compile(r"(?i)\blet me\b|\bre-?read\b|\bwait,? no\b|(?:^|[.!?…]\s+)(?:wait|hmm|hold on)\b"
+                  r"|\bon second thought\b|\bI apologi[sz]e\b|\bas an AI\b|\b(?:the )?(?:original|source) "
+                  r"(?:text|sentence|Russian)\b|\bthe speaker (?:said|says|is)\b|\b(?:translator'?s? )?note:"
+                  r"|^\s*(?:translation|translated text|перевод)\s*:")
+QUOTES = '"“”«»„'
+# A translation is at most about this many words for each of its sentence's.
+MOST_WORDS_EACH = 1.8
+# Made again, it may be no longer than this many tokens for each of the
+# sentence's, and a few more.
+RETRY_TOKENS_EACH = 1.4
+
+
+def quoted_words(text):
+    """The words inside quotation marks in `text`."""
+    return sum(len(part.split()) for part in re.findall(r'["“«„]([^"”»“]*)["”»“]?', text))
+
+
+def wrong(text, source):
+    """Why `text` isn't only the translation of `source`, or None."""
+    if NOTE.search(text):
+        return "a note"
+    if len(text.split()) > MOST_WORDS_EACH * len(source.split()) + 4:
+        return "too long"
+    if not any(mark in source for mark in QUOTES) and quoted_words(text) > 6:
+        return "a quotation"
+    return None
+
 
 class Engine:
     NAME = "Qwen4"
@@ -55,6 +89,10 @@ class Engine:
         # The conversation the cache holds: (its name, source, target).
         self.conversation = None
         self.end = None
+        # Tokens with a quotation mark, and with a line break: not allowed
+        # when a reply is made again.
+        self.quote_tokens = None
+        self.break_tokens = None
 
     def load(self, header, audio, reply, check):
         """Reports each step as it begins: the ids are the package's
@@ -74,6 +112,9 @@ class Engine:
         # From Hugging Face's cache, downloaded at setup; offline now.
         self.model, self.tokenizer = mlx_lm.load(header.get("text"))
         self.end = self.tokenizer.encode("<|im_end|>", add_special_tokens=False)[0]
+        texts = self.tokenizer._tokenizer.batch_decode([[token] for token in range(len(self.tokenizer._tokenizer))])
+        self.quote_tokens = mx.array([t for t, text in enumerate(texts) if any(m in text for m in QUOTES)])
+        self.break_tokens = mx.array([t for t, text in enumerate(texts) if "\n" in text])
         step("warmup")
         self.generate("Добрый день.", "ru", "en", None, lambda piece: None, lambda: None)
         self.conversation = None
@@ -97,8 +138,8 @@ class Engine:
     def generate(self, text, source, target, context, piece, check):
         """Translates `text` from `source` into `target` (their tags), as the
         next message of the conversation `context` (none: a new one, kept for
-        nothing), giving each piece of the translation as it is decoded;
-        `check` raises once the app cancels, which stops generating."""
+        nothing), giving it whole once it is checked; `check` raises once the
+        app cancels, and the reply is still finished, unseen."""
         import mlx.core as mx
         from mlx_lm.models.cache import make_prompt_cache
 
@@ -117,41 +158,59 @@ class Engine:
         for start in range(0, len(ids), CHUNK):
             logits = self.model(mx.array([ids[start:start + CHUNK]]), cache=self.cache)
             mx.eval(logits)
-        tokens = []
-        shown = ""
-
-        def show(line):
-            nonlocal shown
-            if len(line) > len(shown) and line.startswith(shown):
-                piece(line[len(shown):])
-                shown = line
-
-        line = ""
         # Cancelled, the reply is still finished, unseen, and then the
         # cancel goes on: half a reply in the conversation and the model
         # answered the next message with the rest of it.
         cancelled = None
-        while len(tokens) < MOST_TOKENS:
-            if cancelled is None:
-                try:
-                    check()
-                except Exception as error:
-                    cancelled = error
-                    piece = lambda text: None
-            token = mx.argmax(logits[0, -1]).item()
+        try:
+            check()
+        except Exception as error:
+            cancelled = error
+        source_text = text
+        before = rewind.take(self.cache)
+        text, kept = self.reply(logits)
+        why = wrong(text, source_text) if cancelled is None else None
+        if why:
+            print(f"made again ({why}): {text}", file=sys.stderr, flush=True)
+            rewind.put(before)
+            banned = [self.break_tokens]
+            if not any(mark in source_text for mark in QUOTES):
+                banned.append(self.quote_tokens)
+            most = int(RETRY_TOKENS_EACH * len(self.tokenizer.encode(source_text, add_special_tokens=False))) + 8
+            text, kept = self.reply(logits, banned=mx.concatenate(banned), most=most)
+            note = NOTE.search(text)
+            if note:
+                text = text[:note.start()].rstrip(" ,;:—–-")
+                kept = False
+        if not kept:
+            # The conversation keeps the translation as sent, nothing after it.
+            rewind.put(before)
+            self.model(mx.array([self.tokenizer.encode(text, add_special_tokens=False)]), cache=self.cache)
+        if text and cancelled is None:
+            piece(text)
+        if cancelled is not None:
+            raise cancelled
+
+    def reply(self, logits, banned=None, most=MOST_TOKENS):
+        """The model's reply from `logits` on, greedy, without the tokens
+        `banned`: its first line, without a label; and whether the
+        conversation's cache holds just that (not when a label or a line
+        after it was cut off)."""
+        import mlx.core as mx
+
+        tokens = []
+        while len(tokens) < most:
+            scores = logits[0, -1]
+            if banned is not None:
+                scores[banned] = -float("inf")
+            token = mx.argmax(scores).item()
             if token == self.end:
                 break
             tokens.append(token)
-            written = self.tokenizer.decode(tokens).lstrip()
-            cut = "\n" in written
-            line = LABEL.sub("", written.split("\n", 1)[0]).rstrip()
-            # A label such as "Translation:" may be starting: held back until
-            # it is ruled out.
-            if cut:
+            if "\n" in self.tokenizer.decode(tokens).lstrip():
                 break
-            if len(line) >= 20:
-                show(line)
             logits = self.model(mx.array([[token]]), cache=self.cache)
-        show(line)
-        if cancelled is not None:
-            raise cancelled
+        written = self.tokenizer.decode(tokens).lstrip()
+        line = written.split("\n", 1)[0].rstrip()
+        text = LABEL.sub("", line)
+        return text, text == written.rstrip()

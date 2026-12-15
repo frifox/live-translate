@@ -144,5 +144,64 @@ final class NamedFilesTests: XCTestCase {
         XCTAssertEqual(store.files(q8).count, 1, "removing Q4 left Q8 alone")
         XCTAssertTrue(FileManager.default.fileExists(atPath: repo.path))
     }
-}
 
+    /// A fake repository: each blob's bytes, and the files linked to it.
+    private func repository(_ store: EngineStore, _ weights: EnginePackage.Weights,
+                            _ blobs: [(name: String, bytes: Int, files: [String])]) throws -> URL {
+        let repo = store.folder(weights)
+        let snapshot = repo.appendingPathComponent("snapshots/\(try XCTUnwrap(weights.revision))")
+        try FileManager.default.createDirectory(at: repo.appendingPathComponent("blobs"), withIntermediateDirectories: true)
+        for blob in blobs {
+            try Data(count: blob.bytes).write(to: repo.appendingPathComponent("blobs/\(blob.name)"))
+            for file in blob.files {
+                let link = snapshot.appendingPathComponent(file)
+                try FileManager.default.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+                // Relative, as Hugging Face makes them.
+                try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "../../../blobs/\(blob.name)")
+            }
+        }
+        return repo
+    }
+
+    func testRemovingKeepsAPartAnotherQuantizationShares() throws {
+        let hub = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: hub) }
+        let store = EngineStore(root: hub.appendingPathComponent("app"), hub: hub)
+        let package = EngineCatalog.qwen4GGUF
+        let xl = try XCTUnwrap(package.weights("ud-q4_k_xl")), m = try XCTUnwrap(package.weights("ud-q4_k_m"))
+        let repo = try repository(store, xl, [
+            ("xl", 300, ["UD-Q4_K_XL/XL-00001-of-00002.gguf"]),
+            ("m", 200, ["UD-Q4_K_M/M-00001-of-00002.gguf"]),
+            ("shared", 100, ["UD-Q4_K_XL/XL-00002-of-00002.gguf", "UD-Q4_K_M/M-00002-of-00002.gguf"]),
+        ])
+        let blobs = { try FileManager.default.contentsOfDirectory(atPath: repo.appendingPathComponent("blobs").path).sorted() }
+        try store.remove(package, engine: false, weights: [xl])
+        XCTAssertTrue(store.has(m))
+        XCTAssertEqual(try blobs(), ["m", "shared"])
+        try store.remove(package, engine: false, weights: [m])
+        XCTAssertEqual(try blobs(), [])
+    }
+
+    func testProgressCountsOnlyWhatIsBeingDownloaded() throws {
+        let hub = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: hub) }
+        let store = EngineStore(root: hub.appendingPathComponent("app"), hub: hub)
+        let q6 = try XCTUnwrap(EngineCatalog.qwen4GGUF.weights("ud-q6_k_xl"))
+        // Another quantization is there, and a stopped download's leftover.
+        let repo = try repository(store, q6, [
+            ("q4", 900_000, ["UD-Q4_K_XL/XL-00001-of-00001.gguf"]),
+            ("old.1.incomplete", 500_000, []),
+        ])
+        let leftovers = Set(store.unfinished(q6).keys)
+        XCTAssertEqual(leftovers, ["old.1.incomplete"])
+        XCTAssertEqual(store.arrived(q6, leftovers: leftovers), 0)
+        let arriving = repo.appendingPathComponent("blobs/new.2.incomplete")
+        try Data(count: 100_000).write(to: arriving)
+        let have = store.arrived(q6, leftovers: leftovers)
+        XCTAssertTrue((100_000..<200_000).contains(have), "\(have)")
+        // Whole, and linked: still counted, once.
+        try FileManager.default.removeItem(at: arriving)
+        _ = try repository(store, q6, [("new", 100_000, ["UD-Q6_K_XL/Q6-00001-of-00002.gguf"])])
+        XCTAssertEqual(store.arrived(q6, leftovers: leftovers), have)
+    }
+}

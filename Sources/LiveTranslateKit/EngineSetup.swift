@@ -157,7 +157,7 @@ public struct EngineSetup: Sendable {
                            environment: [:], step: .packages, output: output)
     }
 
-    /// The worker downloads the weights; their folder's size tells how far.
+    /// The worker downloads the weights; their size on disk tells how far.
     private func fetch(_ package: EnginePackage, _ weights: EnginePackage.Weights,
                        progress: @escaping @Sendable (Progress) -> Void,
                        output: @escaping @Sendable (String) -> Void) async throws {
@@ -166,8 +166,10 @@ public struct EngineSetup: Sendable {
                                   name: "setup.\(package.id)")
         worker.output = output
         defer { worker.stop() }
-        let watch = Self.watch([store.folder(weights)], total: max(weights.bytes, 1), step: .weights,
-                               progress: progress)
+        let leftovers = Set(store.unfinished(weights).keys)
+        let watch = Self.watch(total: max(weights.bytes, 1), step: .weights, progress: progress) { [store] in
+            store.arrived(weights, leftovers: leftovers)
+        }
         defer { watch.cancel() }
         do {
             for try await _ in worker.request(.fetch, text: weights.locator) {}
@@ -181,14 +183,21 @@ public struct EngineSetup: Sendable {
 
     private static func bytes(_ count: Int64) -> String { ByteCountFormatter.string(fromByteCount: count, countStyle: .file) }
 
-    /// Reports how much has arrived in `folders`, and how fast, every half
+    /// `watch` for all that is in `folders`.
+    static func watch(_ folders: [URL], total: Int64?, step: Step,
+                      progress: @escaping @Sendable (Progress) -> Void) -> Task<Void, Never> {
+        watch(total: total, step: step, progress: progress) {
+            folders.reduce(Int64(0)) { $0 + EngineStore.size(of: $1) }
+        }
+    }
+
+    /// Reports how much has arrived, by `size`, and how fast, every half
     /// second until cancelled: "230 MB of 476 MB · 12.3 MB/s" with a known
     /// total (and the fraction), "45 MB downloaded · 8.1 MB/s" without one,
     /// nothing while nothing arrives (already there).
-    static func watch(_ folders: [URL], total: Int64?, step: Step,
-                      progress: @escaping @Sendable (Progress) -> Void) -> Task<Void, Never> {
+    static func watch(total: Int64?, step: Step, progress: @escaping @Sendable (Progress) -> Void,
+                      size: @escaping @Sendable () -> Int64) -> Task<Void, Never> {
         Task.detached {
-            let size = { folders.reduce(Int64(0)) { $0 + EngineStore.size(of: $1) } }
             let baseline = size()
             var rate = TransferRate()
             while !Task.isCancelled {

@@ -599,16 +599,56 @@ public struct EngineStore: Sendable {
     /// other apps may share.
     public func remove(_ package: EnginePackage, engine: Bool = true, weights: [EnginePackage.Weights] = []) throws {
         // Weights that name their files share their repository with others:
-        // only their files go, each link and the blob it points to.
-        for file in weights.flatMap(files) {
-            let blob = file.resolvingSymlinksInPath()
-            if blob != file { try? FileManager.default.removeItem(at: blob) }
-            try FileManager.default.removeItem(at: file)
+        // only their links go, then each blob nothing else there links to
+        // (quantizations can have a part in common, kept once).
+        for weights in weights where !weights.files.isEmpty {
+            var blobs: Set<String> = []
+            for file in files(weights) {
+                if let blob = Self.target(file) { blobs.insert(blob) }
+                try FileManager.default.removeItem(at: file)
+            }
+            blobs.subtract(linked(folder(weights)))
+            for blob in blobs { try? FileManager.default.removeItem(atPath: blob) }
         }
         let folders = (engine ? [folder(package)] : []) + weights.filter(\.files.isEmpty).map(folder)
         for folder in folders where FileManager.default.fileExists(atPath: folder.path) {
             try FileManager.default.removeItem(at: folder)
         }
+    }
+
+    /// The blob a snapshot's link points to; nil for a plain file.
+    private static func target(_ link: URL) -> String? {
+        guard let path = try? FileManager.default.destinationOfSymbolicLink(atPath: link.path) else { return nil }
+        return URL(fileURLWithPath: path, relativeTo: link.deletingLastPathComponent()).standardizedFileURL.path
+    }
+
+    /// The blobs any of a repository's snapshots links to.
+    private func linked(_ repository: URL) -> Set<String> {
+        let snapshots = repository.appendingPathComponent("snapshots")
+        guard let items = FileManager.default.enumerator(atPath: snapshots.path) else { return [] }
+        return Set(items.compactMap { ($0 as? String).flatMap { Self.target(snapshots.appendingPathComponent($0)) } })
+    }
+
+    /// The repository's unfinished files and their bytes on disk: those
+    /// arriving, and any a stopped download left behind (never resumed).
+    func unfinished(_ weights: EnginePackage.Weights) -> [String: Int64] {
+        let blobs = folder(weights).appendingPathComponent("blobs")
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: blobs.path)) ?? []
+        return names.filter { $0.hasSuffix(".incomplete") }.reduce(into: [:]) { sizes, name in
+            sizes[name] = Int64((try? blobs.appendingPathComponent(name)
+                .resourceValues(forKeys: [.totalFileAllocatedSizeKey]))?.totalFileAllocatedSize ?? 0)
+        }
+    }
+
+    /// How much of `weights` a download has brought: their own files, and
+    /// what is arriving. Not the repository's other weights, nor the files in
+    /// `leftovers`, unfinished before the download began.
+    func arrived(_ weights: EnginePackage.Weights, leftovers: Set<String>) -> Int64 {
+        let unfinished = unfinished(weights)
+        guard weights.files.isEmpty else {
+            return size(weights) + unfinished.filter { !leftovers.contains($0.key) }.values.reduce(0, +)
+        }
+        return size(weights) - unfinished.filter { leftovers.contains($0.key) }.values.reduce(0, +)
     }
 
     /// Bytes on disk under `url`.

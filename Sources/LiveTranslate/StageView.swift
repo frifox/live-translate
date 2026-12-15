@@ -794,7 +794,8 @@ private struct PackageCard: View {
 }
 
 /// One set of the engine's weights, in a line: its size on disk (or to
-/// download); Install, or Select and Uninstall.
+/// download), and Install or Uninstall; at its left edge, whether it is the one
+/// the engine loads.
 private struct WeightsRow: View {
     @Environment(Session.self) private var session
     @State private var removing = false
@@ -807,10 +808,27 @@ private struct WeightsRow: View {
         let selected = has && engines.weights(package) == weights
         let installing = engines.installing[package.id] == weights.id
         let busy = engines.activity(package)?.running == true
+        let selectable = has && !selected && engines.canSelect(package)
+        let hint = !has ? "Install it to use it" : selected ? "\(package.name) loads \(weights.name)"
+            : selectable ? "Load \(weights.name) from now on" : "Stop the stage to switch"
         HStack(spacing: 12) {
-            // Its name and what sets it apart; its size, beside the buttons.
+            // The one the engine loads, and its name, a click on either
+            // choosing it; what sets it apart; its size, beside its button.
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(weights.name).fontWeight(.medium).lineLimit(1).fixedSize()
+                Button { if selectable { engines.select(weights, of: package) } } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                            .foregroundStyle(selected ? AnyShapeStyle(Color.appGreen) : AnyShapeStyle(.secondary))
+                            .opacity(has ? 1 : 0.35)
+                        Text(weights.name).fontWeight(.medium).lineLimit(1).fixedSize()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .handCursor(enabled: selectable)
+                .help(hint)
+                .accessibilityLabel("Use \(weights.name)")
+                .accessibilityAddTraits(selected ? .isSelected : [])
                 Text(weights.detail).font(.callout).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.tail)
                     .help(weights.detail)
@@ -825,18 +843,6 @@ private struct WeightsRow: View {
                 .help(has ? "On this Mac, in Hugging Face's cache" : "To download on Install")
             HStack(spacing: 8) {
                 if has {
-                    if selected {
-                        Button("Selected") {}
-                            .glassButton()
-                            .disabled(true)
-                            .help("\(package.name) loads \(weights.name)")
-                    } else {
-                        Button("Select") { engines.select(weights, of: package) }
-                            .glassButton(prominent: true)
-                            .disabled(!engines.canSelect(package))
-                            .help(engines.canSelect(package) ? "Load \(weights.name) from now on"
-                                  : "Stop the stage to switch")
-                    }
                     Button("Uninstall", role: .destructive) { removing = true }
                         .glassButton()
                         .disabled(busy || (engines.isLoaded(package, weights) && engines.status(package) == .inUse))
@@ -852,7 +858,8 @@ private struct WeightsRow: View {
                               + (engines.isInstalled(package) == .yes ? "" : ", after Python and the engine"))
                 }
             }
-            .fixedSize()
+            // As wide as Uninstall, so every row's size lines up.
+            .frame(width: 77, alignment: .trailing)
         }
         .padding(.vertical, 6)
         .confirmationDialog("Uninstall \(package.name) \(weights.name)?", isPresented: $removing) {

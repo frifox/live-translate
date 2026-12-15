@@ -1,5 +1,5 @@
-"""What both Qwen4 engines share (qwen4.py on MLX, qwen4_gguf.py on llama.cpp):
-the instructions, the conversation, and the check on each reply.
+"""The translating of Qwen4 (qwen4.py runs the model): the instructions, the
+conversation, and the check on each reply.
 
 A chat model, not a translator: it translates as the live interpreter of a
 church service, told so in its instructions. Each caption line is one message
@@ -43,7 +43,6 @@ BAPTIST_TERMS = """
 
 # A reply is about as long as its sentence; this stops a runaway one.
 MOST_TOKENS = 400
-CHUNK = 2048
 
 # The model talking to itself, not translating.
 NOTE = re.compile(r"(?i)\blet me\b|\bre-?read\b|\bwait,? no\b|(?:^|[.!?…]\s+)(?:wait|hmm|hold on)\b"

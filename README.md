@@ -43,8 +43,7 @@ The app comes with three default voices. In **Settings → Voice** you can add n
 | MADLAD-400 10B, 7B, 3B | Usually most accurate |
 | TranslateGemma 27B, 12B | Smaller download |
 | HY-MT1.5 7B (8-bit, 4-bit) | Smallest download |
-| Qwen4 35B-A3B (4-bit, 6-bit, 8-bit) | Translates each sentence with the whole sermon as context (who "she" is, which church terms were used). 4-bit needs about 34 GB of memory for itself, so a Mac with 64 GB; 6-bit about 48 GB; 8-bit about 62 GB, so a Mac with 96 GB. |
-| Qwen4 GGUF (unsloth, 1-bit to BF16) | The same model run by llama.cpp, with the same whole-sermon context: any of unsloth's 23 quantizations, from 21 GB (UD-IQ1_S) to 113 GB (BF16); UD-Q4_K_XL (36 GB) is the standard. |
+| Qwen4 35B-A3B (unsloth GGUF, 1-bit to BF16) | Translates each sentence with the whole sermon as context (who "she" is, which church terms were used). 23 quantizations, from 21 GB (UD-IQ1_S) to 113 GB (BF16); UD-Q4_K_XL (36 GB) is the standard, needs about 39 GB of memory for itself, so a Mac with 64 GB. |
 
 ### Voice
 | Model | Notes |

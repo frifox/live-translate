@@ -49,20 +49,19 @@ private final class Pieces: @unchecked Sendable {
 
 struct TranslationTests {
     @Test func pinnedWeightsNameTheirRevisionAndFiles() throws {
-        let weights = try #require(EngineCatalog.qwen4GGUF.standardWeights)
+        let weights = try #require(EngineCatalog.qwen4.standardWeights)
         #expect(weights.locator == "unsloth/Qwen4-35B-A3B-GGUF@3260a77d6f04ad2a5b227b1915b6a1d148140fad"
             + "#UD-Q4_K_XL/*.gguf")
-        #expect(EngineCatalog.qwen4GGUF.weights.count == 23)
-        #expect(Set(EngineCatalog.qwen4GGUF.weights.map(\.id)).count == 23)
-        #expect(EngineCatalog.qwen4.standardWeights?.locator == "mlx-community/Qwen4-35B-A3B-4bit-text")
-        #expect(EngineCatalog.qwen4GGUF.runtime?.program?.url.scheme == "https")
+        #expect(EngineCatalog.qwen4.weights.count == 23)
+        #expect(Set(EngineCatalog.qwen4.weights.map(\.id)).count == 23)
+        #expect(EngineCatalog.translateGemma.weights("12b-4bit")?.locator == "mlx-community/translategemma-12b-it-4bit")
+        #expect(EngineCatalog.named("qwen4-35b-a3b-gguf") == EngineCatalog.qwen4, "installed under this id")
+        #expect(EngineCatalog.qwen4.runtime?.program?.url.scheme == "https")
     }
 
     @Test func qwen4KeepsItsConversationAndHasItsPatches() async throws {
-        for package in [EngineCatalog.qwen4, EngineCatalog.qwen4GGUF] {
-            let ids = Set(Patches.of(package).map(\.id))
-            #expect(ids == ["translation.glossary", "translation.repetition", "translation.memory"])
-        }
+        let ids = Set(Patches.of(EngineCatalog.qwen4).map(\.id))
+        #expect(ids == ["translation.glossary", "translation.repetition", "translation.memory"])
         #expect(Patches.named("translation.memory")?.standard == true)
         let engine = EchoTranslator()
         var adapter = TranslationAdapter(engine: engine, conversation: "A")

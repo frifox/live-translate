@@ -120,7 +120,7 @@ final class NamedFilesTests: XCTestCase {
         let hub = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: hub) }
         let store = EngineStore(root: hub.appendingPathComponent("app"), hub: hub)
-        let package = EngineCatalog.qwen4GGUF
+        let package = EngineCatalog.qwen4
         let q4 = try XCTUnwrap(package.weights("ud-q4_k_xl")), q8 = try XCTUnwrap(package.weights("q8_0"))
         let repo = store.folder(q4), snapshot = repo.appendingPathComponent("snapshots/\(try XCTUnwrap(q4.revision))")
         // Q4 whole (both parts), Q8 only its first part.
@@ -167,7 +167,7 @@ final class NamedFilesTests: XCTestCase {
         let hub = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: hub) }
         let store = EngineStore(root: hub.appendingPathComponent("app"), hub: hub)
-        let package = EngineCatalog.qwen4GGUF
+        let package = EngineCatalog.qwen4
         let xl = try XCTUnwrap(package.weights("ud-q4_k_xl")), m = try XCTUnwrap(package.weights("ud-q4_k_m"))
         let repo = try repository(store, xl, [
             ("xl", 300, ["UD-Q4_K_XL/XL-00001-of-00002.gguf"]),
@@ -186,7 +186,7 @@ final class NamedFilesTests: XCTestCase {
         let hub = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: hub) }
         let store = EngineStore(root: hub.appendingPathComponent("app"), hub: hub)
-        let q6 = try XCTUnwrap(EngineCatalog.qwen4GGUF.weights("ud-q6_k_xl"))
+        let q6 = try XCTUnwrap(EngineCatalog.qwen4.weights("ud-q6_k_xl"))
         // Another quantization is there, and a stopped download's leftover.
         let repo = try repository(store, q6, [
             ("q4", 900_000, ["UD-Q4_K_XL/XL-00001-of-00001.gguf"]),
@@ -214,7 +214,7 @@ final class NamedFilesTests: XCTestCase {
         let hub = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: hub) }
         let store = EngineStore(root: hub.appendingPathComponent("app"), hub: hub)
-        let package = EngineCatalog.qwen4GGUF
+        let package = EngineCatalog.qwen4
         let xl = try XCTUnwrap(package.weights("ud-q4_k_xl")), m = try XCTUnwrap(package.weights("ud-q4_k_m"))
         _ = try repository(store, xl, [
             ("xl", 300_000, ["UD-Q4_K_XL/XL-00001-of-00002.gguf"]),
@@ -229,7 +229,7 @@ final class NamedFilesTests: XCTestCase {
         let hub = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: hub) }
         let store = EngineStore(root: hub.appendingPathComponent("app"), hub: hub)
-        let gguf = EngineCatalog.qwen4GGUF, mlx = EngineCatalog.qwen4
+        let gguf = EngineCatalog.qwen4, mlx = EngineCatalog.translateGemma
         let q4 = try XCTUnwrap(gguf.weights("ud-q4_k_xl")), whole = try XCTUnwrap(mlx.weights.first)
         let repo = try repository(store, q4, [("a", 300, ["UD-Q4_K_XL/XL-00001-of-00001.gguf"])])
         let other = hub.appendingPathComponent("models--someone--else/snapshots/1")
@@ -252,7 +252,7 @@ final class NamedFilesTests: XCTestCase {
         let hub = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: hub) }
         let store = EngineStore(root: hub.appendingPathComponent("app"), hub: hub)
-        let mlx = EngineCatalog.qwen4
+        let mlx = EngineCatalog.translateGemma
         let one = try XCTUnwrap(mlx.weights.first), two = try XCTUnwrap(mlx.weights.dropFirst().first)
         let blobs = hub.appendingPathComponent("blobs")
         // "shared": both use it. "own": only the first. "unlisted": no list of its users.
@@ -288,7 +288,7 @@ final class NamedFilesTests: XCTestCase {
         let hub = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: hub) }
         let store = EngineStore(root: hub.appendingPathComponent("app"), hub: hub)
-        let mlx = EngineCatalog.qwen4, whole = try XCTUnwrap(mlx.weights.first)
+        let mlx = EngineCatalog.translateGemma, whole = try XCTUnwrap(mlx.weights.first)
         let name = String(repeating: "a", count: 64), file = hub.appendingPathComponent("blobs/aa/\(name)")
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(count: 100_000).write(to: file)
@@ -301,7 +301,7 @@ final class NamedFilesTests: XCTestCase {
     func testNothingGoesWhenTheCacheCannotBeRead() throws {
         let hub = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = EngineStore(root: hub.appendingPathComponent("app"), hub: hub)
-        let gguf = EngineCatalog.qwen4GGUF, q4 = try XCTUnwrap(gguf.weights("ud-q4_k_xl"))
+        let gguf = EngineCatalog.qwen4, q4 = try XCTUnwrap(gguf.weights("ud-q4_k_xl"))
         _ = try repository(store, q4, [("a", 300, ["UD-Q4_K_XL/XL-00001-of-00001.gguf"])])
         let locked = hub.appendingPathComponent("models--someone--else/snapshots")
         try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)

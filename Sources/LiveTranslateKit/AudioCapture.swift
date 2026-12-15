@@ -250,8 +250,9 @@ public final class AudioCapture: @unchecked Sendable {
 
     private func set<Value>(_ unit: AudioUnit, _ property: AudioUnitPropertyID, _ scope: AudioUnitScope,
                             _ element: AudioUnitElement, _ value: inout Value, _ step: String) throws {
-        try check(step, AudioUnitSetProperty(unit, property, scope, element, &value,
-                                             UInt32(MemoryLayout<Value>.size)))
+        try check(step, withUnsafeBytes(of: &value) {
+            AudioUnitSetProperty(unit, property, scope, element, $0.baseAddress, UInt32($0.count))
+        })
     }
 
     private static func convert(_ buffer: AVAudioPCMBuffer, with converter: AVAudioConverter,

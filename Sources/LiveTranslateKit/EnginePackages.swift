@@ -111,10 +111,6 @@ public struct EnginePackage: Identifiable, Hashable, Sendable {
         /// What loading it does, in order, as the worker reports it. Starting
         /// the worker comes first, for every package (`LoadStep.start`).
         public let loadSteps: [LoadStep]
-        /// Set while its packages install: what a package built from source
-        /// needs (mlx-lm, from a GitHub archive, can't read its version from
-        /// git).
-        public var buildEnvironment: [String: String] = [:]
         /// A program it runs, downloaded and unpacked into its folder when it
         /// is set up: llama.cpp's server, for GGUF models.
         public var program: Program? = nil
@@ -306,54 +302,19 @@ public enum EngineCatalog {
                                    .init("warmup", "Warming up")]),
         developer: false)
 
-    /// Qwen4-35B-A3B, mlx-community's text-only 4-bit conversion, as a live
-    /// interpreter: one conversation for the whole sermon, so each sentence
-    /// is translated with all that came before it (python/engines/qwen4.py).
-    /// Run by mlx-lm at the commit of its pull request for the model
-    /// (ml-explore/mlx-lm#2140), until a release has it. Memory measured on
-    /// MLX for 4-bit: 31.4 GB loaded, 33.5 GB at its peak after two hours of
-    /// sermon; 6- and 8-bit estimated from their
-    /// size, with the same 2 GB on top.
-    public static let qwen4 = EnginePackage(
-        id: "qwen4-35b-a3b", model: .translation, name: "Qwen4",
-        detail: "Translation with the whole sermon as context, on MLX", engine: .python, acceleration: .mlx,
-        setup: 1, license: "Apache-2.0", source: URL(string: "https://huggingface.co/Qwen/Qwen4-35B-A3B"),
-        weights: [.init("35b-a3b-4bit", "35B-A3B 4-bit", detail: "35 billion parameters, 3 billion at work a word, 4-bit",
-                        parameters: "35B", precision: "4-bit",
-                        repository: "mlx-community/Qwen4-35B-A3B-4bit-text", bytes: 31_285_901_954,
-                        memoryBytes: 33_500_000_000, standard: true),
-                  .init("35b-a3b-6bit", "35B-A3B 6-bit", detail: "6-bit: closer to the original, half again the memory",
-                        parameters: "35B", precision: "6-bit",
-                        repository: "mlx-community/Qwen4-35B-A3B-6bit-text", bytes: 45_159_730_093,
-                        memoryBytes: 47_500_000_000),
-                  // Converted by mlx-vlm, with the vision tower, which mlx-lm
-                  // leaves out as it loads (and renames the rest).
-                  .init("35b-a3b-8bit", "35B-A3B 8-bit", detail: "8-bit: as accurate as the original, for a Mac with 96 GB",
-                        parameters: "35B", precision: "8-bit",
-                        repository: "mlx-community/Qwen4-35B-A3B-8bit", bytes: 59_903_904_523,
-                        memoryBytes: 61_500_000_000)],
-        runtime: .init(python: "3.12",
-                       requirements: ["mlx-lm @ https://github.com/ml-explore/mlx-lm/archive/"
-                                          + "7b35ab57159442082a64f0a8282ea61b4940cd17.tar.gz",
-                                      "mlx==0.32.5", "transformers==5.27.1"],
-                       worker: "qwen4",
-                       loadSteps: [.init("import", "Loading MLX"),
-                                   .init("weights", "Reading the model into memory"),
-                                   .init("warmup", "Warming up")],
-                       buildEnvironment: ["SETUPTOOLS_SCM_PRETEND_VERSION_FOR_MLX_LM": "0.32.3.dev27"]),
-        developer: false)
-
-    /// Qwen4-35B-A3B as a GGUF file, run by llama.cpp's server, downloaded
-    /// with it (python/engines/qwen4_gguf.py): the same conversation and
-    /// checks as on MLX. unsloth's quantizations, each a folder of its own
+    /// Qwen4-35B-A3B as a live interpreter: one conversation for the whole
+    /// sermon, so each sentence is translated with all that came before it
+    /// (python/engines/qwen4.py). A GGUF file, run by llama.cpp's server,
+    /// downloaded with it. Its id is from when an MLX conversion was
+    /// offered beside it. unsloth's quantizations, each a folder of its own
     /// in one repository, pinned to its revision. Memory: the file and 2.5 GB
     /// for the conversation, its n-gram table read from the file as needed.
-    public static let qwen4GGUF: EnginePackage = {
+    public static let qwen4: EnginePackage = {
         let repository = "unsloth/Qwen4-35B-A3B-GGUF"
         let revision = "3260a77d6f04ad2a5b227b1915b6a1d148140fad"
         return EnginePackage(
-            id: "qwen4-35b-a3b-gguf", model: .translation, name: "Qwen4 GGUF",
-            detail: "Translation with the whole sermon as context, GGUF on llama.cpp", engine: .python,
+            id: "qwen4-35b-a3b-gguf", model: .translation, name: "Qwen4",
+            detail: "Translation with the whole sermon as context, on llama.cpp", engine: .python,
             acceleration: .metal, setup: 1, license: "Apache-2.0",
             source: URL(string: "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF"),
             weights: [
@@ -427,7 +388,7 @@ public enum EngineCatalog {
                   repository: repository, bytes: 112_810_988_000, memoryBytes: 115_310_988_000,
                   revision: revision, files: ["BF16/*.gguf"]),
             ],
-            runtime: .init(python: "3.12", requirements: ["huggingface_hub==2.7.0"], worker: "qwen4_gguf",
+            runtime: .init(python: "3.12", requirements: ["huggingface_hub==2.7.0"], worker: "qwen4",
                            loadSteps: [.init("weights", "Reading the model into memory"),
                                        .init("warmup", "Warming up")],
                            program: .init(url: URL(string: "https://github.com/ggml-org/llama.cpp/releases/download/"
@@ -467,7 +428,7 @@ public enum EngineCatalog {
                        loadSteps: [.init("import", "Pretending to load"), .init("warmup", "Warming up")]),
         developer: true)
 
-    public static let all = [gigaamV4, parakeetV3, testWords, madlad, translateGemma, hyMT, qwen4, qwen4GGUF, qwen3TTS]
+    public static let all = [gigaamV4, parakeetV3, testWords, madlad, translateGemma, hyMT, qwen4, qwen3TTS]
 
     public static func of(_ model: Model) -> [EnginePackage] { all.filter { $0.model == model } }
 

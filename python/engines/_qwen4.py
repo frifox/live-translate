@@ -50,6 +50,14 @@ NOTE = re.compile(r"(?i)\blet me\b|\bre-?read\b|\bwait,? no\b|(?:^|[.!?…]\s+)(
                   r"|\bon second thought\b|\bI apologi[sz]e\b|\bas an AI\b|\b(?:the )?(?:original|source) "
                   r"(?:text|sentence|Russian)\b|\bthe speaker (?:said|says|is)\b|\b(?:translator'?s? )?note:"
                   r"|^\s*(?:translation|translated text|перевод)\s*:")
+# Of those, what the speaker may say: no note when the sentence (Russian,
+# Ukrainian) has it too. "You can reread this at home" was cut off at "reread".
+SAID = [
+    (re.compile(r"(?i)\bre-?read\b"),
+     re.compile(r"(?i)перечит|перечт|(?:ещ[её] раз|снова|заново)\s+(?:\w+\s+)?\w*чита|чита\w*\s+(?:\w+\s+)?(?:ещ[её] раз|снова|заново)")),
+    (re.compile(r"(?i)\blet me\b"), re.compile(r"(?i)\b(?:позволь|дозволь|разреши|дай)")),
+    (re.compile(r"(?i)\b(?:wait|hold on)\b"), re.compile(r"(?i)\b(?:подожд|погоди|постой|зачекай|почекай)")),
+]
 QUOTES = '"“”«»„'
 # A translation is at most about this many words for each of its sentence's.
 MOST_WORDS_EACH = 1.8
@@ -63,9 +71,19 @@ def quoted_words(text):
     return sum(len(part.split()) for part in re.findall(r'["“«„]([^"”»“]*)["”»“]?', text))
 
 
+def note(text, source):
+    """Where `text` turns to a note of the model's to itself, or None."""
+    for phrase, said in SAID:
+        if said.search(source):
+            # As long as it was: the place found is one in `text`.
+            text = phrase.sub(lambda found: "_" * len(found[0]), text)
+    found = NOTE.search(text)
+    return found.start() if found else None
+
+
 def wrong(text, source):
     """Why `text` isn't only the translation of `source`, or None."""
-    if NOTE.search(text):
+    if note(text, source) is not None:
         return "a note"
     if len(text.split()) > MOST_WORDS_EACH * len(source.split()) + 4:
         return "too long"
@@ -134,9 +152,9 @@ class Conversation:
             print(f"made again ({why}): {reply}", file=sys.stderr, flush=True)
             quotes = any(mark in text for mark in QUOTES)
             reply, kept = self.reply(quotes=quotes, most=int(RETRY_TOKENS_EACH * self.length(text)) + 8)
-            note = NOTE.search(reply)
-            if note:
-                reply = reply[:note.start()].rstrip(" ,;:—–-")
+            start = note(reply, text)
+            if start is not None:
+                reply = reply[:start].rstrip(" ,;:—–-")
                 kept = False
         self.keep(reply, kept)
         if reply and cancelled is None:

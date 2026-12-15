@@ -53,7 +53,8 @@ private struct ConsoleButton: View {
 }
 
 /// The popover: the enabled engines, the chosen one ticked, each with Load or
-/// Unload in place of its state when it has one; a way to the stage's Settings.
+/// Unload in place of its state when it has one; a gear at the top right opens
+/// the stage's Settings.
 private struct EngineList: View {
     @Environment(Session.self) private var session
     @Environment(Navigation.self) private var navigation
@@ -67,7 +68,19 @@ private struct EngineList: View {
         let chosen = engines.chosen(model)
         let switchable = engines.canChoose(model)
         VStack(alignment: .leading, spacing: 10) {
-            Text("\(stage.rawValue) engine").font(.headline)
+            HStack {
+                Text("\(stage.rawValue) engine").font(.headline)
+                Spacer()
+                Button { settings(.general) } label: {
+                    Image(systemName: "gearshape").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .handCursor()
+                .help("\(stage.rawValue) settings")
+                .accessibilityLabel("\(stage.rawValue) settings")
+            }
+            // In line with the rows' buttons.
+            .padding(.trailing, 8)
             let options = engines.enabled(model)
             if options.isEmpty {
                 Text(engines.packages(model).contains(where: \.available)
@@ -85,8 +98,6 @@ private struct EngineList: View {
             HStack {
                 Spacer()
                 ConsoleButton(stage: stage)
-                Button("Config") { settings(.general) }
-                    .glassButton()
             }
         }
         .padding(14)

@@ -474,7 +474,7 @@ final class EngineCenter {
             console.yield(line)
         }
         let python = store.python(package), environment = store.environment(package, offline: true)
-        let repository = weights?.repository ?? ""
+        let repository = weights?.locator ?? ""
         let engine: any WorkerEngine = switch package.model {
         case .translation:
             PythonTranslationEngine(python: python, script: tools.worker, engine: runtime.worker,

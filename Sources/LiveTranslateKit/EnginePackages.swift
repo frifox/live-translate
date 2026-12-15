@@ -64,9 +64,17 @@ public struct EnginePackage: Identifiable, Hashable, Sendable {
         public let memoryBytes: Int64
         /// Selected when none is installed yet.
         public let standard: Bool
+        /// The repository's commit to download, or nil for its latest.
+        public var revision: String? = nil
+        /// The files it takes from the repository (patterns), or none for all
+        /// of them: a GGUF repository has a file for every quantization.
+        public var files: [String] = []
 
         public init(_ id: String, _ name: String, detail: String, parameters: String, precision: String,
-                    repository: String, bytes: Int64, memoryBytes: Int64, standard: Bool = false) {
+                    repository: String, bytes: Int64, memoryBytes: Int64, standard: Bool = false,
+                    revision: String? = nil, files: [String] = []) {
+            self.revision = revision
+            self.files = files
             self.id = id
             self.name = name
             self.detail = detail
@@ -76,6 +84,13 @@ public struct EnginePackage: Identifiable, Hashable, Sendable {
             self.bytes = bytes
             self.memoryBytes = memoryBytes
             self.standard = standard
+        }
+
+        /// What the worker is given to download and load: the repository,
+        /// then "@" and the revision and "#" and the files, comma-separated,
+        /// when those are set ("owner/name@abc123#*Q8_0*.gguf").
+        public var locator: String {
+            repository + (revision.map { "@" + $0 } ?? "") + (files.isEmpty ? "" : "#" + files.joined(separator: ","))
         }
 
         /// "476 MB", "43 GB".
@@ -100,6 +115,20 @@ public struct EnginePackage: Identifiable, Hashable, Sendable {
         /// needs (mlx-lm, from a GitHub archive, can't read its version from
         /// git).
         public var buildEnvironment: [String: String] = [:]
+        /// A program it runs, downloaded and unpacked into its folder when it
+        /// is set up: llama.cpp's server, for GGUF models.
+        public var program: Program? = nil
+    }
+
+    /// A prebuilt program from a release archive, checked against its SHA-256.
+    public struct Program: Hashable, Sendable {
+        public let url: URL
+        public let sha256: String
+
+        public init(url: URL, sha256: String) {
+            self.url = url
+            self.sha256 = sha256
+        }
     }
 
     /// One step of loading, as the user sees it.
@@ -303,6 +332,30 @@ public enum EngineCatalog {
                        buildEnvironment: ["SETUPTOOLS_SCM_PRETEND_VERSION_FOR_MLX_LM": "0.32.3.dev27"]),
         developer: false)
 
+    /// Qwen4-35B-A3B as a GGUF file, run by llama.cpp's server, downloaded
+    /// with it (python/engines/qwen4_gguf.py): the same conversation and
+    /// checks as on MLX. For now AtomicChat's uncensored Q8_0, the build
+    /// already in this Mac's cache, pinned to its revision there so setting
+    /// it up downloads nothing new; unsloth's builds if it does well.
+    public static let qwen4GGUF = EnginePackage(
+        id: "qwen4-35b-a3b-gguf", model: .translation, name: "Qwen4 GGUF",
+        detail: "Translation with the whole sermon as context, GGUF on llama.cpp", engine: .python,
+        acceleration: .metal, setup: 1, license: "Apache-2.0",
+        source: URL(string: "https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF"),
+        weights: [.init("uncensored-q8_0", "Uncensored Q8_0", detail: "AtomicChat's uncensored build, 8-bit",
+                        parameters: "35B", precision: "8-bit",
+                        repository: "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF", bytes: 59_993_231_840,
+                        memoryBytes: 62_000_000_000, standard: true,
+                        revision: "220263cd4e7087d6f95292b1facd6445b2326a07",
+                        files: ["Qwen4-35B-A3B-Uncensored-Q8_0-*.gguf"])],
+        runtime: .init(python: "3.12", requirements: ["huggingface_hub==2.7.0"], worker: "qwen4_gguf",
+                       loadSteps: [.init("weights", "Reading the model into memory"),
+                                   .init("warmup", "Warming up")],
+                       program: .init(url: URL(string: "https://github.com/ggml-org/llama.cpp/releases/download/"
+                                                   + "b13304/llama-b13304-bin-macos-arm64.tar.gz")!,
+                                      sha256: "6c4d5ed3789979c6fc1849fea865f81e1bb3cc076eda7c2dfeb5b8a00e27f769")),
+        developer: false)
+
     /// Qwen's Base model converted to MLX, speaking in cloned voices, as the
     /// Python app ran it, on
     /// mlx-audio's release (the commit that app pinned won't install: uv
@@ -334,7 +387,7 @@ public enum EngineCatalog {
                        loadSteps: [.init("import", "Pretending to load"), .init("warmup", "Warming up")]),
         developer: true)
 
-    public static let all = [gigaamV4, parakeetV3, testWords, madlad, translateGemma, hyMT, qwen4, qwen3TTS]
+    public static let all = [gigaamV4, parakeetV3, testWords, madlad, translateGemma, hyMT, qwen4, qwen4GGUF, qwen3TTS]
 
     public static func of(_ model: Model) -> [EnginePackage] { all.filter { $0.model == model } }
 

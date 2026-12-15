@@ -125,14 +125,18 @@ class Worker:
                 write_frame({"id": request_id, "type": "error", "text": f"{type(error).__name__}: {error}"})
 
 
-def fetch(repository, ignore=None):
+def fetch(locator, ignore=None):
     """Downloads a package's weights into Hugging Face's cache (HF_HUB_CACHE,
     which the app set), shared with other apps; done at setup. Loading then
-    reads them offline. `ignore`: the engine's patterns of files it doesn't
+    reads them offline. `locator` may pin a revision and files
+    (engines/_hub.py); `ignore`: the engine's patterns of files it doesn't
     need."""
     from huggingface_hub import snapshot_download
 
-    snapshot_download(repository, ignore_patterns=ignore)
+    from engines import _hub
+
+    repository, revision, patterns = _hub.parse(locator)
+    snapshot_download(repository, revision=revision, allow_patterns=patterns, ignore_patterns=ignore)
 
 
 def engine_class(name: str):

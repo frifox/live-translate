@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Sets up an engine package from the app on a Mac with nothing installed: no
@@ -124,7 +125,36 @@ public struct EngineSetup: Sendable {
                                step: .packages, output: output)
         }
 
+        if let program = runtime.program {
+            try await unpack(program, into: folder, output: output)
+        }
+
         try store.markInstalled(package)
+    }
+
+    /// Downloads `program`'s archive, checks it, and unpacks it into `folder`.
+    private func unpack(_ program: EnginePackage.Program, into folder: URL,
+                        output: @escaping @Sendable (String) -> Void) async throws {
+        output("$ download \(program.url.absoluteString)")
+        let downloaded: URL
+        do {
+            let (file, response) = try await URLSession.shared.download(from: program.url)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                throw SetupError.failed(.packages, "\(program.url.lastPathComponent) wasn't found")
+            }
+            downloaded = file
+        } catch let error as SetupError {
+            throw error
+        } catch {
+            throw SetupError.failed(.packages, error.localizedDescription)
+        }
+        defer { try? FileManager.default.removeItem(at: downloaded) }
+        let digest = SHA256.hash(data: try Data(contentsOf: downloaded)).map { String(format: "%02x", $0) }.joined()
+        guard digest == program.sha256 else {
+            throw SetupError.failed(.packages, "\(program.url.lastPathComponent) isn't the file expected")
+        }
+        try await Self.run(URL(fileURLWithPath: "/usr/bin/tar"), ["-xzf", downloaded.path, "-C", folder.path],
+                           environment: [:], step: .packages, output: output)
     }
 
     /// The worker downloads the weights; their folder's size tells how far.
@@ -140,7 +170,7 @@ public struct EngineSetup: Sendable {
                                progress: progress)
         defer { watch.cancel() }
         do {
-            for try await _ in worker.request(.fetch, text: weights.repository) {}
+            for try await _ in worker.request(.fetch, text: weights.locator) {}
         } catch is CancellationError {
             throw CancellationError()
         } catch {

@@ -48,9 +48,19 @@ private final class Pieces: @unchecked Sendable {
 }
 
 struct TranslationTests {
+    @Test func pinnedWeightsNameTheirRevisionAndFiles() throws {
+        let weights = try #require(EngineCatalog.qwen4GGUF.standardWeights)
+        #expect(weights.locator == "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF@220263cd4e7087d6f95292b1facd6445b2326a07"
+            + "#Qwen4-35B-A3B-Uncensored-Q8_0-*.gguf")
+        #expect(EngineCatalog.qwen4.standardWeights?.locator == "mlx-community/Qwen4-35B-A3B-4bit-text")
+        #expect(EngineCatalog.qwen4GGUF.runtime?.program?.url.scheme == "https")
+    }
+
     @Test func qwen4KeepsItsConversationAndHasItsPatches() async throws {
-        let ids = Set(Patches.of(EngineCatalog.qwen4).map(\.id))
-        #expect(ids == ["translation.glossary", "translation.repetition", "translation.memory"])
+        for package in [EngineCatalog.qwen4, EngineCatalog.qwen4GGUF] {
+            let ids = Set(Patches.of(package).map(\.id))
+            #expect(ids == ["translation.glossary", "translation.repetition", "translation.memory"])
+        }
         #expect(Patches.named("translation.memory")?.standard == true)
         let engine = EchoTranslator()
         var adapter = TranslationAdapter(engine: engine, conversation: "A")

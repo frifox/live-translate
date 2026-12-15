@@ -341,7 +341,7 @@ final class EngineCenter {
     func keeps(_ weights: EnginePackage.Weights, removing others: [EnginePackage.Weights] = []) -> String? {
         let kept = store.kept(weights, removing: others)
         guard kept >= 1_000_000 else { return nil }
-        return "\(ByteCountFormatter.string(fromByteCount: kept, countStyle: .file)) of it is shared with other models, or in Hugging Face's shared store, and stays."
+        return "\(ByteCountFormatter.string(fromByteCount: kept, countStyle: .file)) of it is shared with other models, and stays."
     }
 
     // MARK: Setup

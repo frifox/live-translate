@@ -598,19 +598,23 @@ public struct EngineStore: Sendable {
     public enum RemovalError: LocalizedError {
         case unreadable(String)
         case needed(String)
+        case busy
 
         public var errorDescription: String? {
             switch self {
             case .unreadable(let path):
                 "nothing was deleted, as what else uses its files can't be checked (\(path) can't be read)"
             case .needed(let name): "nothing was deleted, as another model in Hugging Face's cache uses the files of \(name)"
+            case .busy: "a file it shared is in use by another download, and stays"
             }
         }
     }
 
     /// Deletes its environment and setup if `engine`, and `weights`: never a
     /// file that anything staying in the cache uses. What to delete is settled
-    /// before any of it goes, so a check that fails deletes nothing.
+    /// before any of it goes, so a check that fails deletes nothing. Files it
+    /// had in the store the cache's repositories share go once nothing else
+    /// links to them.
     public func remove(_ package: EnginePackage, engine: Bool = true, weights: [EnginePackage.Weights] = []) throws {
         let going = try going(weights)
         let folders = engine ? [folder(package).path] : []
@@ -618,11 +622,45 @@ public struct EngineStore: Sendable {
         where (try? FileManager.default.attributesOfItem(atPath: path)) != nil {
             try FileManager.default.removeItem(atPath: path)
         }
+        for path in going.stored { try sweep(path) }
+    }
+
+    /// The files Hugging Face's repositories share: blobs/<2 digits>/<hash>,
+    /// each with a list of what uses it (.refs) and a lock (.lock), in a
+    /// folder it marks as its own (huggingface_hub's utils/_shared_blobs.py).
+    private var sharedStore: String { Self.place(hub.appendingPathComponent("blobs")) }
+
+    /// Whether `path` is a file of the shared store, laid out as this app knows it.
+    private func isStored(_ path: String) -> Bool {
+        guard path.hasPrefix(sharedStore + "/"),
+              path.dropFirst(sharedStore.count + 1).range(of: #"^([0-9a-f]{2})/\1[0-9a-f]{62}$"#, options: .regularExpression) != nil,
+              (try? String(contentsOfFile: sharedStore + "/.huggingface-shared-blobs", encoding: .utf8)) == "1\n",
+              FileManager.default.isReadableFile(atPath: path + ".refs") else { return false }
+        return (try? FileManager.default.attributesOfItem(atPath: path))?[.type] as? FileAttributeType == .typeRegular
+    }
+
+    /// Deletes a file of the shared store if no link in the cache points to
+    /// it, looking again under Hugging Face's own lock: a download may have
+    /// linked to it since.
+    private func sweep(_ path: String) throws {
+        guard isStored(path) else { return }
+        let lock = open(path + ".lock", O_WRONLY | O_CREAT | O_NOFOLLOW, 0o666)
+        guard lock >= 0 else { throw RemovalError.busy }
+        defer { close(lock) }
+        var tries = 0
+        while flock(lock, LOCK_EX | LOCK_NB) != 0 {
+            tries += 1
+            guard tries < 20 else { throw RemovalError.busy }
+            usleep(50_000)
+        }
+        defer { flock(lock, LOCK_UN) }
+        guard try !links().values.contains(path) else { return }
+        try FileManager.default.removeItem(atPath: path)
+        try? FileManager.default.removeItem(atPath: path + ".refs")
     }
 
     /// How many of the bytes of `weights` stay on disk when it is removed
-    /// along with `others`: files another model uses, and those in the store
-    /// the cache's repositories share, which only Hugging Face's tools clear.
+    /// along with `others`: files another model uses.
     public func kept(_ weights: EnginePackage.Weights, removing others: [EnginePackage.Weights] = []) -> Int64 {
         let all = size(weights)
         guard let going = try? going(others.contains(weights) ? others : others + [weights]) else { return all }
@@ -637,20 +675,25 @@ public struct EngineStore: Sendable {
         let freed = Set(own).filter { blob in
             going.blobs.contains(blob) || going.folders.contains { blob.hasPrefix($0 + "/") }
         }
-        // A link to the shared store frees nothing: the file itself stays.
-        return max(0, all - freed.reduce(0) { total, blob in
-            let values = try? URL(fileURLWithPath: blob)
-                .resourceValues(forKeys: [.isSymbolicLinkKey, .totalFileAllocatedSizeKey])
-            return total + (values?.isSymbolicLink == true ? 0 : Int64(values?.totalFileAllocatedSize ?? 0))
+        // A blob that links to the shared store frees the file there, if it goes.
+        let files = Set(freed.compactMap { blob -> String? in
+            guard let stored = Self.target(URL(fileURLWithPath: blob)) else { return blob }
+            return going.stored.contains(stored) ? stored : nil
+        })
+        return max(0, all - files.reduce(0) { total, file in
+            total + Int64((try? URL(fileURLWithPath: file)
+                .resourceValues(forKeys: [.totalFileAllocatedSizeKey]))?.totalFileAllocatedSize ?? 0)
         })
     }
 
     /// What removing `weights` deletes. Weights with a repository to
     /// themselves: its folder. Weights that name their files: those links,
     /// and each blob no other link in the cache points to (quantizations can
-    /// have a part in common, kept once).
-    private func going(_ weights: [EnginePackage.Weights]) throws -> (links: [String], blobs: [String], folders: [String]) {
-        guard !weights.isEmpty, FileManager.default.fileExists(atPath: hub.path) else { return ([], [], []) }
+    /// have a part in common, kept once). And what only those used in the
+    /// shared store.
+    private func going(_ weights: [EnginePackage.Weights]) throws
+        -> (links: [String], blobs: [String], folders: [String], stored: [String]) {
+        guard !weights.isEmpty, FileManager.default.fileExists(atPath: hub.path) else { return ([], [], [], []) }
         let all = try links()
         let folders = weights.filter(\.files.isEmpty).map { Self.place(folder($0)) }
         let named = weights.filter { !$0.files.isEmpty }
@@ -668,7 +711,11 @@ public struct EngineStore: Sendable {
             if used { throw RemovalError.needed(weights.name) }
         }
         let blobs = Set(files.compactMap(Self.target)).subtracting(needed)
-        return (gone.sorted(), blobs.sorted(), folders)
+        let (leaving, staying) = all.reduce(into: (Set<String>(), Set<String>())) { targets, link in
+            if goes(link.key) || blobs.contains(link.key) { targets.0.insert(link.value) } else { targets.1.insert(link.value) }
+        }
+        let stored = leaving.subtracting(staying).filter(isStored)
+        return (gone.sorted(), blobs.sorted(), folders, stored.sorted())
     }
 
     /// Every link in the cache's repositories, and where it points: a

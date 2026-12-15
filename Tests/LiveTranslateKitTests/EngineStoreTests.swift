@@ -248,23 +248,54 @@ final class NamedFilesTests: XCTestCase {
         XCTAssertTrue(store.has(whole))
     }
 
-    func testTheSharedStoreIsLeftAlone() throws {
+    func testASharedStoreFileGoesWithItsLastUser() throws {
+        let hub = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: hub) }
+        let store = EngineStore(root: hub.appendingPathComponent("app"), hub: hub)
+        let mlx = EngineCatalog.qwen4
+        let one = try XCTUnwrap(mlx.weights.first), two = try XCTUnwrap(mlx.weights.dropFirst().first)
+        let blobs = hub.appendingPathComponent("blobs")
+        // "shared": both use it. "own": only the first. "unlisted": no list of its users.
+        let payload = { (digit: String) in blobs.appendingPathComponent("\(digit)\(digit)/" + String(repeating: digit, count: 64)) }
+        let shared = payload("a"), own = payload("b"), unlisted = payload("c")
+        for file in [shared, own, unlisted] {
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(count: 100_000).write(to: file)
+            if file != unlisted { try "".write(toFile: file.path + ".refs", atomically: true, encoding: .utf8) }
+        }
+        try "1\n".write(to: blobs.appendingPathComponent(".huggingface-shared-blobs"), atomically: true, encoding: .utf8)
+        for (weights, files) in [(one, [shared, own, unlisted]), (two, [shared])] {
+            for file in files {
+                let name = file.lastPathComponent, repo = store.folder(weights)
+                try link(repo.appendingPathComponent("blobs/e\(name)"), to: "../../blobs/\(name.prefix(2))/\(name)")
+                try link(repo.appendingPathComponent("snapshots/1/\(name)"), to: "../../blobs/e\(name)")
+            }
+        }
+        let exists = { (file: URL) in FileManager.default.fileExists(atPath: file.path) }
+        XCTAssertTrue((200_000..<300_000).contains(store.kept(one)), "\(store.kept(one))")
+        try store.remove(mlx, engine: false, weights: [one])
+        XCTAssertFalse(store.has(one))
+        XCTAssertTrue(exists(shared), "the other model uses it")
+        XCTAssertEqual(try Data(contentsOf: store.folder(two).appendingPathComponent("snapshots/1/\(shared.lastPathComponent)")).count, 100_000)
+        XCTAssertFalse(exists(own))
+        XCTAssertTrue(exists(unlisted), "kept when Hugging Face's list is missing, as its own tools do")
+        XCTAssertEqual(store.kept(two), 0)
+        try store.remove(mlx, engine: false, weights: [two])
+        XCTAssertFalse(exists(shared))
+    }
+
+    func testAnUnmarkedStoreIsLeftAlone() throws {
         let hub = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: hub) }
         let store = EngineStore(root: hub.appendingPathComponent("app"), hub: hub)
         let mlx = EngineCatalog.qwen4, whole = try XCTUnwrap(mlx.weights.first)
-        let payload = hub.appendingPathComponent("blobs/ab/abc")
-        try FileManager.default.createDirectory(at: payload.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(count: 100_000).write(to: payload)
-        let other = hub.appendingPathComponent("models--someone--else")
-        for repo in [store.folder(whole), other] {
-            try link(repo.appendingPathComponent("blobs/e"), to: "../../blobs/ab/abc")
-            try link(repo.appendingPathComponent("snapshots/1/w"), to: "../../blobs/e")
-        }
-        XCTAssertGreaterThanOrEqual(store.kept(whole), 100_000)
+        let name = String(repeating: "a", count: 64), file = hub.appendingPathComponent("blobs/aa/\(name)")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(count: 100_000).write(to: file)
+        try "".write(toFile: file.path + ".refs", atomically: true, encoding: .utf8)
+        try link(store.folder(whole).appendingPathComponent("snapshots/1/w"), to: "../../../blobs/aa/\(name)")
         try store.remove(mlx, engine: false, weights: [whole])
-        XCTAssertFalse(store.has(whole))
-        XCTAssertEqual(try Data(contentsOf: other.appendingPathComponent("snapshots/1/w")).count, 100_000)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
     }
 
     func testNothingGoesWhenTheCacheCannotBeRead() throws {

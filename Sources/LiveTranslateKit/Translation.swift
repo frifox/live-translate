@@ -36,8 +36,9 @@ public final class PythonTranslationEngine: TranslationEngine, WorkerEngine, @un
 
     public var alive: Bool { worker.running }
 
-    public func translate(_ text: String, from source: String, to language: String) -> AsyncThrowingStream<String, Error> {
-        let replies = worker.request(.translate, text: text, language: language, source: source)
+    public func translate(_ text: String, from source: String, to language: String,
+                          context: String?) -> AsyncThrowingStream<String, Error> {
+        let replies = worker.request(.translate, text: text, language: language, source: source, context: context)
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
@@ -86,9 +87,13 @@ public struct TranslationAdapter: Sendable {
     /// translation is then the output's last sentence, if the output has as
     /// many sentences as went in; else it is translated again alone.
     public var context: Int
+    /// translation.memory: the conversation each sentence is the next one
+    /// of, for an engine that keeps one (Qwen4); nil for each on its own.
+    public var conversation: String?
 
     public init(engine: any TranslationEngine, splits: Bool = true, short: Bool = true, repetition: Bool = true,
-                verses: Bool = true, glossary: Glossary? = nil, context: Int = 0) {
+                verses: Bool = true, glossary: Glossary? = nil, context: Int = 0, conversation: String? = nil) {
+        self.conversation = conversation
         self.engine = engine
         self.splits = splits
         self.short = short
@@ -155,7 +160,7 @@ public struct TranslationAdapter: Sendable {
     private func whole(_ text: String, from source: String, to language: String,
                        pieces: (String) -> Void = { _ in }) async throws -> String {
         var translation = ""
-        for try await piece in engine.translate(text, from: source, to: language) {
+        for try await piece in engine.translate(text, from: source, to: language, context: conversation) {
             translation += piece
             pieces(translation)
         }

@@ -29,6 +29,9 @@ public struct WorkerHeader: Equatable, Sendable, Codable {
     public var language: String?
     /// The language translated from (its tag, "ru").
     public var source: String?
+    /// The conversation a translation belongs to, for an engine that keeps
+    /// one: a new name starts a new one; none, a sentence on its own.
+    public var context: String?
     public var voice: VoiceChoice?
     public var sampling: [String: Double]?
     public var progress: LoadProgress?
@@ -37,13 +40,14 @@ public struct WorkerHeader: Equatable, Sendable, Codable {
     public var sampleRate: Int?
 
     public init(id: UInt64, type: WorkerMessage, text: String? = nil, language: String? = nil,
-                source: String? = nil, voice: VoiceChoice? = nil, sampling: [String: Double]? = nil, progress: LoadProgress? = nil,
+                source: String? = nil, context: String? = nil, voice: VoiceChoice? = nil, sampling: [String: Double]? = nil, progress: LoadProgress? = nil,
                 start: Double? = nil, end: Double? = nil, sampleRate: Int? = nil) {
         self.id = id
         self.type = type
         self.text = text
         self.language = language
         self.source = source
+        self.context = context
         self.voice = voice
         self.sampling = sampling
         self.progress = progress

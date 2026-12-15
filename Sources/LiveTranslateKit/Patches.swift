@@ -104,9 +104,9 @@ public enum Patches {
         // MADLAD-400-10B, and the other translators where they apply
         Patch("translation.glossary", EngineCatalog.madlad, "Glossary",
             "Replaces words it keeps getting wrong, such as \"Allah\" for «Бог», with the words wanted",
-            also: translators),
+            also: translators + [EngineCatalog.qwen4]),
         Patch("translation.repetition", EngineCatalog.madlad, "Repetition guard",
-            "Stops output that repeats itself", also: translators),
+            "Stops output that repeats itself", also: translators + [EngineCatalog.qwen4]),
         Patch("translation.split", EngineCatalog.madlad, "Sentence splitting",
             "Translates one sentence at a time: long input drops or invents text", also: translators),
         Patch("translation.short", EngineCatalog.madlad, "Short replies",
@@ -118,6 +118,11 @@ public enum Patches {
             standard: false,
             amount: .init(key: "patch.translation.context.sentences", unit: ("sentence", "sentences"),
                           range: 1 ... 5, standard: 1), also: translators),
+        // Qwen4
+        Patch("translation.memory", EngineCatalog.qwen4, "Whole sermon as context",
+            "Translates each sentence with everything said before it, until the captions are cleared: "
+                + "who \"she\" is, what a word means here, which terms were used",
+            cause: .model),
         // GigaAM-v4, and Parakeet v3
         Patch("recognition.words", EngineCatalog.gigaamV4, "Word timing",
             "Turns tokens into words with times", also: [EngineCatalog.parakeetV3]),

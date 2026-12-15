@@ -56,6 +56,14 @@ final class WorkerProtocolTests: XCTestCase {
     }
 }
 
+final class ContextHeaderTests: XCTestCase {
+    func testTheConversationGoesToTheWorker() throws {
+        let frame = WorkerFrame(WorkerHeader(id: 1, type: .translate, text: "Аминь.", context: "A"))
+        let json = try XCTUnwrap(String(data: try frame.encoded().dropFirst(4).prefix(200), encoding: .utf8))
+        XCTAssertTrue(json.contains("\"context\":\"A\""), json)
+    }
+}
+
 final class PatchTests: XCTestCase {
     func testIdsAreUnique() {
         XCTAssertEqual(Set(Patches.all.map(\.id)).count, Patches.all.count)

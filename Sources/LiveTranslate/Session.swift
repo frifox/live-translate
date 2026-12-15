@@ -152,6 +152,9 @@ final class Session {
     private var voiceQueue: AsyncStream<UUID>.Continuation?
     /// Where Voice plays, while it runs: Clear stops it.
     private var voicePlayback: AudioPlayback?
+    /// The conversation a translator that keeps one (Qwen4) is in: a new one
+    /// when the captions are cleared.
+    private var conversation = UUID()
     /// Captioning hears the input itself, and gives its level.
     private var capturing = false
     /// Hears the chosen input only for its level, while nothing captions:
@@ -316,6 +319,8 @@ final class Session {
     /// stops, and nothing made or being made for them is heard.
     func clear() {
         lines = []
+        // What Qwen4 heard before is forgotten with them.
+        conversation = UUID()
         voicePlayback?.dropAll()
     }
 
@@ -525,6 +530,9 @@ final class Session {
                 let before = lines[..<index].suffix(adapter.context).map(\.source)
                 let target = Language.named(defaults.string(forKey: SettingKey.target) ?? "en").tag
                 translatingLine = id
+                // Read now, not once: Clear Captions starts a new conversation.
+                var adapter = adapter
+                adapter.conversation = on("translation.memory") ? conversation.uuidString : nil
                 let translation = try await adapter.translate(source, from: speech.tag, to: target,
                                                               before: before) { partial in
                     Task { @MainActor in self.showTranslation(partial, of: id, partial: true) }

@@ -43,6 +43,7 @@ The app comes with three default voices. In **Settings → Voice** you can add n
 | MADLAD-400 10B, 7B, 3B | Usually most accurate |
 | TranslateGemma 27B, 12B | Smaller download |
 | HY-MT1.5 7B (8-bit, 4-bit) | Smallest download |
+| Qwen4 35B-A3B (4-bit) | Translates each sentence with the whole sermon as context (who "she" is, which church terms were used). Needs about 34 GB of memory for itself, so a Mac with 64 GB. |
 
 ### Voice
 | Model | Notes |

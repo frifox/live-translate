@@ -120,7 +120,8 @@ public struct EngineSetup: Sendable {
             let file = folder.appendingPathComponent("requirements.txt")
             try (runtime.requirements.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
             try await Self.run(uv, ["pip", "install", "--python", store.python(package).path, "-r", file.path],
-                               environment: store.uvEnvironment, step: .packages, output: output)
+                               environment: store.uvEnvironment.merging(runtime.buildEnvironment) { $1 },
+                               step: .packages, output: output)
         }
 
         try store.markInstalled(package)

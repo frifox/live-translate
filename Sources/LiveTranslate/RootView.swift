@@ -53,7 +53,7 @@ enum StageTab: Hashable, Identifiable {
     var title: String {
         switch self {
         case .general: "General"
-        case .engine(let id): EngineCatalog.named(id)?.name ?? id
+        case .engine(let id): EngineCatalog.named(id).map { $0.tabName ?? $0.name } ?? id
         }
     }
 }
@@ -130,8 +130,18 @@ struct SettingsRoot: View {
                 }
             }
             .navigationTitle(navigation.page.title)
+            .modifier(WithoutToolbarTitle())
         }
         .overlay { CloneVoiceHost(window: .settings) }
         .translucentWindow { EmptyView() }
+    }
+}
+
+/// The page is named in the Window menu, not over the tabs: the sidebar and
+/// the first tab name it already, and five engines' tabs need the room. Not
+/// on macOS 14, which lacks it.
+private struct WithoutToolbarTitle: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *) { content.toolbar(removing: .title) } else { content }
     }
 }

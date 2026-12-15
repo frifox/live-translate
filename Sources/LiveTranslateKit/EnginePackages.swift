@@ -18,6 +18,9 @@ public struct EnginePackage: Identifiable, Hashable, Sendable {
     public let model: Model
     /// "GigaAM-v4".
     public let name: String
+    /// Its settings tab's title, where the name is longer: a segmented
+    /// control makes every tab as wide as the widest, and five didn't fit.
+    public var tabName: String? = nil
     /// What it is, in a few words: "Speech recognition, RNN-T, on MLX".
     public let detail: String
     public let engine: EngineKind
@@ -93,6 +96,10 @@ public struct EnginePackage: Identifiable, Hashable, Sendable {
         /// What loading it does, in order, as the worker reports it. Starting
         /// the worker comes first, for every package (`LoadStep.start`).
         public let loadSteps: [LoadStep]
+        /// Set while its packages install: what a package built from source
+        /// needs (mlx-lm, from a GitHub archive, can't read its version from
+        /// git).
+        public var buildEnvironment: [String: String] = [:]
     }
 
     /// One step of loading, as the user sees it.
@@ -191,7 +198,7 @@ public enum EngineCatalog {
     /// measured on Metal: 21,441 MB loaded, 21,553 MB at its peak; the others
     /// are estimated the same way, from their size.
     public static let madlad = EnginePackage(
-        id: "madlad-400", model: .translation, name: "MADLAD-400-MT",
+        id: "madlad-400", model: .translation, name: "MADLAD-400-MT", tabName: "MADLAD",
         detail: "Translation, bf16, on PyTorch (Metal)", engine: .python, acceleration: .metal, setup: 1,
         license: "Apache-2.0", source: URL(string: "https://huggingface.co/collections/google/madlad-400"),
         weights: [
@@ -270,6 +277,32 @@ public enum EngineCatalog {
                                    .init("warmup", "Warming up")]),
         developer: false)
 
+    /// Qwen4-35B-A3B, mlx-community's text-only 4-bit conversion, as a live
+    /// interpreter: one conversation for the whole sermon, so each sentence
+    /// is translated with all that came before it (python/engines/qwen4.py).
+    /// Run by mlx-lm at the commit of its pull request for the model
+    /// (ml-explore/mlx-lm#2140), until a release has it. Memory measured on
+    /// MLX: 31.4 GB loaded, 33.5 GB at its peak after two hours of sermon
+    ///.
+    public static let qwen4 = EnginePackage(
+        id: "qwen4-35b-a3b", model: .translation, name: "Qwen4",
+        detail: "Translation with the whole sermon as context, on MLX", engine: .python, acceleration: .mlx,
+        setup: 1, license: "Apache-2.0", source: URL(string: "https://huggingface.co/Qwen/Qwen4-35B-A3B"),
+        weights: [.init("35b-a3b-4bit", "35B-A3B 4-bit", detail: "35 billion parameters, 3 billion at work a word, 4-bit",
+                        parameters: "35B", precision: "4-bit",
+                        repository: "mlx-community/Qwen4-35B-A3B-4bit-text", bytes: 31_285_901_954,
+                        memoryBytes: 33_500_000_000, standard: true)],
+        runtime: .init(python: "3.12",
+                       requirements: ["mlx-lm @ https://github.com/ml-explore/mlx-lm/archive/"
+                                          + "7b35ab57159442082a64f0a8282ea61b4940cd17.tar.gz",
+                                      "mlx==0.32.5", "transformers==5.27.1"],
+                       worker: "qwen4",
+                       loadSteps: [.init("import", "Loading MLX"),
+                                   .init("weights", "Reading the model into memory"),
+                                   .init("warmup", "Warming up")],
+                       buildEnvironment: ["SETUPTOOLS_SCM_PRETEND_VERSION_FOR_MLX_LM": "0.32.3.dev27"]),
+        developer: false)
+
     /// Qwen's Base model converted to MLX, speaking in cloned voices, as the
     /// Python app ran it, on
     /// mlx-audio's release (the commit that app pinned won't install: uv
@@ -301,7 +334,7 @@ public enum EngineCatalog {
                        loadSteps: [.init("import", "Pretending to load"), .init("warmup", "Warming up")]),
         developer: true)
 
-    public static let all = [gigaamV4, parakeetV3, testWords, madlad, translateGemma, hyMT, qwen3TTS]
+    public static let all = [gigaamV4, parakeetV3, testWords, madlad, translateGemma, hyMT, qwen4, qwen3TTS]
 
     public static func of(_ model: Model) -> [EnginePackage] { all.filter { $0.model == model } }
 

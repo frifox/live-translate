@@ -8,6 +8,7 @@ private final class EchoTranslator: TranslationEngine, @unchecked Sendable {
     let kind = EngineKind.python
     let lock = NSLock()
     var given: [String] = []
+    var contexts: [String?] = []
     let output: (String) -> String
 
     init(output: @escaping (String) -> String = { $0 }) { self.output = output }
@@ -15,8 +16,9 @@ private final class EchoTranslator: TranslationEngine, @unchecked Sendable {
     func load(progress: @escaping @Sendable (LoadProgress) -> Void) async throws {}
     func unload() async {}
 
-    func translate(_ text: String, from source: String, to language: String) -> AsyncThrowingStream<String, Error> {
-        lock.withLock { given.append(text) }
+    func translate(_ text: String, from source: String, to language: String,
+                   context: String?) -> AsyncThrowingStream<String, Error> {
+        lock.withLock { given.append(text); contexts.append(context) }
         let words = "[\(language)] \(output(text))".split(separator: " ")
         return AsyncThrowingStream { continuation in
             for word in words { continuation.yield(word + " ") }
@@ -30,7 +32,8 @@ private final class TranslatorWithoutTag: TranslationEngine, @unchecked Sendable
     let kind = EngineKind.python
     func load(progress: @escaping @Sendable (LoadProgress) -> Void) async throws {}
     func unload() async {}
-    func translate(_ text: String, from source: String, to language: String) -> AsyncThrowingStream<String, Error> {
+    func translate(_ text: String, from source: String, to language: String,
+                   context: String?) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
             for word in ["20 ", "Many ", "of ", "the ", "Jews"] { continuation.yield(word) }
             continuation.finish()
@@ -45,6 +48,18 @@ private final class Pieces: @unchecked Sendable {
 }
 
 struct TranslationTests {
+    @Test func qwen4KeepsItsConversationAndHasItsPatches() async throws {
+        let ids = Set(Patches.of(EngineCatalog.qwen4).map(\.id))
+        #expect(ids == ["translation.glossary", "translation.repetition", "translation.memory"])
+        #expect(Patches.named("translation.memory")?.standard == true)
+        let engine = EchoTranslator()
+        var adapter = TranslationAdapter(engine: engine, conversation: "A")
+        _ = try await adapter.translate("Её зовут Вера.", to: "en")
+        adapter.conversation = nil
+        _ = try await adapter.translate("Ей восемьдесят два года.", to: "en")
+        #expect(engine.contexts == ["A", nil])
+    }
+
     @Test func newTranslatorsShareThePatchesButVerseNumbers() {
         for package in [EngineCatalog.translateGemma, EngineCatalog.hyMT] {
             let ids = Set(Patches.of(package).map(\.id))

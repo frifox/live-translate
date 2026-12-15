@@ -1,28 +1,21 @@
 import LiveTranslateKit
 import SwiftUI
 
-/// The engine a stage runs, under its name on the Live page: the pointer over
-/// it, or a click, lists the stage's enabled engines, each with where it is, to
-/// switch to another while the stage is stopped. Opened by the pointer, the
-/// list closes when the pointer leaves both; a click keeps it open until the
-/// next click.
+/// The engine a stage runs, under its name on the Live page: a click lists the
+/// stage's enabled engines, each with where it is, to switch to another while
+/// the stage is stopped.
 struct EngineMenu: View {
     @Environment(Session.self) private var session
     @State private var open = false
-    /// Opened, or kept open, by a click.
-    @State private var pinned = false
-    /// When it last closed, and whether it was pinned: the click that closes
-    /// the list, as one anywhere outside it does, isn't one to open it.
-    @State private var closed: (at: Date, pinned: Bool) = (.distantPast, false)
-    @State private var label = ViewPlace()
-    @State private var list = ViewPlace()
     let model: Model
     let stage: Stage
 
     var body: some View {
         let engines = session.engines
         let chosen = engines.chosen(model)
-        Button(action: click) {
+        Button {
+            open.toggle()
+        } label: {
             HStack(spacing: 5) {
                 if let chosen { StatusDot(status: engines.status(chosen)) }
                 Text(chosen?.name ?? "No engine").lineLimit(1)
@@ -34,81 +27,11 @@ struct EngineMenu: View {
         }
         .buttonStyle(.plain)
         .handCursor()
-        .accessibilityHint("Choose the \(model.role.lowercased()) engine")
-        .background(PlaceReader(place: label))
-        .onHover(perform: hover)
+        .help("Choose the \(model.role.lowercased()) engine")
         .popover(isPresented: $open, arrowEdge: .bottom) {
             EngineList(model: model, stage: stage) { open = false }
-                .background(PlaceReader(place: list))
-        }
-        .onChange(of: open) {
-            guard !open else { return }
-            closed = (.now, pinned)
-            pinned = false
-        }
-        // Looks where the pointer is: leaving the label isn't told once the
-        // list has the keyboard.
-        .task(id: open && !pinned) {
-            guard open, !pinned else { return }
-            var away = 0
-            while away < 4 {
-                try? await Task.sleep(for: .milliseconds(100))
-                if Task.isCancelled { return }
-                away = label.hasPointer(margin: 8) || list.windowHasPointer ? 0 : away + 1
-            }
-            open = false
         }
     }
-
-    private func click() {
-        if open && pinned {
-            open = false
-        } else if !(closed.pinned && Date.now.timeIntervalSince(closed.at) < 0.3) {
-            pinned = true
-            show()
-        }
-    }
-
-    /// Opens at once; not again under the pointer a click just closed it with.
-    private func hover(_ inside: Bool) {
-        guard inside, !open, NSEvent.pressedMouseButtons == 0,
-              !(closed.pinned && Date.now.timeIntervalSince(closed.at) < 0.5) else { return }
-        show()
-    }
-
-    /// Without the popover's growing into place, which took a moment.
-    private func show() {
-        var instant = Transaction()
-        instant.disablesAnimations = true
-        withTransaction(instant) { open = true }
-    }
-}
-
-/// Where a view is on the screen, to tell whether the pointer is over it.
-@MainActor
-private final class ViewPlace {
-    weak var view: NSView?
-
-    func hasPointer(margin: CGFloat) -> Bool {
-        guard let view, let window = view.window else { return false }
-        return window.convertToScreen(view.convert(view.bounds, to: nil))
-            .insetBy(dx: -margin, dy: -margin).contains(NSEvent.mouseLocation)
-    }
-
-    /// Over the view's window: a popover's, with its arrow.
-    var windowHasPointer: Bool { view?.window?.frame.contains(NSEvent.mouseLocation) ?? false }
-}
-
-private struct PlaceReader: NSViewRepresentable {
-    let place: ViewPlace
-
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        place.view = view
-        return view
-    }
-
-    func updateNSView(_ view: NSView, context: Context) { place.view = view }
 }
 
 /// Whether the stage's engine console shows under the captions: each stage

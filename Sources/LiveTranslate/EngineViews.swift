@@ -46,15 +46,19 @@ private struct ConsoleButton: View {
     }
 
     var body: some View {
-        Button(shown ? "Hide Console" : "Show Console") { shown.toggle() }
-            .glassButton()
-            .help("The engine's output, under the captions")
+        Button { shown.toggle() } label: {
+            Image(systemName: "terminal").foregroundStyle(shown ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+        }
+        .buttonStyle(.borderless)
+        .handCursor()
+        .help(shown ? "Hide the engine's output, under the captions" : "Show the engine's output, under the captions")
+        .accessibilityLabel(shown ? "Hide Console" : "Show Console")
     }
 }
 
 /// The popover: the enabled engines, the chosen one ticked, each with Load or
-/// Unload in place of its state when it has one; a gear at the top right opens
-/// the stage's Settings.
+/// Unload in place of its state when it has one; at the top right, its
+/// console and a gear for the stage's Settings.
 private struct EngineList: View {
     @Environment(Session.self) private var session
     @Environment(Navigation.self) private var navigation
@@ -68,9 +72,10 @@ private struct EngineList: View {
         let chosen = engines.chosen(model)
         let switchable = engines.canChoose(model)
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            HStack(spacing: 12) {
                 Text("\(stage.rawValue) engine").font(.headline)
                 Spacer()
+                ConsoleButton(stage: stage)
                 Button { settings(.general) } label: {
                     Image(systemName: "gearshape").foregroundStyle(.secondary)
                 }
@@ -93,11 +98,6 @@ private struct EngineList: View {
                         settings(.engine(package.id))
                     }
                 }
-            }
-            Divider()
-            HStack {
-                Spacer()
-                ConsoleButton(stage: stage)
             }
         }
         .padding(14)

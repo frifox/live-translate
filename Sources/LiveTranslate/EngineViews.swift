@@ -14,7 +14,6 @@ struct EngineMenu: View {
     /// When it last closed, and whether it was pinned: the click that closes
     /// the list, as one anywhere outside it does, isn't one to open it.
     @State private var closed: (at: Date, pinned: Bool) = (.distantPast, false)
-    @State private var opening: Task<Void, Never>?
     @State private var label = ViewPlace()
     @State private var list = ViewPlace()
     let model: Model
@@ -62,24 +61,26 @@ struct EngineMenu: View {
     }
 
     private func click() {
-        opening?.cancel()
         if open && pinned {
             open = false
         } else if !(closed.pinned && Date.now.timeIntervalSince(closed.at) < 0.3) {
             pinned = true
-            open = true
+            show()
         }
     }
 
-    /// Opens after a moment, not as the pointer passes by.
+    /// Opens at once; not again under the pointer a click just closed it with.
     private func hover(_ inside: Bool) {
-        opening?.cancel()
-        guard inside, !open, Date.now.timeIntervalSince(closed.at) > 0.5 else { return }
-        opening = Task {
-            try? await Task.sleep(for: .milliseconds(150))
-            guard !Task.isCancelled, !open, NSEvent.pressedMouseButtons == 0, label.hasPointer(margin: 2) else { return }
-            open = true
-        }
+        guard inside, !open, NSEvent.pressedMouseButtons == 0,
+              !(closed.pinned && Date.now.timeIntervalSince(closed.at) < 0.5) else { return }
+        show()
+    }
+
+    /// Without the popover's growing into place, which took a moment.
+    private func show() {
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) { open = true }
     }
 }
 

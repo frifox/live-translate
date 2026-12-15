@@ -793,8 +793,8 @@ private struct PackageCard: View {
     }
 }
 
-/// One set of the engine's weights: its size on disk (or to download) and in
-/// memory; Install, or Select and Uninstall.
+/// One set of the engine's weights, in a line: its size on disk (or to
+/// download); Install, or Select and Uninstall.
 private struct WeightsRow: View {
     @Environment(Session.self) private var session
     @State private var removing = false
@@ -808,27 +808,21 @@ private struct WeightsRow: View {
         let installing = engines.installing[package.id] == weights.id
         let busy = engines.activity(package)?.running == true
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                // Its name and what sets it apart, then its sizes.
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(weights.name).fontWeight(.medium)
-                    Text(weights.detail).font(.callout).foregroundStyle(.secondary)
-                        .lineLimit(1).truncationMode(.tail)
-                        .help(weights.detail)
-                    if engines.isLoaded(package, weights) { Badge(text: "Loaded", tint: .appGreen) }
-                }
-                HStack(spacing: 14) {
-                    Label(has ? PackageCard.size(engines.size(package, weights)) : weights.size, systemImage: "internaldrive")
-                        .help(has ? "In Hugging Face's cache" : "To download on Install")
-                    Label(weights.memorySize ?? "—", systemImage: "memorychip")
-                        .help(weights.memorySize.map { "About \($0) of GPU memory while it runs" } ?? "")
-                }
-                .labelStyle(.titleAndIcon)
+            // Its name and what sets it apart; its size, beside the buttons.
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(weights.name).fontWeight(.medium).lineLimit(1).fixedSize()
+                Text(weights.detail).font(.callout).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.tail)
+                    .help(weights.detail)
+                if engines.isLoaded(package, weights) { Badge(text: "Loaded", tint: .appGreen) }
+            }
+            Spacer(minLength: 8)
+            Text(has ? PackageCard.size(engines.size(package, weights)) : weights.size)
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-            }
-            Spacer(minLength: 8)
+                .fixedSize()
+                .help(has ? "On this Mac, in Hugging Face's cache" : "To download on Install")
             HStack(spacing: 8) {
                 if has {
                     if selected {
@@ -858,10 +852,9 @@ private struct WeightsRow: View {
                               + (engines.isInstalled(package) == .yes ? "" : ", after Python and the engine"))
                 }
             }
-            // As wide as the widest pair, so every row's sizes line up.
-            .frame(width: 166, alignment: .trailing)
+            .fixedSize()
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 6)
         .confirmationDialog("Uninstall \(package.name) \(weights.name)?", isPresented: $removing) {
             Button("Delete \(weights.name)", role: .destructive) {
                 Task { await engines.remove(weights, of: package) }

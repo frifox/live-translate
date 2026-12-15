@@ -311,8 +311,9 @@ public enum EngineCatalog {
     /// is translated with all that came before it (python/engines/qwen4.py).
     /// Run by mlx-lm at the commit of its pull request for the model
     /// (ml-explore/mlx-lm#2140), until a release has it. Memory measured on
-    /// MLX: 31.4 GB loaded, 33.5 GB at its peak after two hours of sermon
-    ///.
+    /// MLX for 4-bit: 31.4 GB loaded, 33.5 GB at its peak after two hours of
+    /// sermon; 6- and 8-bit estimated from their
+    /// size, with the same 2 GB on top.
     public static let qwen4 = EnginePackage(
         id: "qwen4-35b-a3b", model: .translation, name: "Qwen4",
         detail: "Translation with the whole sermon as context, on MLX", engine: .python, acceleration: .mlx,
@@ -320,7 +321,17 @@ public enum EngineCatalog {
         weights: [.init("35b-a3b-4bit", "35B-A3B 4-bit", detail: "35 billion parameters, 3 billion at work a word, 4-bit",
                         parameters: "35B", precision: "4-bit",
                         repository: "mlx-community/Qwen4-35B-A3B-4bit-text", bytes: 31_285_901_954,
-                        memoryBytes: 33_500_000_000, standard: true)],
+                        memoryBytes: 33_500_000_000, standard: true),
+                  .init("35b-a3b-6bit", "35B-A3B 6-bit", detail: "6-bit: closer to the original, half again the memory",
+                        parameters: "35B", precision: "6-bit",
+                        repository: "mlx-community/Qwen4-35B-A3B-6bit-text", bytes: 45_159_730_093,
+                        memoryBytes: 47_500_000_000),
+                  // Converted by mlx-vlm, with the vision tower, which mlx-lm
+                  // leaves out as it loads (and renames the rest).
+                  .init("35b-a3b-8bit", "35B-A3B 8-bit", detail: "8-bit: as accurate as the original, for a Mac with 96 GB",
+                        parameters: "35B", precision: "8-bit",
+                        repository: "mlx-community/Qwen4-35B-A3B-8bit", bytes: 59_903_904_523,
+                        memoryBytes: 61_500_000_000)],
         runtime: .init(python: "3.12",
                        requirements: ["mlx-lm @ https://github.com/ml-explore/mlx-lm/archive/"
                                           + "7b35ab57159442082a64f0a8282ea61b4940cd17.tar.gz",

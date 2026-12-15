@@ -43,7 +43,7 @@ The app comes with three default voices. In **Settings → Voice** you can add n
 | MADLAD-400 10B, 7B, 3B | Usually most accurate |
 | TranslateGemma 27B, 12B | Smaller download |
 | HY-MT1.5 7B (8-bit, 4-bit) | Smallest download |
-| Qwen4 35B-A3B (4-bit) | Translates each sentence with the whole sermon as context (who "she" is, which church terms were used). Needs about 34 GB of memory for itself, so a Mac with 64 GB. |
+| Qwen4 35B-A3B (4-bit, 6-bit, 8-bit) | Translates each sentence with the whole sermon as context (who "she" is, which church terms were used). 4-bit needs about 34 GB of memory for itself, so a Mac with 64 GB; 6-bit about 48 GB; 8-bit about 62 GB, so a Mac with 96 GB. |
 | Qwen4 GGUF (Q8_0) | The same model, 8-bit, run by llama.cpp, with the same whole-sermon context. For now AtomicChat's uncensored build. Needs about 62 GB, so a Mac with 96 GB or more. Compared in [docs/qwen4-gguf-q8.md](docs/qwen4-gguf-q8.md) |
 
 ### Voice

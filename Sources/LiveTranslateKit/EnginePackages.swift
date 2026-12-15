@@ -345,27 +345,96 @@ public enum EngineCatalog {
 
     /// Qwen4-35B-A3B as a GGUF file, run by llama.cpp's server, downloaded
     /// with it (python/engines/qwen4_gguf.py): the same conversation and
-    /// checks as on MLX. For now AtomicChat's uncensored Q8_0, the build
-    /// already in this Mac's cache, pinned to its revision there so setting
-    /// it up downloads nothing new; unsloth's builds if it does well.
-    public static let qwen4GGUF = EnginePackage(
-        id: "qwen4-35b-a3b-gguf", model: .translation, name: "Qwen4 GGUF",
-        detail: "Translation with the whole sermon as context, GGUF on llama.cpp", engine: .python,
-        acceleration: .metal, setup: 1, license: "Apache-2.0",
-        source: URL(string: "https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF"),
-        weights: [.init("uncensored-q8_0", "Uncensored Q8_0", detail: "AtomicChat's uncensored build, 8-bit",
-                        parameters: "35B", precision: "8-bit",
-                        repository: "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF", bytes: 59_993_231_840,
-                        memoryBytes: 62_000_000_000, standard: true,
-                        revision: "220263cd4e7087d6f95292b1facd6445b2326a07",
-                        files: ["Qwen4-35B-A3B-Uncensored-Q8_0-*.gguf"])],
-        runtime: .init(python: "3.12", requirements: ["huggingface_hub==2.7.0"], worker: "qwen4_gguf",
-                       loadSteps: [.init("weights", "Reading the model into memory"),
-                                   .init("warmup", "Warming up")],
-                       program: .init(url: URL(string: "https://github.com/ggml-org/llama.cpp/releases/download/"
-                                                   + "b13304/llama-b13304-bin-macos-arm64.tar.gz")!,
-                                      sha256: "6c4d5ed3789979c6fc1849fea865f81e1bb3cc076eda7c2dfeb5b8a00e27f769")),
-        developer: false)
+    /// checks as on MLX. unsloth's quantizations, each a folder of its own
+    /// in one repository, pinned to its revision. Memory: the file and 2.5 GB
+    /// for the conversation, its n-gram table read from the file as needed.
+    public static let qwen4GGUF: EnginePackage = {
+        let repository = "unsloth/Qwen4-35B-A3B-GGUF"
+        let revision = "3260a77d6f04ad2a5b227b1915b6a1d148140fad"
+        return EnginePackage(
+            id: "qwen4-35b-a3b-gguf", model: .translation, name: "Qwen4 GGUF",
+            detail: "Translation with the whole sermon as context, GGUF on llama.cpp", engine: .python,
+            acceleration: .metal, setup: 1, license: "Apache-2.0",
+            source: URL(string: "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF"),
+            weights: [
+            .init("ud-iq1_s", "UD-IQ1_S", detail: "1-bit: the smallest, the least accurate (Unsloth Dynamic)", parameters: "35B", precision: "1-bit",
+                  repository: repository, bytes: 21_272_334_624, memoryBytes: 23_772_334_624,
+                  revision: revision, files: ["UD-IQ1_S/*.gguf"]),
+            .init("ud-iq1_m", "UD-IQ1_M", detail: "1-bit: the smallest, the least accurate (Unsloth Dynamic)", parameters: "35B", precision: "1-bit",
+                  repository: repository, bytes: 22_346_076_448, memoryBytes: 24_846_076_448,
+                  revision: revision, files: ["UD-IQ1_M/*.gguf"]),
+            .init("ud-iq2_xxs", "UD-IQ2_XXS", detail: "2-bit: small, loses accuracy (Unsloth Dynamic)", parameters: "35B", precision: "2-bit",
+                  repository: repository, bytes: 23_396_782_368, memoryBytes: 25_896_782_368,
+                  revision: revision, files: ["UD-IQ2_XXS/*.gguf"]),
+            .init("ud-iq2_xs", "UD-IQ2_XS", detail: "2-bit: small, loses accuracy (Unsloth Dynamic)", parameters: "35B", precision: "2-bit",
+                  repository: repository, bytes: 24_474_366_240, memoryBytes: 26_974_366_240,
+                  revision: revision, files: ["UD-IQ2_XS/*.gguf"]),
+            .init("ud-iq2_s", "UD-IQ2_S", detail: "2-bit: small, loses accuracy (Unsloth Dynamic)", parameters: "35B", precision: "2-bit",
+                  repository: repository, bytes: 25_540_333_856, memoryBytes: 28_040_333_856,
+                  revision: revision, files: ["UD-IQ2_S/*.gguf"]),
+            .init("ud-iq2_m", "UD-IQ2_M", detail: "2-bit: small, loses accuracy (Unsloth Dynamic)", parameters: "35B", precision: "2-bit",
+                  repository: repository, bytes: 26_612_994_336, memoryBytes: 29_112_994_336,
+                  revision: revision, files: ["UD-IQ2_M/*.gguf"]),
+            .init("ud-q2_k_xl", "UD-Q2_K_XL", detail: "2-bit: small, loses accuracy (Unsloth Dynamic)", parameters: "35B", precision: "2-bit",
+                  repository: repository, bytes: 27_681_796_384, memoryBytes: 30_181_796_384,
+                  revision: revision, files: ["UD-Q2_K_XL/*.gguf"]),
+            .init("ud-iq3_xxs", "UD-IQ3_XXS", detail: "3-bit: smaller, a little less accurate (Unsloth Dynamic)", parameters: "35B", precision: "3-bit",
+                  repository: repository, bytes: 28_735_222_048, memoryBytes: 31_235_222_048,
+                  revision: revision, files: ["UD-IQ3_XXS/*.gguf"]),
+            .init("ud-iq3_s", "UD-IQ3_S", detail: "3-bit: smaller, a little less accurate (Unsloth Dynamic)", parameters: "35B", precision: "3-bit",
+                  repository: repository, bytes: 29_809_193_248, memoryBytes: 32_309_193_248,
+                  revision: revision, files: ["UD-IQ3_S/*.gguf"]),
+            .init("ud-q3_k_xl", "UD-Q3_K_XL", detail: "3-bit: smaller, a little less accurate (Unsloth Dynamic)", parameters: "35B", precision: "3-bit",
+                  repository: repository, bytes: 30_881_001_760, memoryBytes: 33_381_001_760,
+                  revision: revision, files: ["UD-Q3_K_XL/*.gguf"]),
+            .init("ud-iq4_xs", "UD-IQ4_XS", detail: "4-bit: the usual balance of size and accuracy (Unsloth Dynamic)", parameters: "35B", precision: "4-bit",
+                  repository: repository, bytes: 32_036_540_704, memoryBytes: 34_536_540_704,
+                  revision: revision, files: ["UD-IQ4_XS/*.gguf"]),
+            .init("ud-iq4_nl", "UD-IQ4_NL", detail: "4-bit: the usual balance of size and accuracy (Unsloth Dynamic)", parameters: "35B", precision: "4-bit",
+                  repository: repository, bytes: 33_102_024_992, memoryBytes: 35_602_024_992,
+                  revision: revision, files: ["UD-IQ4_NL/*.gguf"]),
+            .init("ud-q4_k_s", "UD-Q4_K_S", detail: "4-bit: the usual balance of size and accuracy (Unsloth Dynamic)", parameters: "35B", precision: "4-bit",
+                  repository: repository, bytes: 34_175_766_816, memoryBytes: 36_675_766_816,
+                  revision: revision, files: ["UD-Q4_K_S/*.gguf"]),
+            .init("ud-q4_k_m", "UD-Q4_K_M", detail: "4-bit: the usual balance of size and accuracy (Unsloth Dynamic)", parameters: "35B", precision: "4-bit",
+                  repository: repository, bytes: 35_184_587_040, memoryBytes: 37_684_587_040,
+                  revision: revision, files: ["UD-Q4_K_M/*.gguf"]),
+            .init("ud-q4_k_xl", "UD-Q4_K_XL", detail: "4-bit: the usual balance of size and accuracy (Unsloth Dynamic)", parameters: "35B", precision: "4-bit",
+                  repository: repository, bytes: 36_239_364_384, memoryBytes: 38_739_364_384, standard: true,
+                  revision: revision, files: ["UD-Q4_K_XL/*.gguf"]),
+            .init("ud-q5_k_s", "UD-Q5_K_S", detail: "5-bit: closer to the original (Unsloth Dynamic)", parameters: "35B", precision: "5-bit",
+                  repository: repository, bytes: 41_258_550_048, memoryBytes: 43_758_550_048,
+                  revision: revision, files: ["UD-Q5_K_S/*.gguf"]),
+            .init("ud-q5_k_m", "UD-Q5_K_M", detail: "5-bit: closer to the original (Unsloth Dynamic)", parameters: "35B", precision: "5-bit",
+                  repository: repository, bytes: 42_378_167_072, memoryBytes: 44_878_167_072,
+                  revision: revision, files: ["UD-Q5_K_M/*.gguf"]),
+            .init("ud-q5_k_xl", "UD-Q5_K_XL", detail: "5-bit: closer to the original (Unsloth Dynamic)", parameters: "35B", precision: "5-bit",
+                  repository: repository, bytes: 43_198_980_896, memoryBytes: 45_698_980_896,
+                  revision: revision, files: ["UD-Q5_K_XL/*.gguf"]),
+            .init("ud-q6_k", "UD-Q6_K", detail: "6-bit: nearly the original (Unsloth Dynamic)", parameters: "35B", precision: "6-bit",
+                  repository: repository, bytes: 50_947_469_600, memoryBytes: 53_447_469_600,
+                  revision: revision, files: ["UD-Q6_K/*.gguf"]),
+            .init("ud-q6_k_xl", "UD-Q6_K_XL", detail: "6-bit: nearly the original (Unsloth Dynamic)", parameters: "35B", precision: "6-bit",
+                  repository: repository, bytes: 52_211_487_008, memoryBytes: 54_711_487_008,
+                  revision: revision, files: ["UD-Q6_K_XL/*.gguf"]),
+            .init("q8_0", "Q8_0", detail: "8-bit: as accurate as the original", parameters: "35B", precision: "8-bit",
+                  repository: repository, bytes: 59_993_231_392, memoryBytes: 62_493_231_392,
+                  revision: revision, files: ["Q8_0/*.gguf"]),
+            .init("ud-q8_k_xl", "UD-Q8_K_XL", detail: "8-bit: as accurate as the original (Unsloth Dynamic)", parameters: "35B", precision: "8-bit",
+                  repository: repository, bytes: 62_290_657_568, memoryBytes: 64_790_657_568,
+                  revision: revision, files: ["UD-Q8_K_XL/*.gguf"]),
+            .init("bf16", "BF16", detail: "16-bit: the original, unquantized", parameters: "35B", precision: "16-bit",
+                  repository: repository, bytes: 112_810_988_000, memoryBytes: 115_310_988_000,
+                  revision: revision, files: ["BF16/*.gguf"]),
+            ],
+            runtime: .init(python: "3.12", requirements: ["huggingface_hub==2.7.0"], worker: "qwen4_gguf",
+                           loadSteps: [.init("weights", "Reading the model into memory"),
+                                       .init("warmup", "Warming up")],
+                           program: .init(url: URL(string: "https://github.com/ggml-org/llama.cpp/releases/download/"
+                                                       + "b13304/llama-b13304-bin-macos-arm64.tar.gz")!,
+                                          sha256: "6c4d5ed3789979c6fc1849fea865f81e1bb3cc076eda7c2dfeb5b8a00e27f769")),
+            developer: false)
+    }()
 
     /// Qwen's Base model converted to MLX, speaking in cloned voices, as the
     /// Python app ran it, on
@@ -454,10 +523,47 @@ public struct EngineStore: Sendable {
                                    isDirectory: true)
     }
 
-    /// Whether the weights are in the cache.
+    /// Whether the weights are in the cache: for weights that name their
+    /// files, those files, each part of a split one.
     public func has(_ weights: EnginePackage.Weights) -> Bool {
+        guard weights.files.isEmpty else {
+            let found = files(weights)
+            return !found.isEmpty && found.allSatisfy { file in
+                // "…-00001-of-00002.gguf": every part is there.
+                guard let parts = Self.parts(file.lastPathComponent) else { return true }
+                return found.filter { Self.parts($0.lastPathComponent) == parts }.count == parts
+            }
+        }
         let snapshots = folder(weights).appendingPathComponent("snapshots")
         return !((try? FileManager.default.contentsOfDirectory(atPath: snapshots.path)) ?? []).isEmpty
+    }
+
+    /// The files of weights that name theirs, as the cache's snapshot links
+    /// them (each a link to its blob), downloaded whole; none for others.
+    /// Several sets of weights may share one repository: a GGUF repository
+    /// has a folder for each quantization.
+    public func files(_ weights: EnginePackage.Weights) -> [URL] {
+        guard !weights.files.isEmpty else { return [] }
+        let snapshots = folder(weights).appendingPathComponent("snapshots")
+        let revisions = weights.revision.map { [$0] }
+            ?? ((try? FileManager.default.contentsOfDirectory(atPath: snapshots.path)) ?? [])
+        var found: [URL] = []
+        for revision in revisions {
+            let snapshot = snapshots.appendingPathComponent(revision)
+            guard let items = FileManager.default.enumerator(atPath: snapshot.path) else { continue }
+            for case let path as String in items
+            where weights.files.contains(where: { fnmatch($0, path, 0) == 0 }) {
+                let file = snapshot.appendingPathComponent(path)
+                if FileManager.default.fileExists(atPath: file.resolvingSymlinksInPath().path) { found.append(file) }
+            }
+        }
+        return found.sorted { $0.path < $1.path }
+    }
+
+    /// How many parts a split file has, from its name ("-00001-of-00003").
+    static func parts(_ name: String) -> Int? {
+        guard let range = name.range(of: #"-\d{5}-of-(\d{5})"#, options: .regularExpression) else { return nil }
+        return Int(name[range].suffix(5))
     }
 
     private func record(_ package: EnginePackage) -> URL { folder(package).appendingPathComponent("setup.json") }
@@ -492,7 +598,14 @@ public struct EngineStore: Sendable {
     /// Deletes its environment and setup if `engine`, and `weights`, which
     /// other apps may share.
     public func remove(_ package: EnginePackage, engine: Bool = true, weights: [EnginePackage.Weights] = []) throws {
-        let folders = (engine ? [folder(package)] : []) + weights.map(folder)
+        // Weights that name their files share their repository with others:
+        // only their files go, each link and the blob it points to.
+        for file in weights.flatMap(files) {
+            let blob = file.resolvingSymlinksInPath()
+            if blob != file { try? FileManager.default.removeItem(at: blob) }
+            try FileManager.default.removeItem(at: file)
+        }
+        let folders = (engine ? [folder(package)] : []) + weights.filter(\.files.isEmpty).map(folder)
         for folder in folders where FileManager.default.fileExists(atPath: folder.path) {
             try FileManager.default.removeItem(at: folder)
         }
@@ -515,6 +628,12 @@ public struct EngineStore: Sendable {
     /// The weights on disk, in the shared cache: a file another download
     /// stored in the cache's shared blobs, and linked to, counts too.
     public func size(_ weights: EnginePackage.Weights) -> Int64 {
+        guard weights.files.isEmpty else {
+            return files(weights).reduce(0) { total, file in
+                total + Int64((try? file.resolvingSymlinksInPath()
+                    .resourceValues(forKeys: [.totalFileAllocatedSizeKey]))?.totalFileAllocatedSize ?? 0)
+            }
+        }
         let folder = folder(weights)
         guard let items = FileManager.default.enumerator(at: folder.appendingPathComponent("blobs"),
                                                          includingPropertiesForKeys: [.isSymbolicLinkKey],

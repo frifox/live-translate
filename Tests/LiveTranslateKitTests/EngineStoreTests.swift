@@ -112,3 +112,37 @@ final class EngineStoreTests: XCTestCase {
         XCTAssertEqual(EngineSetup.steps(package, environment: false, weights: package.weights[0]), [.weights])
     }
 }
+
+/// Weights that name their files, several to one repository (unsloth's GGUF
+/// quantizations): each is found, measured and removed on its own.
+final class NamedFilesTests: XCTestCase {
+    func testEachQuantizationIsItsOwn() throws {
+        let hub = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: hub) }
+        let store = EngineStore(root: hub.appendingPathComponent("app"), hub: hub)
+        let package = EngineCatalog.qwen4GGUF
+        let q4 = try XCTUnwrap(package.weights("ud-q4_k_xl")), q8 = try XCTUnwrap(package.weights("q8_0"))
+        let repo = store.folder(q4), snapshot = repo.appendingPathComponent("snapshots/\(try XCTUnwrap(q4.revision))")
+        // Q4 whole (both parts), Q8 only its first part.
+        for (folder, name, bytes) in [("UD-Q4_K_XL", "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf", 300),
+                                       ("UD-Q4_K_XL", "Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf", 200),
+                                       ("Q8_0", "Qwen4-35B-A3B-Q8_0-00001-of-00002.gguf", 500)] {
+            let blob = repo.appendingPathComponent("blobs/\(name).blob")
+            try FileManager.default.createDirectory(at: blob.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(count: bytes).write(to: blob)
+            let link = snapshot.appendingPathComponent("\(folder)/\(name)")
+            try FileManager.default.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: blob)
+        }
+        XCTAssertTrue(store.has(q4))
+        XCTAssertFalse(store.has(q8), "one part of two isn't the weights")
+        XCTAssertEqual(store.files(q4).count, 2)
+        XCTAssertGreaterThan(store.size(q4), 0)
+        XCTAssertLessThan(store.size(q4), store.size(q4) + store.size(q8))
+        try store.remove(package, engine: false, weights: [q4])
+        XCTAssertFalse(store.has(q4))
+        XCTAssertEqual(store.files(q8).count, 1, "removing Q4 left Q8 alone")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: repo.path))
+    }
+}
+

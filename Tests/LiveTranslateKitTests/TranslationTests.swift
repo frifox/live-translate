@@ -50,8 +50,10 @@ private final class Pieces: @unchecked Sendable {
 struct TranslationTests {
     @Test func pinnedWeightsNameTheirRevisionAndFiles() throws {
         let weights = try #require(EngineCatalog.qwen4GGUF.standardWeights)
-        #expect(weights.locator == "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF@220263cd4e7087d6f95292b1facd6445b2326a07"
-            + "#Qwen4-35B-A3B-Uncensored-Q8_0-*.gguf")
+        #expect(weights.locator == "unsloth/Qwen4-35B-A3B-GGUF@3260a77d6f04ad2a5b227b1915b6a1d148140fad"
+            + "#UD-Q4_K_XL/*.gguf")
+        #expect(EngineCatalog.qwen4GGUF.weights.count == 23)
+        #expect(Set(EngineCatalog.qwen4GGUF.weights.map(\.id)).count == 23)
         #expect(EngineCatalog.qwen4.standardWeights?.locator == "mlx-community/Qwen4-35B-A3B-4bit-text")
         #expect(EngineCatalog.qwen4GGUF.runtime?.program?.url.scheme == "https")
     }

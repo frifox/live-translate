@@ -204,4 +204,82 @@ final class NamedFilesTests: XCTestCase {
         _ = try repository(store, q6, [("new", 100_000, ["UD-Q6_K_XL/Q6-00001-of-00002.gguf"])])
         XCTAssertEqual(store.arrived(q6, leftovers: leftovers), have)
     }
+
+    private func link(_ path: URL, to target: String) throws {
+        try FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: path.path, withDestinationPath: target)
+    }
+
+    func testKeptSaysWhatStays() throws {
+        let hub = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: hub) }
+        let store = EngineStore(root: hub.appendingPathComponent("app"), hub: hub)
+        let package = EngineCatalog.qwen4GGUF
+        let xl = try XCTUnwrap(package.weights("ud-q4_k_xl")), m = try XCTUnwrap(package.weights("ud-q4_k_m"))
+        _ = try repository(store, xl, [
+            ("xl", 300_000, ["UD-Q4_K_XL/XL-00001-of-00002.gguf"]),
+            ("m", 200_000, ["UD-Q4_K_M/M-00001-of-00002.gguf"]),
+            ("shared", 100_000, ["UD-Q4_K_XL/XL-00002-of-00002.gguf", "UD-Q4_K_M/M-00002-of-00002.gguf"]),
+        ])
+        XCTAssertTrue((100_000..<200_000).contains(store.kept(xl)), "\(store.kept(xl))")
+        XCTAssertEqual(store.kept(xl, removing: [xl, m]), 0, "both go, and what they share")
+    }
+
+    func testAFileAnotherRepositoryLinksToStays() throws {
+        let hub = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: hub) }
+        let store = EngineStore(root: hub.appendingPathComponent("app"), hub: hub)
+        let gguf = EngineCatalog.qwen4GGUF, mlx = EngineCatalog.qwen4
+        let q4 = try XCTUnwrap(gguf.weights("ud-q4_k_xl")), whole = try XCTUnwrap(mlx.weights.first)
+        let repo = try repository(store, q4, [("a", 300, ["UD-Q4_K_XL/XL-00001-of-00001.gguf"])])
+        let other = hub.appendingPathComponent("models--someone--else/snapshots/1")
+        try link(other.appendingPathComponent("a.gguf"), to: "../../../\(repo.lastPathComponent)/blobs/a")
+        try store.remove(gguf, engine: false, weights: [q4])
+        XCTAssertFalse(store.has(q4))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: other.appendingPathComponent("a.gguf").path))
+        // A repository deleted whole, that another links into: refused.
+        let blob = store.folder(whole).appendingPathComponent("blobs/b")
+        try FileManager.default.createDirectory(at: blob.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(count: 10).write(to: blob)
+        try link(store.folder(whole).appendingPathComponent("snapshots/1/b"), to: "../../blobs/b")
+        try link(other.appendingPathComponent("b"), to: "../../../\(store.folder(whole).lastPathComponent)/blobs/b")
+        XCTAssertThrowsError(try store.remove(mlx, engine: false, weights: [whole]))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: other.appendingPathComponent("b").path))
+        XCTAssertTrue(store.has(whole))
+    }
+
+    func testTheSharedStoreIsLeftAlone() throws {
+        let hub = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: hub) }
+        let store = EngineStore(root: hub.appendingPathComponent("app"), hub: hub)
+        let mlx = EngineCatalog.qwen4, whole = try XCTUnwrap(mlx.weights.first)
+        let payload = hub.appendingPathComponent("blobs/ab/abc")
+        try FileManager.default.createDirectory(at: payload.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(count: 100_000).write(to: payload)
+        let other = hub.appendingPathComponent("models--someone--else")
+        for repo in [store.folder(whole), other] {
+            try link(repo.appendingPathComponent("blobs/e"), to: "../../blobs/ab/abc")
+            try link(repo.appendingPathComponent("snapshots/1/w"), to: "../../blobs/e")
+        }
+        XCTAssertGreaterThanOrEqual(store.kept(whole), 100_000)
+        try store.remove(mlx, engine: false, weights: [whole])
+        XCTAssertFalse(store.has(whole))
+        XCTAssertEqual(try Data(contentsOf: other.appendingPathComponent("snapshots/1/w")).count, 100_000)
+    }
+
+    func testNothingGoesWhenTheCacheCannotBeRead() throws {
+        let hub = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = EngineStore(root: hub.appendingPathComponent("app"), hub: hub)
+        let gguf = EngineCatalog.qwen4GGUF, q4 = try XCTUnwrap(gguf.weights("ud-q4_k_xl"))
+        _ = try repository(store, q4, [("a", 300, ["UD-Q4_K_XL/XL-00001-of-00001.gguf"])])
+        let locked = hub.appendingPathComponent("models--someone--else/snapshots")
+        try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path)
+            try? FileManager.default.removeItem(at: hub)
+        }
+        XCTAssertThrowsError(try store.remove(gguf, engine: false, weights: [q4]))
+        XCTAssertTrue(store.has(q4))
+    }
 }

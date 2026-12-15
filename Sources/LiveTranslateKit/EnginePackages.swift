@@ -595,38 +595,122 @@ public struct EngineStore: Sendable {
         try data.write(to: record(package), options: .atomic)
     }
 
-    /// Deletes its environment and setup if `engine`, and `weights`, which
-    /// other apps may share.
-    public func remove(_ package: EnginePackage, engine: Bool = true, weights: [EnginePackage.Weights] = []) throws {
-        // Weights that name their files share their repository with others:
-        // only their links go, then each blob nothing else there links to
-        // (quantizations can have a part in common, kept once).
-        for weights in weights where !weights.files.isEmpty {
-            var blobs: Set<String> = []
-            for file in files(weights) {
-                if let blob = Self.target(file) { blobs.insert(blob) }
-                try FileManager.default.removeItem(at: file)
+    public enum RemovalError: LocalizedError {
+        case unreadable(String)
+        case needed(String)
+
+        public var errorDescription: String? {
+            switch self {
+            case .unreadable(let path):
+                "nothing was deleted, as what else uses its files can't be checked (\(path) can't be read)"
+            case .needed(let name): "nothing was deleted, as another model in Hugging Face's cache uses the files of \(name)"
             }
-            blobs.subtract(linked(folder(weights)))
-            for blob in blobs { try? FileManager.default.removeItem(atPath: blob) }
-        }
-        let folders = (engine ? [folder(package)] : []) + weights.filter(\.files.isEmpty).map(folder)
-        for folder in folders where FileManager.default.fileExists(atPath: folder.path) {
-            try FileManager.default.removeItem(at: folder)
         }
     }
 
-    /// The blob a snapshot's link points to; nil for a plain file.
+    /// Deletes its environment and setup if `engine`, and `weights`: never a
+    /// file that anything staying in the cache uses. What to delete is settled
+    /// before any of it goes, so a check that fails deletes nothing.
+    public func remove(_ package: EnginePackage, engine: Bool = true, weights: [EnginePackage.Weights] = []) throws {
+        let going = try going(weights)
+        let folders = engine ? [folder(package).path] : []
+        for path in going.links + going.blobs + going.folders + folders
+        where (try? FileManager.default.attributesOfItem(atPath: path)) != nil {
+            try FileManager.default.removeItem(atPath: path)
+        }
+    }
+
+    /// How many of the bytes of `weights` stay on disk when it is removed
+    /// along with `others`: files another model uses, and those in the store
+    /// the cache's repositories share, which only Hugging Face's tools clear.
+    public func kept(_ weights: EnginePackage.Weights, removing others: [EnginePackage.Weights] = []) -> Int64 {
+        let all = size(weights)
+        guard let going = try? going(others.contains(weights) ? others : others + [weights]) else { return all }
+        let own: [String]
+        if weights.files.isEmpty {
+            let blobs = folder(weights).appendingPathComponent("blobs")
+            own = ((try? FileManager.default.contentsOfDirectory(atPath: blobs.path)) ?? [])
+                .map { Self.place(blobs.appendingPathComponent($0)) }
+        } else {
+            own = files(weights).compactMap(Self.target)
+        }
+        let freed = Set(own).filter { blob in
+            going.blobs.contains(blob) || going.folders.contains { blob.hasPrefix($0 + "/") }
+        }
+        // A link to the shared store frees nothing: the file itself stays.
+        return max(0, all - freed.reduce(0) { total, blob in
+            let values = try? URL(fileURLWithPath: blob)
+                .resourceValues(forKeys: [.isSymbolicLinkKey, .totalFileAllocatedSizeKey])
+            return total + (values?.isSymbolicLink == true ? 0 : Int64(values?.totalFileAllocatedSize ?? 0))
+        })
+    }
+
+    /// What removing `weights` deletes. Weights with a repository to
+    /// themselves: its folder. Weights that name their files: those links,
+    /// and each blob no other link in the cache points to (quantizations can
+    /// have a part in common, kept once).
+    private func going(_ weights: [EnginePackage.Weights]) throws -> (links: [String], blobs: [String], folders: [String]) {
+        guard !weights.isEmpty, FileManager.default.fileExists(atPath: hub.path) else { return ([], [], []) }
+        let all = try links()
+        let folders = weights.filter(\.files.isEmpty).map { Self.place(folder($0)) }
+        let named = weights.filter { !$0.files.isEmpty }
+        let files = named.flatMap(files)
+        let gone = Set(files.map(Self.place))
+        let goes = { (path: String) in gone.contains(path) || folders.contains { path.hasPrefix($0 + "/") } }
+        // What the links that stay point to.
+        let needed = Set(all.filter { !goes($0.key) }.values)
+        for weights in weights {
+            let own = weights.files.isEmpty ? [Self.place(folder(weights))] : self.files(weights).map(Self.place)
+            let used = own.contains { path in
+                needed.contains { $0 == path || path.hasPrefix($0 + "/")
+                    || (weights.files.isEmpty && $0.hasPrefix(path + "/")) }
+            }
+            if used { throw RemovalError.needed(weights.name) }
+        }
+        let blobs = Set(files.compactMap(Self.target)).subtracting(needed)
+        return (gone.sorted(), blobs.sorted(), folders)
+    }
+
+    /// Every link in the cache's repositories, and where it points: a
+    /// snapshot's to its blob, a blob's to the shared store. Throws if any of
+    /// it can't be read.
+    private func links() throws -> [String: String] {
+        var links: [String: String] = [:]
+        let names: [String]
+        do { names = try FileManager.default.contentsOfDirectory(atPath: hub.path) } catch {
+            throw RemovalError.unreadable(hub.path)
+        }
+        // "models--owner--name", and datasets and spaces likewise.
+        for name in names where name.contains("--") {
+            var unreadable: URL?
+            guard let items = FileManager.default.enumerator(
+                at: hub.appendingPathComponent(name), includingPropertiesForKeys: [.isSymbolicLinkKey], options: [],
+                errorHandler: { url, error in
+                    // Gone since it was listed (a download's temporary file) is fine.
+                    if (error as? CocoaError)?.code == .fileReadNoSuchFile { return true }
+                    unreadable = url
+                    return false
+                }) else { throw RemovalError.unreadable(name) }
+            for case let item as URL in items
+            where (try? item.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true {
+                guard let target = Self.target(item) else { throw RemovalError.unreadable(item.path) }
+                links[Self.place(item)] = target
+            }
+            if let unreadable { throw RemovalError.unreadable(unreadable.path) }
+        }
+        return links
+    }
+
+    /// A path to compare by: its folder's links followed, not its own.
+    private static func place(_ url: URL) -> String {
+        url.deletingLastPathComponent().resolvingSymlinksInPath().appendingPathComponent(url.lastPathComponent).path
+    }
+
+    /// Where a link points, one step; nil for a plain file.
     private static func target(_ link: URL) -> String? {
         guard let path = try? FileManager.default.destinationOfSymbolicLink(atPath: link.path) else { return nil }
-        return URL(fileURLWithPath: path, relativeTo: link.deletingLastPathComponent()).standardizedFileURL.path
-    }
-
-    /// The blobs any of a repository's snapshots links to.
-    private func linked(_ repository: URL) -> Set<String> {
-        let snapshots = repository.appendingPathComponent("snapshots")
-        guard let items = FileManager.default.enumerator(atPath: snapshots.path) else { return [] }
-        return Set(items.compactMap { ($0 as? String).flatMap { Self.target(snapshots.appendingPathComponent($0)) } })
+        let folder = link.deletingLastPathComponent().resolvingSymlinksInPath()
+        return place(URL(fileURLWithPath: path, relativeTo: folder).standardizedFileURL)
     }
 
     /// The repository's unfinished files and their bytes on disk: those

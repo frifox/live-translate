@@ -337,6 +337,13 @@ final class EngineCenter {
     func size(_ package: EnginePackage) -> Int64 { store.size(package) }
     func size(_ weights: EnginePackage.Weights) -> Int64 { store.size(weights) }
 
+    /// What Uninstall says of the files that stay; nil when all of them go.
+    func keeps(_ weights: EnginePackage.Weights, removing others: [EnginePackage.Weights] = []) -> String? {
+        let kept = store.kept(weights, removing: others)
+        guard kept >= 1_000_000 else { return nil }
+        return "\(ByteCountFormatter.string(fromByteCount: kept, countStyle: .file)) of it is shared with other models, or in Hugging Face's shared store, and stays."
+    }
+
     // MARK: Setup
 
     /// The voices Voice speaks in: the app's own, beside its worker, and the user's.

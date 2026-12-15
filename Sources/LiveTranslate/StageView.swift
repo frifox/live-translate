@@ -862,11 +862,13 @@ private struct WeightsRow: View {
         }
         .padding(.vertical, 10)
         .confirmationDialog("Uninstall \(package.name) \(weights.name)?", isPresented: $removing) {
-            Button("Delete \(PackageCard.size(engines.size(weights)))", role: .destructive) {
+            Button("Delete \(weights.name)", role: .destructive) {
                 Task { await engines.remove(weights, of: package) }
             }
         } message: {
-            Text("Its files are in Hugging Face's cache, where other apps may be using them.")
+            // Looked up only when asking: it reads the whole cache's links.
+            Text((removing ? "\(PackageCard.size(engines.size(weights))) on this Mac. " + (engines.keeps(weights).map { $0 + " " } ?? "") : "")
+                 + "Its files are in Hugging Face's cache, where other apps may be using them.")
         }
     }
 }
@@ -893,7 +895,8 @@ private struct UninstallSheet: View {
             }
             ForEach(models) { weights in
                 choice("Delete \(weights.name) Model", size: engines.size(weights),
-                       note: "NOTE: other apps may be using the files",
+                       note: [engines.keeps(weights, removing: models.filter { deleteWeights.contains($0.id) }),
+                              "NOTE: other apps may be using the files"].compactMap { $0 }.joined(separator: "\n"),
                        isOn: Binding(get: { deleteWeights.contains(weights.id) },
                                      set: { on in
                                          if on { deleteWeights.insert(weights.id) } else { deleteWeights.remove(weights.id) }

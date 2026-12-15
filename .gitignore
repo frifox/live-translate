@@ -4,3 +4,4 @@
 .DS_Store
 build/signing.env
 __pycache__/
+/hosted-test/

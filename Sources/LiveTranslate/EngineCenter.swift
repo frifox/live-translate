@@ -75,6 +75,9 @@ final class EngineCenter {
     private var installed: [String: EngineStore.Installed] = [:]
     /// The weights in the cache, as "<package id>/<weights id>".
     private var downloaded: Set<String> = []
+    /// Bytes on disk: a package's engine by its id, weights as in `downloaded`.
+    private var sizes: [String: Int64] = [:]
+    @ObservationIgnored private var measuring: Task<Void, Never>?
     /// The weights each package loads, by id, as the user selected them.
     private var selected: [String: String]
     /// The weights each loaded package has in memory.
@@ -127,7 +130,7 @@ final class EngineCenter {
     private static func enabledKey(_ package: EnginePackage) -> String { "engine.enabled.\(package.id)" }
     private static func chosenKey(_ model: Model) -> String { "engine.chosen.\(model.rawValue)" }
     private static func weightsKey(_ package: EnginePackage) -> String { "engine.weights.\(package.id)" }
-    private static func key(_ package: EnginePackage, _ weights: EnginePackage.Weights) -> String {
+    private nonisolated static func key(_ package: EnginePackage, _ weights: EnginePackage.Weights) -> String {
         "\(package.id)/\(weights.id)"
     }
 
@@ -137,6 +140,30 @@ final class EngineCenter {
         downloaded = Set(EngineCatalog.all.flatMap { package in
             package.weights.filter(store.has).map { Self.key(package, $0) }
         })
+        measure()
+    }
+
+    /// Adds up what each engine and its weights take on disk, in the
+    /// background: an engine can have 25,000 files, and counting them as its
+    /// tab was drawn held the tab up. The sizes before stay until then.
+    private func measure() {
+        measuring?.cancel()
+        let store = store, downloaded = downloaded
+        measuring = Task {
+            let sizes = await Task.detached(priority: .utility) {
+                var sizes: [String: Int64] = [:]
+                for package in EngineCatalog.all {
+                    if FileManager.default.fileExists(atPath: store.folder(package).path) {
+                        sizes[package.id] = store.size(package)
+                    }
+                    for weights in package.weights where downloaded.contains(Self.key(package, weights)) {
+                        sizes[Self.key(package, weights)] = store.size(weights)
+                    }
+                }
+                return sizes
+            }.value
+            if !Task.isCancelled { self.sizes = sizes }
+        }
     }
 
     // MARK: Weights
@@ -333,9 +360,11 @@ final class EngineCenter {
         return activity.report(app: "Live Translate \(version) (\(build))", folder: store.root)
     }
 
-    /// Bytes on disk, for its tab and Uninstall's question.
-    func size(_ package: EnginePackage) -> Int64 { store.size(package) }
-    func size(_ weights: EnginePackage.Weights) -> Int64 { store.size(weights) }
+    /// Bytes on disk, for its tab and Uninstall's question; nil until counted.
+    func size(_ package: EnginePackage) -> Int64? { sizes[package.id] }
+    func size(_ package: EnginePackage, _ weights: EnginePackage.Weights) -> Int64? {
+        sizes[Self.key(package, weights)]
+    }
 
     /// What Uninstall says of the files that stay; nil when all of them go.
     func keeps(_ weights: EnginePackage.Weights, removing others: [EnginePackage.Weights] = []) -> String? {

@@ -787,8 +787,9 @@ private struct PackageCard: View {
         }
     }
 
-    static func size(_ bytes: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: max(bytes, 0), countStyle: .file)
+    /// "805 MB"; a dash until it is counted.
+    static func size(_ bytes: Int64?) -> String {
+        bytes.map { ByteCountFormatter.string(fromByteCount: max($0, 0), countStyle: .file) } ?? "—"
     }
 }
 
@@ -817,7 +818,7 @@ private struct WeightsRow: View {
                     if engines.isLoaded(package, weights) { Badge(text: "Loaded", tint: .appGreen) }
                 }
                 HStack(spacing: 14) {
-                    Label(has ? PackageCard.size(engines.size(weights)) : weights.size, systemImage: "internaldrive")
+                    Label(has ? PackageCard.size(engines.size(package, weights)) : weights.size, systemImage: "internaldrive")
                         .help(has ? "In Hugging Face's cache" : "To download on Install")
                     Label(weights.memorySize ?? "—", systemImage: "memorychip")
                         .help(weights.memorySize.map { "About \($0) of GPU memory while it runs" } ?? "")
@@ -867,7 +868,7 @@ private struct WeightsRow: View {
             }
         } message: {
             // Looked up only when asking: it reads the whole cache's links.
-            Text((removing ? "\(PackageCard.size(engines.size(weights))) on this Mac. " + (engines.keeps(weights).map { $0 + " " } ?? "") : "")
+            Text((removing ? "\(PackageCard.size(engines.size(package, weights))) on this Mac. " + (engines.keeps(weights).map { $0 + " " } ?? "") : "")
                  + "Its files are in Hugging Face's cache, where other apps may be using them.")
         }
     }
@@ -884,17 +885,16 @@ private struct UninstallSheet: View {
 
     var body: some View {
         let engine = FileManager.default.fileExists(atPath: engines.store.folder(package).path)
-            ? engines.size(package) : 0
         let models = package.weights.filter { engines.has(package, $0) }
-        let deletes = (deleteEngine && engine > 0) || !deleteWeights.isEmpty
+        let deletes = (deleteEngine && engine) || !deleteWeights.isEmpty
         VStack(alignment: .leading, spacing: 14) {
             Text("Uninstall \(package.name)?").font(.headline)
-            if engine > 0 {
-                choice("Delete Engine", size: engine, note: "Python and packages, in the app's folder",
+            if engine {
+                choice("Delete Engine", size: engines.size(package), note: "Python and packages, in the app's folder",
                        isOn: $deleteEngine)
             }
             ForEach(models) { weights in
-                choice("Delete \(weights.name) Model", size: engines.size(weights),
+                choice("Delete \(weights.name) Model", size: engines.size(package, weights),
                        note: [engines.keeps(weights, removing: models.filter { deleteWeights.contains($0.id) }),
                               "NOTE: other apps may be using the files"].compactMap { $0 }.joined(separator: "\n"),
                        isOn: Binding(get: { deleteWeights.contains(weights.id) },
@@ -909,7 +909,7 @@ private struct UninstallSheet: View {
                 .keyboardShortcut(.cancelAction)
                 .buttonStyle(.bordered)
                 Button(role: .destructive) {
-                    let engineGoes = deleteEngine && engine > 0
+                    let engineGoes = deleteEngine && engine
                     let weightsGo = models.filter { deleteWeights.contains($0.id) }
                     dismiss()
                     Task { await engines.remove(package, engine: engineGoes, weights: weightsGo) }
@@ -929,13 +929,13 @@ private struct UninstallSheet: View {
     }
 
     /// A checkbox with its size and a line on what it is.
-    private func choice(_ title: String, size: Int64, note: String, isOn: Binding<Bool>) -> some View {
+    private func choice(_ title: String, size: Int64?, note: String, isOn: Binding<Bool>) -> some View {
         Toggle(isOn: isOn) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
                     Text(title)
                     Spacer()
-                    Text(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
+                    Text(PackageCard.size(size))
                         .monospacedDigit().foregroundStyle(.secondary)
                 }
                 Text(note)

@@ -506,10 +506,22 @@ public struct EngineStore: Sendable {
     public let root: URL
     /// Hugging Face's cache of models, shared with other apps.
     public let hub: URL
+    /// Caches of their own for some weights, by locator, in place of `hub`.
+    public let hubs: [String: URL]
 
-    public init(root: URL, hub: URL = EngineStore.hubCache()) {
+    public init(root: URL, hub: URL = EngineStore.hubCache(), hubs: [String: URL] = [:]) {
         self.root = root
         self.hub = hub
+        self.hubs = hubs
+    }
+
+    /// The cache `weights` are in: their own, else the one for all.
+    public func hub(_ weights: EnginePackage.Weights) -> URL { hubs[weights.locator] ?? hub }
+
+    /// `weights` by the cache they are in, each with a store of that cache alone.
+    private func caches(_ weights: [EnginePackage.Weights]) -> [(store: EngineStore, weights: [EnginePackage.Weights])] {
+        Dictionary(grouping: weights) { hub($0).standardizedFileURL }
+            .map { (EngineStore(root: root, hub: $0.key), $0.value) }
     }
 
     /// Where Hugging Face's own tools keep models: $HF_HUB_CACHE, else
@@ -524,8 +536,13 @@ public struct EngineStore: Sendable {
 
     /// The models' cache in a folder the user picked: a Hugging Face cache
     /// itself, or the "hub" in it, where Hugging Face keeps one; an empty
-    /// folder becomes one, and any other gets a "hub" folder of its own.
+    /// folder becomes one, and any other gets a "hub" folder of its own. For
+    /// a model's own folder, or one in it, the cache the model is in.
     public static func cache(in folder: URL) -> URL {
+        let parts = folder.standardizedFileURL.pathComponents
+        if let model = parts.firstIndex(where: { $0.hasPrefix("models--") }) {
+            return URL(fileURLWithPath: NSString.path(withComponents: Array(parts[..<model])), isDirectory: true)
+        }
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         let hub = folder.appendingPathComponent("hub", isDirectory: true)
         if names.contains(where: { $0.hasPrefix("models--") }) { return folder }
@@ -537,12 +554,13 @@ public struct EngineStore: Sendable {
         (try? folder.resourceValues(forKeys: [.isVolumeKey]))?.isVolume == true
     }
 
-    /// Whether the models' folder can't be reached: it is on a disk that
-    /// isn't connected. A folder only not made yet isn't away.
-    public var hubIsAway: Bool {
-        let parts = hub.standardizedFileURL.pathComponents
-        guard parts.count > 2, parts[1] == "Volumes" else { return false }
-        return !Self.isDisk(URL(fileURLWithPath: "/Volumes/" + parts[2], isDirectory: true))
+    /// The disk `folder` is on, when it isn't connected: the folder can't be
+    /// reached. Nil for one that can, or is only not made yet.
+    public static func missingDisk(_ folder: URL) -> String? {
+        let parts = folder.standardizedFileURL.pathComponents
+        guard parts.count > 2, parts[1] == "Volumes",
+              !isDisk(URL(fileURLWithPath: "/Volumes/" + parts[2], isDirectory: true)) else { return nil }
+        return parts[2]
     }
 
     public static var defaultRoot: URL {
@@ -558,10 +576,10 @@ public struct EngineStore: Sendable {
         folder(package).appendingPathComponent("venv/bin/python")
     }
 
-    /// The weights' folder in Hugging Face's cache: models--<owner>--<name>,
+    /// The weights' folder in their Hugging Face cache: models--<owner>--<name>,
     /// as Hugging Face names it.
     public func folder(_ weights: EnginePackage.Weights) -> URL {
-        hub.appendingPathComponent("models--" + weights.repository.replacingOccurrences(of: "/", with: "--"),
+        hub(weights).appendingPathComponent("models--" + weights.repository.replacingOccurrences(of: "/", with: "--"),
                                    isDirectory: true)
     }
 
@@ -661,13 +679,15 @@ public struct EngineStore: Sendable {
     /// had in the store the cache's repositories share go once nothing else
     /// links to them.
     public func remove(_ package: EnginePackage, engine: Bool = true, weights: [EnginePackage.Weights] = []) throws {
-        let going = try going(weights)
+        let caches = try caches(weights).map { cache in (store: cache.store, going: try cache.store.going(cache.weights)) }
         let folders = engine ? [folder(package).path] : []
-        for path in going.links + going.blobs + going.folders + folders
+        for path in caches.flatMap({ $0.going.links + $0.going.blobs + $0.going.folders }) + folders
         where (try? FileManager.default.attributesOfItem(atPath: path)) != nil {
             try FileManager.default.removeItem(atPath: path)
         }
-        for path in going.stored { try sweep(path) }
+        for cache in caches {
+            for path in cache.going.stored { try cache.store.sweep(path) }
+        }
     }
 
     /// The files Hugging Face's repositories share: blobs/<2 digits>/<hash>,
@@ -707,6 +727,11 @@ public struct EngineStore: Sendable {
     /// How many of the bytes of `weights` stay on disk when it is removed
     /// along with `others`: files another model uses.
     public func kept(_ weights: EnginePackage.Weights, removing others: [EnginePackage.Weights] = []) -> Int64 {
+        if !hubs.isEmpty {
+            let cache = hub(weights).standardizedFileURL
+            return EngineStore(root: root, hub: cache)
+                .kept(weights, removing: others.filter { hub($0).standardizedFileURL == cache })
+        }
         let all = size(weights)
         guard let going = try? going(others.contains(weights) ? others : others + [weights]) else { return all }
         let own: [String]
@@ -735,7 +760,7 @@ public struct EngineStore: Sendable {
     /// themselves: its folder. Weights that name their files: those links,
     /// and each blob no other link in the cache points to (quantizations can
     /// have a part in common, kept once). And what only those used in the
-    /// shared store.
+    /// shared store. For weights in this store's `hub` (see `caches`).
     private func going(_ weights: [EnginePackage.Weights]) throws
         -> (links: [String], blobs: [String], folders: [String], stored: [String]) {
         guard !weights.isEmpty, FileManager.default.fileExists(atPath: hub.path) else { return ([], [], [], []) }
@@ -869,9 +894,9 @@ public struct EngineStore: Sendable {
     /// where a plain download grows on disk as it arrives, which is how its
     /// progress and speed are measured. `token` is the user's Hugging Face
     /// token, if they gave one: higher limits, faster downloads.
-    public func environment(_ package: EnginePackage, offline: Bool, token: String? = nil) -> [String: String] {
+    public func environment(_ weights: EnginePackage.Weights?, offline: Bool, token: String? = nil) -> [String: String] {
         var environment = [
-            "HF_HUB_CACHE": hub.path,
+            "HF_HUB_CACHE": (weights.map(hub) ?? hub).path,
             "HF_HUB_OFFLINE": offline ? "1" : "0",
             "HF_HUB_DISABLE_TELEMETRY": "1",
             "PYTHONNOUSERSITE": "1",

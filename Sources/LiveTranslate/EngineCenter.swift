@@ -113,7 +113,7 @@ final class EngineCenter {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let root = defaults.string(forKey: SettingKey.storage).map { URL(fileURLWithPath: $0, isDirectory: true) }
-        store = EngineStore(root: root ?? EngineStore.defaultRoot, hub: Self.modelsFolder(defaults))
+        store = Self.store(root ?? EngineStore.defaultRoot, defaults)
         enabledIDs = Set(EngineCatalog.all.filter { package in
             defaults.object(forKey: Self.enabledKey(package)) as? Bool ?? Self.enabledAtFirst.contains(package.id)
         }.map(\.id))
@@ -147,7 +147,12 @@ final class EngineCenter {
 
     /// Looks at the disk again.
     func refresh() {
-        modelsReachable = !store.hubIsAway
+        modelsAway = Self.connect(store.hub)
+        weightsAway = Dictionary(uniqueKeysWithValues: EngineCatalog.all.flatMap { package in
+            package.weights.compactMap { weights in
+                Self.connect(store.hub(weights), hasOwnFolder(weights) ? weights.name : nil).map { (Self.key(package, weights), $0) }
+            }
+        })
         installed = Dictionary(uniqueKeysWithValues: EngineCatalog.all.map { ($0.id, store.installed($0)) })
         downloaded = Set(EngineCatalog.all.flatMap { package in
             package.weights.filter(store.has).map { Self.key(package, $0) }
@@ -521,7 +526,7 @@ final class EngineCenter {
             sink.yield(.line(line))
             console.yield(line)
         }
-        let python = store.python(package), environment = store.environment(package, offline: true)
+        let python = store.python(package), environment = store.environment(weights, offline: true)
         let repository = weights?.locator ?? ""
         let engine: any WorkerEngine = switch package.model {
         case .translation:
@@ -655,38 +660,63 @@ final class EngineCenter {
 
     var busy: Bool { !setups.isEmpty || !loading.isEmpty || !loaded.isEmpty || !inUse.isEmpty }
 
-    /// The folder models are kept in: the user's, wherever its disk is now,
-    /// else Hugging Face's own.
-    private static func modelsFolder(_ defaults: UserDefaults) -> URL {
-        guard let path = defaults.string(forKey: SettingKey.models) else { return EngineStore.hubCache() }
-        let folder = URL(fileURLWithPath: path, isDirectory: true)
+    /// The folder of the user's saved under `key`, wherever its disk is now.
+    private static func folder(_ key: String, _ defaults: UserDefaults) -> URL? {
+        guard let path = defaults.string(forKey: key) else { return nil }
         var stale = false
-        if !FileManager.default.fileExists(atPath: path), let bookmark = defaults.data(forKey: SettingKey.modelsBookmark),
+        if !FileManager.default.fileExists(atPath: path), let bookmark = defaults.data(forKey: SettingKey.bookmark(key)),
            let found = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting],
                                 bookmarkDataIsStale: &stale),
            FileManager.default.fileExists(atPath: found.path) {
-            defaults.set(found.path, forKey: SettingKey.models)
+            defaults.set(found.path, forKey: key)
             return found
         }
-        return folder
+        return URL(fileURLWithPath: path, isDirectory: true)
+    }
+
+    /// The store at `root`, with models where the user keeps them: each in
+    /// its own folder, else in the one for all, else in Hugging Face's.
+    private static func store(_ root: URL, _ defaults: UserDefaults) -> EngineStore {
+        var hubs: [String: URL] = [:]
+        for package in EngineCatalog.all {
+            for weights in package.weights {
+                hubs[weights.locator] = folder(SettingKey.models(package, weights), defaults)
+            }
+        }
+        return EngineStore(root: root, hub: folder(SettingKey.models, defaults) ?? EngineStore.hubCache(), hubs: hubs)
     }
 
     /// Whether the user picked the models' folder.
     private(set) var ownModelsFolder = UserDefaults.standard.string(forKey: SettingKey.models) != nil
 
-    /// What to say while the models' disk isn't connected; nil when it is.
-    var modelsAway: String? {
-        guard !modelsReachable else { return nil }
-        let disk = store.hub.standardizedFileURL.pathComponents.dropFirst(2).first ?? ""
-        return "Connect the disk \"\(disk)\": your models are on it"
+    /// Whether `weights` have a folder of their own.
+    func hasOwnFolder(_ weights: EnginePackage.Weights) -> Bool { store.hubs[weights.locator] != nil }
+
+    /// What to say while the disk of the models' folder isn't connected; nil
+    /// when it is.
+    private(set) var modelsAway: String?
+    private var weightsAway: [String: String] = [:]
+
+    /// The same for the folder `weights` are in.
+    func away(_ package: EnginePackage, _ weights: EnginePackage.Weights) -> String? {
+        weightsAway[Self.key(package, weights)]
     }
-    private var modelsReachable = true
+
+    /// The same for all of `package`'s models, each disk once.
+    func away(_ package: EnginePackage) -> [String] {
+        package.weights.reduce(into: []) { all, weights in
+            if let away = away(package, weights), !all.contains(away) { all.append(away) }
+        }
+    }
+
+    private static func connect(_ folder: URL, _ model: String? = nil) -> String? {
+        EngineStore.missingDisk(folder).map { "Connect the disk \"\($0)\": \(model.map { $0 + " is" } ?? "your models are") on it" }
+    }
 
     /// Looks for the models again: their disk may have come, gone, or been
     /// renamed. A worker that has its model open goes on.
     private func findModels() {
-        let hub = Self.modelsFolder(defaults)
-        if hub != store.hub { store = EngineStore(root: store.root, hub: hub) }
+        store = Self.store(store.root, defaults)
         refresh()
     }
 
@@ -696,18 +726,40 @@ final class EngineCenter {
     /// set up, loaded or running.
     func keepModels(in folder: URL?) throws {
         guard !busy, !moving else { return }
-        if let folder {
-            let hub = EngineStore.cache(in: folder.standardizedFileURL)
-            try FileManager.default.createDirectory(at: hub, withIntermediateDirectories: true)
-            guard FileManager.default.isWritableFile(atPath: hub.path) else { throw CocoaError(.fileWriteNoPermission) }
-            defaults.set(hub.path, forKey: SettingKey.models)
-            defaults.set(try? hub.bookmarkData(), forKey: SettingKey.modelsBookmark)
-        } else {
-            defaults.removeObject(forKey: SettingKey.models)
-            defaults.removeObject(forKey: SettingKey.modelsBookmark)
-        }
+        try save(folder, SettingKey.models)
         ownModelsFolder = folder != nil
         findModels()
+    }
+
+    /// Not while `weights` are in memory, or the engine is busy.
+    func canKeep(_ weights: EnginePackage.Weights, of package: EnginePackage) -> Bool {
+        !moving && !isLoaded(package, weights) && setups[package.id] == nil && loading[package.id] == nil
+    }
+
+    /// Keeps `weights` alone in `folder`, or with the other models when nil;
+    /// nothing is moved.
+    func keep(_ weights: EnginePackage.Weights, of package: EnginePackage, in folder: URL?) throws {
+        guard canKeep(weights, of: package) else { return }
+        try save(folder, SettingKey.models(package, weights))
+        errors[package.id] = nil
+        findModels()
+    }
+
+    private func save(_ folder: URL?, _ key: String) throws {
+        guard let folder else {
+            defaults.removeObject(forKey: key)
+            defaults.removeObject(forKey: SettingKey.bookmark(key))
+            return
+        }
+        let hub = EngineStore.cache(in: folder.standardizedFileURL)
+        try FileManager.default.createDirectory(at: hub, withIntermediateDirectories: true)
+        // A disk that can only be read will do for models already on it.
+        let names = try FileManager.default.contentsOfDirectory(atPath: hub.path)
+        guard FileManager.default.isWritableFile(atPath: hub.path) || names.contains(where: { $0.hasPrefix("models--") }) else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        defaults.set(hub.path, forKey: key)
+        defaults.set(try? hub.bookmarkData(), forKey: SettingKey.bookmark(key))
     }
 
     /// Moves every file to `folder`, which must be empty. Only while nothing is
@@ -720,7 +772,7 @@ final class EngineCenter {
         defer { moving = false }
         let store = store
         try await Task.detached { try store.move(to: destination) }.value
-        self.store = EngineStore(root: destination, hub: self.store.hub)
+        self.store = Self.store(destination, defaults)
         if destination == EngineStore.defaultRoot.standardizedFileURL {
             defaults.removeObject(forKey: SettingKey.storage)
         } else {

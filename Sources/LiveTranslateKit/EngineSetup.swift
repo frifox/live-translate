@@ -91,7 +91,7 @@ public struct EngineSetup: Sendable {
         guard let runtime = package.runtime else { throw SetupError.unavailable(package.name) }
         guard FileManager.default.isExecutableFile(atPath: uv.path) else { throw SetupError.missing("uv") }
         guard FileManager.default.fileExists(atPath: worker.path) else { throw SetupError.missing("its worker script") }
-        guard weights == nil || !store.hubIsAway else { throw SetupError.away(store.hub.path) }
+        if let weights, EngineStore.missingDisk(store.hub(weights)) != nil { throw SetupError.away(store.hub(weights).path) }
         if environment { try await install(package, runtime: runtime, progress: progress, output: output) }
         if let weights {
             progress(Progress(step: .weights, fraction: 0))
@@ -164,7 +164,7 @@ public struct EngineSetup: Sendable {
                        progress: @escaping @Sendable (Progress) -> Void,
                        output: @escaping @Sendable (String) -> Void) async throws {
         let worker = PythonWorker(.init(python: store.python(package), script: worker, arguments: [package.runtime!.worker],
-                                        environment: store.environment(package, offline: false, token: token)),
+                                        environment: store.environment(weights, offline: false, token: token)),
                                   name: "setup.\(package.id)")
         worker.output = output
         defer { worker.stop() }

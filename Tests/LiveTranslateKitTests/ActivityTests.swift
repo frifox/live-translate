@@ -199,10 +199,10 @@ final class HuggingFaceTests: XCTestCase {
 
     func testTheTokenGoesOnlyToTheDownload() {
         let store = EngineStore(root: URL(fileURLWithPath: "/tmp/lt"))
-        let download = store.environment(EngineCatalog.gigaamV4, offline: false, token: "hf_x")
+        let download = store.environment(EngineCatalog.gigaamV4.weights.first, offline: false, token: "hf_x")
         XCTAssertEqual(download["HF_TOKEN"], "hf_x")
         XCTAssertEqual(download["HF_HUB_DISABLE_XET"], "1", "Xet assembles files at the end: no progress")
-        let running = store.environment(EngineCatalog.gigaamV4, offline: true, token: "hf_x")
+        let running = store.environment(EngineCatalog.gigaamV4.weights.first, offline: true, token: "hf_x")
         XCTAssertNil(running["HF_TOKEN"])
         XCTAssertEqual(running["HF_HUB_OFFLINE"], "1")
     }

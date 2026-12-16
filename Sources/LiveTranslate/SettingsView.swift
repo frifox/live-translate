@@ -267,7 +267,8 @@ private struct StorageSettings: View {
                                 : "Moving the engines takes a quick Set Up of each afterwards. Choosing another "
                                     + "folder for models moves nothing: it can be on an external disk, with models "
                                     + "already in it. Keep that disk connected while they run; from a slow one "
-                                    + "they take longer to load.") {
+                                    + "they take longer to load. A model can have a folder of its own: the folder "
+                                    + "button beside it, in its engine's tab.") {
                 SettingRow(name: "Engines", detail: "Their Python and packages") {
                     if engines.moving { ProgressView().controlSize(.small) }
                     path(engines.store.root)
@@ -316,13 +317,7 @@ private struct StorageSettings: View {
     }
 
     private func chooseModels(_ engines: EngineCenter) {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        panel.prompt = "Keep Models Here"
-        panel.message = "Choose a Hugging Face cache, or a folder or disk to keep one in"
-        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        guard let folder = NSOpenPanel.modelsFolder("Keep Models Here") else { return }
         keepModels(engines, in: folder)
     }
 
@@ -352,6 +347,20 @@ private struct StorageSettings: View {
         Task {
             do { try await engines.move(to: folder) } catch { problem = error.localizedDescription }
         }
+    }
+}
+
+extension NSOpenPanel {
+    /// Asks for a folder to keep models in; nil when cancelled.
+    static func modelsFolder(_ prompt: String, at current: URL? = nil) -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = prompt
+        panel.message = "Choose a Hugging Face cache, or a folder or disk to keep one in"
+        panel.directoryURL = current
+        return panel.runModal() == .OK ? panel.url : nil
     }
 }
 

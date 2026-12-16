@@ -65,9 +65,13 @@ enum SettingKey {
     static let testEngines = "showTestEngines"
     static let storage = "storageFolder"
     /// The user's folder for models in place of Hugging Face's, and a bookmark
-    /// of it, which finds it after its disk is renamed.
+    /// of it, which finds it after its disk is renamed; and the same for one
+    /// model, in place of that.
     static let models = "modelsFolder"
-    static let modelsBookmark = "modelsFolder.bookmark"
+    static func models(_ package: EnginePackage, _ weights: EnginePackage.Weights) -> String {
+        "modelsFolder.\(package.id).\(weights.id)"
+    }
+    static func bookmark(_ folder: String) -> String { folder + ".bookmark" }
     static let lockAfterUnchanged = "caption.lockAfterUnchanged"
     static let lockAfterSilence = "caption.lockAfterSilence"
     /// Seconds into a sentence after which the next comma splits it; past
@@ -206,7 +210,8 @@ final class Session {
                     ? "Turn on a \(model.role.lowercased()) engine in Settings, \(earlier.rawValue)"
                     : "\(earlier.rawValue) has no engine in this version yet"
             }
-            if !engines.isSetUp(package), !package.weights.isEmpty, let away = engines.modelsAway { return away }
+            if !engines.isSetUp(package), let weights = engines.weights(package),
+               let away = engines.away(package, weights) { return away }
             if !engines.isSetUp(package) { return "Set up \(package.name) in Settings, \(earlier.rawValue)" }
             if earlier == .voice, targetLanguage.voice == nil {
                 return "\(package.name) doesn't speak \(targetLanguage.name)"

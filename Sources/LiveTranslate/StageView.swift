@@ -694,7 +694,7 @@ private struct PackageCard: View {
         VStack(alignment: .leading, spacing: 14) {
             header(engines)
             if !package.weights.isEmpty {
-                if let away = engines.modelsAway { ErrorLabel(away) }
+                ForEach(engines.away(package), id: \.self) { ErrorLabel($0) }
                 Divider()
                 VStack(spacing: 0) {
                     ForEach(Array(package.weights.enumerated()), id: \.element.id) { index, weights in
@@ -899,6 +899,7 @@ private struct KeySection: View {
 private struct WeightsRow: View {
     @Environment(Session.self) private var session
     @State private var removing = false
+    @State private var problem: String?
     let package: EnginePackage
     let weights: EnginePackage.Weights
 
@@ -940,7 +941,7 @@ private struct WeightsRow: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .fixedSize()
-                .help(has ? "On this Mac, in Hugging Face's cache" : "To download on Install")
+                .help(has ? "In \(engines.store.hub(weights).path)" : "To download on Install")
             HStack(spacing: 8) {
                 if has {
                     Button("Uninstall", role: .destructive) { removing = true }
@@ -953,15 +954,20 @@ private struct WeightsRow: View {
                 } else {
                     Button("Install") { engines.setUp(package, weights: weights) }
                         .glassButton(prominent: true)
-                        .disabled(busy || engines.moving || engines.modelsAway != nil)
+                        .disabled(busy || engines.moving || engines.away(package, weights) != nil)
                         .help("Downloads \(weights.name) (about \(weights.size))"
                               + (engines.isInstalled(package) == .yes ? "" : ", after Python and the engine"))
                 }
             }
             // As wide as Uninstall, so every row's size lines up.
             .frame(width: 77, alignment: .trailing)
+            folder(engines)
         }
         .padding(.vertical, 6)
+        .alert("Can't keep \(weights.name) there", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+        } message: {
+            Text(problem ?? "")
+        }
         .confirmationDialog("Uninstall \(package.name) \(weights.name)?", isPresented: $removing) {
             Button("Delete \(weights.name)", role: .destructive) {
                 Task { await engines.remove(weights, of: package) }
@@ -971,6 +977,40 @@ private struct WeightsRow: View {
             Text((removing ? "\(PackageCard.size(engines.size(package, weights))) on this Mac. " + (engines.keeps(weights).map { $0 + " " } ?? "") : "")
                  + "Its files are in Hugging Face's cache, where other apps may be using them.")
         }
+    }
+}
+
+private extension WeightsRow {
+    /// Where the model is kept: a folder of its own, filled in, or with the others.
+    func folder(_ engines: EngineCenter) -> some View {
+        let own = engines.hasOwnFolder(weights), hub = engines.store.hub(weights)
+        let path = hub.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
+        return Menu {
+            Section(own ? "In its own folder: \(path)" : "With the other models: \(path)") {
+                Button("Choose Folder…") {
+                    if let folder = NSOpenPanel.modelsFolder("Keep \(weights.name) Here", at: own ? hub : nil) { keep(folder, engines) }
+                }
+                .disabled(!engines.canKeep(weights, of: package))
+                Button("Keep with the Other Models") { keep(nil, engines) }
+                    .disabled(!own || !engines.canKeep(weights, of: package))
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([engines.store.folder(weights)]) }
+                    .disabled(!engines.has(package, weights))
+            }
+            if !engines.canKeep(weights, of: package) { Text("Unload it to change its folder") }
+        } label: {
+            Image(systemName: own ? "folder.fill" : "folder")
+                .foregroundStyle(own ? AnyShapeStyle(Color.blue) : AnyShapeStyle(.secondary))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .handCursor()
+        .help(own ? "In its own folder: \(path)" : "Keep \(weights.name) in a folder of its own")
+        .accessibilityLabel("Folder of \(weights.name)")
+    }
+
+    private func keep(_ folder: URL?, _ engines: EngineCenter) {
+        do { try engines.keep(weights, of: package, in: folder) } catch { problem = error.localizedDescription }
     }
 }
 

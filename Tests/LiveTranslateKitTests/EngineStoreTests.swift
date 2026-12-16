@@ -81,7 +81,7 @@ final class EngineStoreTests: XCTestCase {
         let small = package.weights("3b")!, large = package.weights("10b")!
         XCTAssertEqual(package.standardWeights, large)
         XCTAssertEqual(store.folder(small).lastPathComponent, "models--google--madlad400-3b-mt")
-        XCTAssertEqual(store.environment(package, offline: true)["HF_HUB_CACHE"], hub.path)
+        XCTAssertEqual(store.environment(package.weights.first, offline: true)["HF_HUB_CACHE"], hub.path)
         // The engine is installed whatever its weights.
         try fakeSetUp(package, in: store)
         XCTAssertEqual(store.installed(package), .yes)
@@ -338,9 +338,54 @@ final class ModelsFolderTests: XCTestCase {
     }
 
     func testADiskNotConnectedIsAway() {
-        let hub = { EngineStore(root: URL(fileURLWithPath: "/tmp/lt"), hub: URL(fileURLWithPath: $0)).hubIsAway }
-        XCTAssertTrue(hub("/Volumes/No Such Disk \(UUID().uuidString)/hub"))
-        XCTAssertFalse(hub("/tmp/not made yet/hub"))
+        XCTAssertEqual(EngineStore.missingDisk(URL(fileURLWithPath: "/Volumes/No Such Disk/hub")), "No Such Disk")
+        XCTAssertNil(EngineStore.missingDisk(URL(fileURLWithPath: "/tmp/not made yet/hub")))
+    }
+
+    func testAModelsOwnFolderPickedIsItsCache() {
+        let cache = { EngineStore.cache(in: URL(fileURLWithPath: $0)).path }
+        XCTAssertEqual(cache("/a/hub/models--x--y"), "/a/hub")
+        XCTAssertEqual(cache("/a/hub/models--x--y/snapshots/1"), "/a/hub")
+    }
+
+    /// One model in a cache of its own, another of the same repository in the
+    /// one for all: each is found, loaded and deleted in its own.
+    func testAModelWithAFolderOfItsOwn() throws {
+        let hub = try temporary(), own = try temporary()
+        let q4 = try XCTUnwrap(EngineCatalog.qwen4.weights("ud-q4_k_xl"))
+        let other = try XCTUnwrap(EngineCatalog.qwen4.weights.first { $0 != q4 && $0.repository == q4.repository })
+        let plain = EngineStore(root: hub.appendingPathComponent("app"), hub: hub)
+        let store = EngineStore(root: plain.root, hub: hub, hubs: [q4.locator: own])
+        func add(_ weights: EnginePackage.Weights, to cache: URL) throws -> URL {
+            let folder = EngineStore(root: plain.root, hub: cache).folder(weights)
+            let name = try XCTUnwrap(weights.files.first).replacingOccurrences(of: "*", with: "x")
+            let file = folder.appendingPathComponent("snapshots/\(weights.revision ?? "main")/\(name)")
+            let blob = folder.appendingPathComponent("blobs/\(weights.id)")
+            for item in [file, blob] {
+                try FileManager.default.createDirectory(at: item.deletingLastPathComponent(), withIntermediateDirectories: true)
+            }
+            try Data(count: 2_000_000).write(to: blob)
+            try FileManager.default.createSymbolicLink(at: file, withDestinationURL: blob)
+            return blob
+        }
+        let shared = try add(q4, to: hub), otherBlob = try add(other, to: hub)
+        XCTAssertTrue(plain.has(q4))
+        XCTAssertFalse(store.has(q4), "only its own folder counts")
+        let mine = try add(q4, to: own)
+        XCTAssertTrue(store.has(q4))
+        XCTAssertTrue(store.has(other))
+        XCTAssertEqual(store.environment(q4, offline: true)["HF_HUB_CACHE"], own.path)
+        XCTAssertEqual(store.environment(other, offline: true)["HF_HUB_CACHE"], hub.path)
+        XCTAssertEqual(store.environment(nil, offline: true)["HF_HUB_CACHE"], hub.path)
+        XCTAssertEqual(store.kept(q4, removing: [other]), 0)
+        try store.remove(EngineCatalog.qwen4, engine: false, weights: [q4])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: mine.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: shared.path), "the copy in the other cache stays")
+        _ = try add(q4, to: own)
+        try store.remove(EngineCatalog.qwen4, engine: false, weights: [q4, other])
+        XCTAssertFalse(store.has(q4))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: otherBlob.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: shared.path))
     }
 
     func testAttributeFilesAreNotModels() throws {

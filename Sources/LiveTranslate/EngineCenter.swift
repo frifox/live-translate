@@ -69,6 +69,9 @@ final class EngineCenter {
     /// The saved Hugging Face token, as a hint ("hf_…k3Qz"), or nil. Read
     /// without the token itself, so launching doesn't ask for Keychain access.
     private(set) var tokenHint: String? = HuggingFace.savedHint
+    /// The saved API keys, as hints, by company.
+    private var keyHints = Dictionary(uniqueKeysWithValues: EngineCatalog.cloudTranslators.compactMap(\.cloud)
+        .compactMap { cloud in APIKeys.savedHint(cloud.company).map { (cloud.company, $0) } })
     /// What the session is running: switched only when stopped.
     var inUse: Set<String> = []
 
@@ -264,7 +267,7 @@ final class EngineCenter {
         switch installed[package.id] ?? .no {
         case .no: return .notSetUp
         case .stale: return .stale
-        case .yes: return hasWeights(package) ? .ready : .notSetUp
+        case .yes: return hasWeights(package) && hasKey(package) ? .ready : .notSetUp
         }
     }
 
@@ -273,7 +276,7 @@ final class EngineCenter {
     /// Set up by this app, in this folder, with its selected weights: it can
     /// be loaded (a failed load is tried again on Start).
     func isSetUp(_ package: EnginePackage) -> Bool {
-        installed[package.id] == .yes && hasWeights(package) && setups[package.id] == nil
+        installed[package.id] == .yes && hasWeights(package) && hasKey(package) && setups[package.id] == nil
     }
 
     /// Its engine (Python and packages) is installed, whatever its weights.
@@ -514,7 +517,8 @@ final class EngineCenter {
         let engine: any WorkerEngine = switch package.model {
         case .translation:
             PythonTranslationEngine(python: python, script: tools.worker, engine: runtime.worker,
-                                    weights: repository, environment: environment, output: output)
+                                    weights: package.cloud?.locator ?? repository,
+                                    key: package.cloud.flatMap { APIKeys.key($0.company) }, environment: environment, output: output)
         case .voice:
             PythonSpeechEngine(python: python, script: tools.worker, engine: runtime.worker,
                                weights: repository, environment: environment, output: output)
@@ -591,6 +595,31 @@ final class EngineCenter {
         loaded[package.id] = nil
         loadedWeights[package.id] = nil
         errors[package.id] = why
+    }
+
+    // MARK: API keys
+
+    /// The key saved for `package`'s company, as a hint ("…k3Qz"); nil for none.
+    func keyHint(_ package: EnginePackage) -> String? { package.cloud.flatMap { keyHints[$0.company] } }
+
+    /// Its API key is saved, or it needs none.
+    private func hasKey(_ package: EnginePackage) -> Bool { package.cloud == nil || keyHint(package) != nil }
+
+    /// Saves the key, then installs what asks with it, if it isn't. The key
+    /// is tried when the translator loads.
+    func saveKey(_ key: String, for package: EnginePackage) throws {
+        guard let cloud = package.cloud else { return }
+        try APIKeys.save(key, for: cloud.company, name: cloud.companyName)
+        keyHints[cloud.company] = APIKeys.hint(key)
+        errors[package.id] = nil
+        if installed[package.id] != .yes { setUp(package) }
+    }
+
+    func removeKey(_ package: EnginePackage) {
+        guard let cloud = package.cloud, !inUse.contains(package.id) else { return }
+        APIKeys.remove(cloud.company)
+        keyHints[cloud.company] = nil
+        Task { await unload(package) }
     }
 
     // MARK: Hugging Face

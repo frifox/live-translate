@@ -1,5 +1,6 @@
-"""The translating of Qwen4 (qwen4.py runs the model): the instructions, the
-conversation, and the check on each reply.
+"""The translating of Qwen4 (qwen4.py runs the model), and of the cloud
+translators (cloud.py asks theirs): the instructions, the conversation, and
+the check on each reply.
 
 A chat model, not a translator: it translates as the live interpreter of a
 church service, told so in its instructions. Each caption line is one message
@@ -130,23 +131,17 @@ class Conversation:
         import sys
 
         conversation = (context, source, target)
-        message = f"<|im_start|>user\n<{source}>{text}</{source}><|im_end|>\n<|im_start|>assistant\n<think></think>"
         new = context is None or conversation != self.conversation
         if new:
             self.conversation = conversation if context is not None else None
-            prompt = ("<|im_start|>system\nReasoning effort is set to off.<|im_end|>\n"
-                      f"<|im_start|>system\n{self.instructions(source, target)}<|im_end|>\n" + message)
-        else:
-            # Closes the reply before, kept without its end mark.
-            prompt = "<|im_end|>\n" + message
-        self.open(prompt, new)
+        self.begin(text, source, target, new)
         cancelled = None
         try:
             check()
         except Exception as error:
             cancelled = error
         reply, kept = self.reply()
-        why = wrong(reply, text) if cancelled is None else None
+        why = self.fault(reply, text) if cancelled is None else None
         if why:
             print(f"made again ({why}): {reply}", file=sys.stderr, flush=True)
             quotes = any(mark in text for mark in QUOTES)
@@ -160,6 +155,22 @@ class Conversation:
             piece(reply)
         if cancelled is not None:
             raise cancelled
+
+    def begin(self, text, source, target, new):
+        """Opens the message with `text`, of a new conversation if `new`, in
+        Qwen4's chat format."""
+        message = f"<|im_start|>user\n<{source}>{text}</{source}><|im_end|>\n<|im_start|>assistant\n<think></think>"
+        if new:
+            prompt = ("<|im_start|>system\nReasoning effort is set to off.<|im_end|>\n"
+                      f"<|im_start|>system\n{self.instructions(source, target)}<|im_end|>\n" + message)
+        else:
+            # Closes the reply before, kept without its end mark.
+            prompt = "<|im_end|>\n" + message
+        self.open(prompt, new)
+
+    def fault(self, reply, text):
+        """Why `reply` is to be made again, or None."""
+        return wrong(reply, text)
 
     # What an engine gives.
 

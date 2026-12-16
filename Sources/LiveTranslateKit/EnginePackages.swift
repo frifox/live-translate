@@ -24,6 +24,11 @@ public struct EnginePackage: Identifiable, Hashable, Sendable {
     /// What it is, in a few words: "Speech recognition, RNN-T, on MLX".
     public let detail: String
     public let engine: EngineKind
+    /// Where Settings lists it, among a stage's engines; nil for a stage
+    /// whose engines are all of a kind.
+    public var group: Group? = nil
+    /// The service that does its work, for an engine that isn't on this Mac.
+    public var cloud: Cloud? = nil
     /// What runs it on the Mac's GPU, or nil for none (or not known yet).
     public var acceleration: Acceleration? = nil
     /// The languages a speech recognizer hears, by tag ("ru"), the first
@@ -41,6 +46,29 @@ public struct EnginePackage: Identifiable, Hashable, Sendable {
     public let runtime: Runtime?
     /// Shown only in Development mode.
     public let developer: Bool
+
+    /// The kinds of translators, as Settings groups them.
+    public enum Group: String, CaseIterable, Sendable {
+        /// Asked over the internet.
+        case cloud = "Cloud"
+        /// A general model on this Mac, told to translate.
+        case local = "Local"
+        /// A model on this Mac that does nothing but translate.
+        case special = "Special"
+    }
+
+    /// A company's model, asked over the internet with the user's own key.
+    public struct Cloud: Hashable, Sendable {
+        /// Its key's name in the Keychain, and what the worker knows it by.
+        public let company: String
+        public let companyName: String
+        public let model: String
+        /// Where to make a key.
+        public let keyPage: URL
+
+        /// What the worker is given to load: "anthropic:claude-haiku-5-5".
+        public var locator: String { company + ":" + model }
+    }
 
     /// One set of weights: a size or variant of the model, from its own Hugging
     /// Face repository. Several can be downloaded at once; the engine loads the
@@ -224,7 +252,7 @@ public enum EngineCatalog {
     /// are estimated the same way, from their size.
     public static let madlad = EnginePackage(
         id: "madlad-400", model: .translation, name: "MADLAD-400-MT", tabName: "MADLAD",
-        detail: "Translation, bf16, on PyTorch (Metal)", engine: .python, acceleration: .metal, setup: 1,
+        detail: "Translation, bf16, on PyTorch (Metal)", engine: .python, group: .special, acceleration: .metal, setup: 1,
         license: "Apache-2.0", source: URL(string: "https://huggingface.co/collections/google/madlad-400"),
         weights: [
             .init("3b", "3B", detail: "3 billion parameters: fastest, least accurate",
@@ -254,8 +282,8 @@ public enum EngineCatalog {
     /// prompt. Memory measured on MLX at its peak translating: 12B 7,144 MB,
     /// 27B 15,586 MB.
     public static let translateGemma = EnginePackage(
-        id: "translategemma", model: .translation, name: "TranslateGemma",
-        detail: "Translation, 4-bit, on MLX", engine: .python, acceleration: .mlx, setup: 1,
+        id: "translategemma", model: .translation, name: "TranslateGemma", tabName: "Gemma",
+        detail: "Translation, 4-bit, on MLX", engine: .python, group: .special, acceleration: .mlx, setup: 1,
         license: "Gemma", source: URL(string: "https://huggingface.co/collections/google/translategemma"),
         weights: [
             .init("12b-4bit", "12B", detail: "12 billion parameters, 4-bit",
@@ -282,7 +310,7 @@ public enum EngineCatalog {
     /// 8 GB is well under MADLAD-10B's 21 GB.
     public static let hyMT = EnginePackage(
         id: "hy-mt1.5-7b", model: .translation, name: "HY-MT1.5",
-        detail: "Translation, 7B parameters, on MLX", engine: .python, acceleration: .mlx, setup: 1,
+        detail: "Translation, 7B parameters, on MLX", engine: .python, group: .special, acceleration: .mlx, setup: 1,
         license: "Tencent HY Community", source: URL(string: "https://huggingface.co/tencent/HY-MT1.5-7B"),
         weights: [
             .init("7b-8bit", "7B 8-bit", detail: "8-bit: as accurate as the original",
@@ -315,7 +343,7 @@ public enum EngineCatalog {
         return EnginePackage(
             id: "qwen4-35b-a3b-gguf", model: .translation, name: "Qwen4",
             detail: "Translation with the whole sermon as context, on llama.cpp", engine: .python,
-            acceleration: .metal, setup: 1, license: "Apache-2.0",
+            group: .local, acceleration: .metal, setup: 1, license: "Apache-2.0",
             source: URL(string: "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF"),
             weights: [
             .init("ud-iq1_s", "UD-IQ1_S", detail: "1-bit: the smallest, the least accurate (Unsloth Dynamic)", parameters: "35B", precision: "1-bit",
@@ -428,7 +456,37 @@ public enum EngineCatalog {
                        loadSteps: [.init("import", "Pretending to load"), .init("warmup", "Warming up")]),
         developer: true)
 
-    public static let all = [gigaamV4, parakeetV3, testWords, madlad, translateGemma, hyMT, qwen4, qwen3TTS]
+    // The cloud translators (python/engines/cloud.py). Nothing to download but Python
+    // and the company's library; each needs the user's own API key.
+
+    public static let gptLuna = cloudTranslator(
+        "gpt-luna", "GPT-6 Luna", tab: "Luna", detail: "Online, by OpenAI, with the whole sermon as context", library: "openai==3.69.1",
+        .init(company: "openai", companyName: "OpenAI", model: "gpt-6-luna",
+              keyPage: URL(string: "https://platform.openai.com/api-keys")!))
+
+    public static let claudeHaiku = cloudTranslator(
+        "claude-haiku", "Claude Haiku 5.5", tab: "Haiku", detail: "Online, by Anthropic, with the whole sermon as context", library: "anthropic==2.21.0",
+        .init(company: "anthropic", companyName: "Anthropic", model: "claude-haiku-5-5",
+              keyPage: URL(string: "https://platform.claude.com/settings/keys")!))
+
+    public static let deepSeek = cloudTranslator(
+        "deepseek-flash", "DeepSeek V4.1 Flash", tab: "DeepSeek", detail: "Online, by DeepSeek in China, with the whole sermon as context", library: "openai==3.69.1",
+        .init(company: "deepseek", companyName: "DeepSeek", model: "deepseek-flash",
+              keyPage: URL(string: "https://platform.deepseek.com/api_keys")!))
+
+    private static func cloudTranslator(_ id: String, _ name: String, tab: String, detail: String, library: String,
+                                        _ cloud: EnginePackage.Cloud) -> EnginePackage {
+        EnginePackage(id: id, model: .translation, name: name, tabName: tab, detail: detail, engine: .python, group: .cloud,
+                      cloud: cloud, setup: 1, license: "—", source: nil, weights: [],
+                      runtime: .init(python: "3.12", requirements: [library], worker: "cloud",
+                                     loadSteps: [.init("connect", "Checking the key with \(cloud.companyName)")]),
+                      developer: false)
+    }
+
+    /// In the order Settings and the Live page list them.
+    public static let all = [gigaamV4, parakeetV3, testWords, gptLuna, claudeHaiku, deepSeek, qwen4,
+                             madlad, hyMT, translateGemma, qwen3TTS]
+    public static let cloudTranslators = all.filter { $0.cloud != nil }
 
     public static func of(_ model: Model) -> [EnginePackage] { all.filter { $0.model == model } }
 

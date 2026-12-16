@@ -34,6 +34,13 @@ public final class PythonWorker: @unchecked Sendable {
             case .exited(let why): "The worker stopped: \(why)"
             }
         }
+
+        /// What to say of a sentence the engine left out (cloud.py's
+        /// `Skipped`), going on with the next; nil for any other failure.
+        public var skipped: String? {
+            guard case .failed(let message) = self, message.hasPrefix("Skipped: ") else { return nil }
+            return String(message.dropFirst("Skipped: ".count))
+        }
     }
 
     public let launch: Launch
@@ -65,7 +72,7 @@ public final class PythonWorker: @unchecked Sendable {
 
     /// Sends a request; its replies, up to and without its `done`.
     public func request(_ type: WorkerMessage, text: String? = nil, language: String? = nil, source: String? = nil,
-                        context: String? = nil,
+                        context: String? = nil, key: String? = nil,
                         voice: VoiceChoice? = nil, sampling: [String: Double]? = nil,
                         audio: [Float] = []) -> AsyncThrowingStream<WorkerFrame, Error> {
         AsyncThrowingStream { continuation in
@@ -79,7 +86,7 @@ public final class PythonWorker: @unchecked Sendable {
                     return id
                 }
                 try send(WorkerFrame(WorkerHeader(id: id, type: type, text: text, language: language, source: source,
-                                                  context: context, voice: voice,
+                                                  context: context, key: key, voice: voice,
                                                   sampling: sampling), audio: audio))
             } catch {
                 continuation.finish(throwing: error)

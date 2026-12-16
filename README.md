@@ -38,12 +38,24 @@ The app comes with three default voices. In **Settings → Voice** you can add n
 | Parakeet v3 | Weaker but supports more languages |
 
 ### Translate
+**Cloud:** online, with your own API key from the company. Every captioned sentence is sent to it.
 | Model | Notes |
 |---|---|
-| MADLAD-400 10B, 7B, 3B | Usually most accurate |
-| TranslateGemma 27B, 12B | Smaller download |
-| HY-MT1.5 7B (8-bit, 4-bit) | Smallest download |
+| GPT-6 Luna | OpenAI |
+| Claude Haiku 5.5 | Anthropic |
+| DeepSeek V4.1 Flash | DeepSeek, in China |
+
+**Local:** a general model on your Mac, told to translate.
+| Model | Notes |
+|---|---|
 | Qwen4 35B-A3B (unsloth GGUF, 1-bit to BF16) | Translates each sentence with the whole sermon as context (who "she" is, which church terms were used). 23 quantizations, from 21 GB (UD-IQ1_S) to 113 GB (BF16); UD-Q4_K_XL (36 GB) is the standard, needs about 39 GB of memory for itself, so a Mac with 64 GB. |
+
+**Special:** models on your Mac that only translate.
+| Model | Notes |
+|---|---|
+| MADLAD-400 10B, 7B, 3B | Translates each sentence on its own |
+| HY-MT1.5 7B (8-bit, 4-bit) | Smallest download |
+| TranslateGemma 27B, 12B | Smaller download |
 
 ### Voice
 | Model | Notes |

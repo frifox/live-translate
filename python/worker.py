@@ -9,6 +9,7 @@ WorkerProtocol.swift):
 
     python worker.py gigaam_v4   GigaAM-v4 RNN-T on MLX (gigaam-mlx)
     python worker.py madlad      MADLAD-400-10B-MT on PyTorch (Metal), bf16
+    python worker.py cloud       Claude Haiku, GPT Luna or DeepSeek, over the internet
     python worker.py qwen3_tts   Qwen3-TTS 1.7B CustomVoice on MLX (mlx-audio)
     python worker.py stand_in    no model: canned words, for testing the app
 
@@ -122,7 +123,9 @@ class Worker:
                 write_frame({"id": request_id, "type": "done"})
             except Exception as error:  # reported to the app, which shows it
                 traceback.print_exc()
-                write_frame({"id": request_id, "type": "error", "text": f"{type(error).__name__}: {error}"})
+                # A RuntimeError is an engine saying what is wrong, in words.
+                name = "" if type(error) is RuntimeError else f"{type(error).__name__}: "
+                write_frame({"id": request_id, "type": "error", "text": f"{name}{error}"})
 
 
 def fetch(locator, ignore=None):

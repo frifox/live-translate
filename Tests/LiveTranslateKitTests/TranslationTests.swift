@@ -71,6 +71,36 @@ struct TranslationTests {
         #expect(engine.contexts == ["A", nil])
     }
 
+    @Test func translatorsAreGrouped() {
+        let names = { (group: EnginePackage.Group) in
+            EngineCatalog.of(.translation).filter { $0.group == group }.map(\.tabName)
+        }
+        #expect(names(.cloud) == ["Luna", "Haiku", "DeepSeek"])
+        #expect(EngineCatalog.of(.translation).filter { $0.group == .local } == [EngineCatalog.qwen4])
+        #expect(EngineCatalog.of(.translation).filter { $0.group == .special }
+            == [EngineCatalog.madlad, EngineCatalog.hyMT, EngineCatalog.translateGemma])
+        #expect(EngineCatalog.of(.translation).allSatisfy { $0.group != nil })
+    }
+
+    @Test func cloudTranslatorsAreInterpretersWithAKey() {
+        for package in EngineCatalog.cloudTranslators {
+            #expect(package.weights.isEmpty && package.runtime?.requirements.count == 1)
+            #expect(Set(Patches.of(package).map(\.id))
+                == ["translation.glossary", "translation.repetition", "translation.memory"])
+        }
+        #expect(EngineCatalog.claudeHaiku.cloud?.locator == "anthropic:claude-haiku-5-5")
+        #expect(APIKeys.cleaned("  sk-test-0123456789abcdef\n") == "sk-test-0123456789abcdef")
+        #expect(APIKeys.cleaned("hf_0123456789abcdefghij") == nil)
+        #expect(APIKeys.hint("sk-test-0123456789abcdef") == "…cdef")
+    }
+
+    @Test func aSentenceLeftOutIsToldFromAFailure() {
+        typealias E = PythonWorker.WorkerError
+        #expect(E.failed("Skipped: OpenAI is busy: a sentence was left out").skipped == "OpenAI is busy: a sentence was left out")
+        #expect(E.failed("OpenAI doesn't accept the API key").skipped == nil)
+        #expect(E.exited("Skipped: x").skipped == nil)
+    }
+
     @Test func newTranslatorsShareThePatchesButVerseNumbers() {
         for package in [EngineCatalog.translateGemma, EngineCatalog.hyMT] {
             let ids = Set(Patches.of(package).map(\.id))

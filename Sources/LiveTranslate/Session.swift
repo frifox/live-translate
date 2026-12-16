@@ -521,6 +521,8 @@ final class Session {
                                          context: Patches.named("translation.context").map { patch in
                                              on(patch.id) ? patch.amount?.value(defaults) ?? 0 : 0
                                          } ?? 0)
+        // The message shown is of a sentence left out: gone once one isn't.
+        var skipping = false
         do {
             for await id in queue {
                 guard let index = lines.firstIndex(where: { $0.id == id }) else { continue }
@@ -533,11 +535,23 @@ final class Session {
                 // Read now, not once: Clear Captions starts a new conversation.
                 var adapter = adapter
                 adapter.conversation = on("translation.memory") ? conversation.uuidString : nil
-                let translation = try await adapter.translate(source, from: speech.tag, to: target,
+                let translation: LiveTranslateKit.Translation
+                do {
+                    translation = try await adapter.translate(source, from: speech.tag, to: target,
                                                               before: before) { partial in
-                    Task { @MainActor in self.showTranslation(partial, of: id, partial: true) }
+                        Task { @MainActor in self.showTranslation(partial, of: id, partial: true) }
+                    }
+                } catch let error as PythonWorker.WorkerError where error.skipped != nil {
+                    // A cloud translator couldn't have this one: the next may do.
+                    translatingLine = nil
+                    problem = error.skipped
+                    skipping = true
+                    showTranslation("", of: id, partial: false)
+                    continue
                 }
                 translatingLine = nil
+                if skipping { problem = nil }
+                skipping = false
                 showTranslation(translation.text, of: id, partial: false, fellBack: translation.fellBack)
                 voiceQueue?.yield(id)
             }

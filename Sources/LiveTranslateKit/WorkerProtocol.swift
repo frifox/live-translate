@@ -32,6 +32,9 @@ public struct WorkerHeader: Equatable, Sendable, Codable {
     /// The conversation a translation belongs to, for an engine that keeps
     /// one: a new name starts a new one; none, a sentence on its own.
     public var context: String?
+    /// The user's API key, to load a cloud translator: sent to its worker
+    /// alone, and never logged.
+    public var key: String?
     public var voice: VoiceChoice?
     public var sampling: [String: Double]?
     public var progress: LoadProgress?
@@ -40,7 +43,7 @@ public struct WorkerHeader: Equatable, Sendable, Codable {
     public var sampleRate: Int?
 
     public init(id: UInt64, type: WorkerMessage, text: String? = nil, language: String? = nil,
-                source: String? = nil, context: String? = nil, voice: VoiceChoice? = nil, sampling: [String: Double]? = nil, progress: LoadProgress? = nil,
+                source: String? = nil, context: String? = nil, key: String? = nil, voice: VoiceChoice? = nil, sampling: [String: Double]? = nil, progress: LoadProgress? = nil,
                 start: Double? = nil, end: Double? = nil, sampleRate: Int? = nil) {
         self.id = id
         self.type = type
@@ -48,6 +51,7 @@ public struct WorkerHeader: Equatable, Sendable, Codable {
         self.language = language
         self.source = source
         self.context = context
+        self.key = key
         self.voice = voice
         self.sampling = sampling
         self.progress = progress

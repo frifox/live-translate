@@ -64,11 +64,22 @@ private struct EnginesSection: View {
     let stage: Stage
 
     var body: some View {
-        let engines = session.engines
+        let packages = session.engines.packages(stage.model)
+        let grouped = EnginePackage.Group.allCases.filter { group in packages.contains { $0.group == group } }
+        if grouped.isEmpty {
+            list("Engines", symbol: "shippingbox", packages)
+        } else {
+            ForEach(grouped, id: \.self) { group in
+                list(group.rawValue, symbol: group.symbol, packages.filter { $0.group == group })
+            }
+        }
+    }
+
+    private func list(_ title: String, symbol: String, _ packages: [EnginePackage]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionTitle(symbol: "shippingbox", title: "Engines")
+            SectionTitle(symbol: symbol, title: title)
             VStack(spacing: 0) {
-                ForEach(Array(engines.packages(stage.model).enumerated()), id: \.element.id) { index, package in
+                ForEach(Array(packages.enumerated()), id: \.element.id) { index, package in
                     if index > 0 { Divider().padding(.leading, 16) }
                     EngineSwitchRow(stage: stage, package: package)
                 }
@@ -76,6 +87,16 @@ private struct EnginesSection: View {
             // The rows' hover wash keeps to the card's corners.
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .glassCard()
+        }
+    }
+}
+
+private extension EnginePackage.Group {
+    var symbol: String {
+        switch self {
+        case .cloud: "cloud"
+        case .local: "desktopcomputer"
+        case .special: "character.book.closed"
         }
     }
 }
@@ -671,6 +692,10 @@ private struct PackageCard: View {
                     }
                 }
             }
+            if let cloud = package.cloud {
+                Divider()
+                KeySection(package: package, cloud: cloud)
+            }
             // Only when there is something to show: a run, an error, or the token tip.
             if engines.activity(package) != nil || engines.error(package) != nil || tokenTip(engines) {
                 Divider()
@@ -696,7 +721,11 @@ private struct PackageCard: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(package.name).font(.headline)
-                    Badge(text: "\(package.engine.name) engine", tint: package.engine == .swift ? .appAmber : .blue)
+                    if package.cloud == nil {
+                        Badge(text: "\(package.engine.name) engine", tint: package.engine == .swift ? .appAmber : .blue)
+                    } else {
+                        Badge(text: "Cloud", tint: .blue)
+                    }
                     if let acceleration = package.acceleration {
                         Badge(text: "\(acceleration.name) acceleration", tint: .purple)
                     }
@@ -744,6 +773,8 @@ private struct PackageCard: View {
                     // needs installing again.
                     if engines.isInstalled(package) == .stale
                         || (engines.isInstalled(package) == .no
+                            // A cloud translator installs once its key is saved.
+                            && (package.cloud == nil || engines.keyHint(package) != nil)
                             && (package.weights.isEmpty || package.weights.contains { engines.has(package, $0) })) {
                         let again = engines.isInstalled(package) == .stale
                         Button(again ? "Reinstall" : "Install") { engines.setUp(package) }
@@ -790,6 +821,64 @@ private struct PackageCard: View {
     /// "805 MB"; a dash until it is counted.
     static func size(_ bytes: Int64?) -> String {
         bytes.map { ByteCountFormatter.string(fromByteCount: max($0, 0), countStyle: .file) } ?? "—"
+    }
+}
+
+/// A cloud translator's API key: pasted once, kept in the Keychain; and where
+/// what is said goes.
+private struct KeySection: View {
+    @Environment(Session.self) private var session
+    @State private var pasted = ""
+    @State private var problem: String?
+    let package: EnginePackage
+    let cloud: EnginePackage.Cloud
+
+    var body: some View {
+        let engines = session.engines
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Every sentence captioned while it runs is sent to \(cloud.companyName) over the internet, "
+                  + "names and prayer requests included. \(cloud.companyName) charges your account for it.",
+                  systemImage: "exclamationmark.shield")
+                .font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Text("API key").fontWeight(.medium)
+                if let hint = engines.keyHint(package) {
+                    Text(hint).monospaced().foregroundStyle(.secondary)
+                        .help("Kept in your Keychain")
+                    Spacer(minLength: 8)
+                    Button("Remove", role: .destructive) { engines.removeKey(package) }
+                        .glassButton()
+                        .disabled(engines.status(package) == .inUse || engines.status(package).busy)
+                } else {
+                    Link("Make one at \(cloud.companyName)", destination: cloud.keyPage).font(.callout).handCursor()
+                    Spacer(minLength: 8)
+                    SecureField("sk-…", text: $pasted)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 200)
+                        .onSubmit(save)
+                        .accessibilityLabel("\(cloud.companyName) API key")
+                    Button("Save", action: save)
+                        .glassButton(prominent: true)
+                        .disabled(pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            if let problem { ErrorLabel(problem) }
+        }
+    }
+
+    private func save() {
+        problem = nil
+        guard let key = APIKeys.cleaned(pasted) else {
+            problem = "That doesn't look like an API key: it starts with sk- and has no spaces"
+            return
+        }
+        do {
+            try session.engines.saveKey(key, for: package)
+            pasted = ""
+        } catch {
+            problem = error.localizedDescription
+        }
     }
 }
 

@@ -13,20 +13,23 @@ public final class PythonTranslationEngine: TranslationEngine, WorkerEngine, @un
     public let kind = EngineKind.python
     private let worker: PythonWorker
     private let weights: String
+    private let key: String?
 
     /// `engine` is the worker's module: "madlad". `weights` is a Hugging Face
     /// repository, already downloaded to the Hugging Face cache (HF_HUB_CACHE)
-    /// in `environment`. `output` gets each line the worker writes to stderr.
-    public init(python: URL, script: URL, engine: String, weights: String,
+    /// in `environment`; for a cloud translator, its company and model, and
+    /// `key` the user's API key. `output` gets each line the worker writes to stderr.
+    public init(python: URL, script: URL, engine: String, weights: String, key: String? = nil,
                 environment: [String: String] = [:], output: (@Sendable (String) -> Void)? = nil) {
         worker = PythonWorker(.init(python: python, script: script, arguments: [engine], environment: environment),
                               name: "translation")
         worker.output = output
         self.weights = weights
+        self.key = key
     }
 
     public func load(progress: @escaping @Sendable (LoadProgress) -> Void) async throws {
-        for try await frame in worker.request(.load, text: weights) {
+        for try await frame in worker.request(.load, text: weights, key: key) {
             if let value = frame.header.progress { progress(value) }
         }
         progress(LoadProgress(phase: .ready, fraction: 1))

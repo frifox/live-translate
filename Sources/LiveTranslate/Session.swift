@@ -41,6 +41,9 @@ struct CaptionLine: Identifiable, Equatable {
     /// Translated with the sentences before it, it didn't come out right:
     /// translated alone instead, and marked.
     var fellBack = false
+    /// The first part of a long sentence, split at a comma: the next line goes
+    /// on with it.
+    var continues = false
 }
 
 enum SettingKey {
@@ -63,9 +66,16 @@ enum SettingKey {
     static let storage = "storageFolder"
     static let lockAfterUnchanged = "caption.lockAfterUnchanged"
     static let lockAfterSilence = "caption.lockAfterSilence"
+    /// Seconds into a sentence after which the next comma splits it; past
+    /// `longestSplit`, never.
+    static let splitAfter = "caption.splitAfter"
+    static let standardSplit = 8.0
+    static let longestSplit = 30.0
     /// Seconds of quiet between spoken sentences, for every voice.
     static let sentencePause = "voice.sentencePause"
     static let standardSentencePause = 0.3
+    /// At most this between the parts of a split sentence.
+    static let partPause = 0.1
 }
 
 /// Languages MADLAD translates into that the app offers: its tag, and the name
@@ -351,6 +361,7 @@ final class Session {
                                          dropsInventedEnglish: dropsInventedEnglish(package))
         let transcript = Transcript(afterUnchanged: setting(SettingKey.lockAfterUnchanged, or: 3),
                                     afterSilence: setting(SettingKey.lockAfterSilence, or: 7),
+                                    splitAfter: splitAfter,
                                     clean: adapter.clean)
         let capture = AudioCapture()
         let device = defaults.string(forKey: SettingKey.input) ?? ""
@@ -363,8 +374,9 @@ final class Session {
             starting = false
             while true {
                 try await Task.sleep(for: .milliseconds(500))
+                transcript.splitAfter = splitAfter
                 let heard = try await transcript.step { try await adapter.words($0) }
-                finish(heard.final.map(\.text))
+                finish(heard.final)
                 pending = heard.open
             }
         } catch is CancellationError {
@@ -378,11 +390,22 @@ final class Session {
         }
         capture.stop()
         capturing = false
-        finish(transcript.flush().map(\.text))
+        finish(transcript.flush())
         pending = []
         inputLevel = 0
         meter()
         if !Task.isCancelled { set(.caption, on: false) }
+    }
+
+    /// When a comma splits a long sentence, as set now; never (0) for a
+    /// translator that forgets the part before: on its own, a part is
+    /// translated as a sentence.
+    private var splitAfter: Double {
+        let seconds = setting(SettingKey.splitAfter, or: SettingKey.standardSplit)
+        guard seconds <= SettingKey.longestSplit, let package = engines.chosen(.translation),
+              let memory = Patches.named("translation.memory"), memory.applies(to: package),
+              PatchSwitches(defaults: defaults).isOn(memory) else { return 0 }
+        return seconds
     }
 
     private func dropsInventedEnglish(_ package: EnginePackage) -> Bool {
@@ -464,13 +487,13 @@ final class Session {
             .flatMap { TranslationAdapter.sentences(String($0), minWords: 1) }
         guard !sentences.isEmpty, whyNotTyped == nil else { return }
         if !isOn(.translate) { set(.translate, on: true, alone: true) }
-        finish(sentences)
+        finish(sentences.map { Sentence($0, start: 0, end: 0, complete: true) })
     }
 
     /// Finished sentences join the captions, and Translate's queue.
-    private func finish(_ sentences: [String]) {
+    private func finish(_ sentences: [Sentence]) {
         for sentence in sentences {
-            let line = CaptionLine(source: sentence)
+            let line = CaptionLine(source: sentence.text, continues: sentence.continues)
             lines.append(line)
             translationQueue?.yield(line.id)
         }
@@ -678,9 +701,12 @@ final class Session {
                 }
                 // The translation as it reads, without the marks the Live page
                 // adds to it: those are for the eye.
-                guard let text = lines.first(where: { $0.id == id })?.translation, !text.isEmpty,
+                guard let index = lines.firstIndex(where: { $0.id == id }),
+                      let text = lines[index].translation, !text.isEmpty,
                       let language = targetLanguage.voice,
                       let voice = engines.voices.chosen(voiceID) else { continue }
+                // The rest of a split sentence follows its first part closely.
+                let follows = index > 0 && lines[index - 1].continues
                 let request = SpeechRequest(text: text, language: language, voice: .cloned(voice.folder.path))
                 var first = true
                 var changed = false
@@ -695,8 +721,9 @@ final class Session {
                     if first {
                         // The pause after the sentence before, if that is still
                         // playing or just ended: as set now, from this sentence.
-                        playback.pause(defaults.object(forKey: SettingKey.sentencePause) as? Double
-                                       ?? SettingKey.standardSentencePause)
+                        let pause = defaults.object(forKey: SettingKey.sentencePause) as? Double
+                            ?? SettingKey.standardSentencePause
+                        playback.pause(follows ? min(pause, SettingKey.partPause) : pause)
                         first = false
                     }
                     playback.play(piece, tag: id)

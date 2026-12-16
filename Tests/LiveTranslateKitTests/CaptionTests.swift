@@ -223,6 +223,73 @@ final class TranscriptTests: XCTestCase {
         }
     }
 
+    /// `text` said a word every half second from 1 s, stepped every half
+    /// second to `seconds`, the words heard so far each time; `write` changes
+    /// how they are written from the step at that time on.
+    private func said(_ text: String, seconds: Double, splitAfter: Double,
+                      write: (Double, [String]) -> [String] = { $1 }) async throws -> [(Double, Sentence)] {
+        let asr = FakeRecognizer()
+        let t = Transcript(afterUnchanged: 2, afterSilence: 20, splitAfter: splitAfter)
+        var result: [(Double, Sentence)] = []
+        for step in 1 ... Int(seconds * 2) {
+            let now = Double(step) / 2
+            asr.script = write(now, text.split(separator: " ").map(String.init)).enumerated()
+                .map { ($1, 1 + Double($0) * 0.5, 1.4 + Double($0) * 0.5) }
+            t.add(samples(now - 0.5, now))
+            result += try await t.step(asr.closure).final.map { (now, $0) }
+        }
+        return result + t.flush().map { (seconds, $0) }
+    }
+
+    private let long = "один два, три четыре пять шесть семь, восемь девять десять одиннадцать, двенадцать тринадцать конец."
+
+    func testTheNextCommaSplitsALongSentence() async throws {
+        let parts = try await said(long, seconds: 12, splitAfter: 3)
+        XCTAssertEqual(parts.map(\.1.text), ["один два, три четыре пять шесть семь,",
+                                             "восемь девять десять одиннадцать, двенадцать тринадцать конец."])
+        XCTAssertEqual(parts.map(\.1.continues), [true, false])
+        // "семь," ends at 4.4 s and is unchanged for 2 s at 6.5: the sentence goes on to 7.4.
+        XCTAssertEqual(parts[0].0, 6.5)
+        let whole = try await said(long, seconds: 12, splitAfter: 0)
+        XCTAssertEqual(whole.map(\.1.text), [long])
+    }
+
+    func testAChangeBeforeTheCommaPutsTheSplitOff() async throws {
+        // At 6 s "пять" turns out to be "опять": the wait starts over.
+        let parts = try await said(long, seconds: 12, splitAfter: 3) { now, words in
+            words.map { $0 == "пять" && now >= 6 ? "опять" : $0 }
+        }
+        XCTAssertEqual(parts.map(\.1.text).first, "один два, три четыре опять шесть семь,")
+        XCTAssertEqual(parts[0].0, 8)
+        // A change after it doesn't.
+        let after = try await said(long, seconds: 12, splitAfter: 3) { now, words in
+            words.map { $0 == "девять" && now >= 6 ? "десять" : $0 }
+        }
+        XCTAssertEqual(after[0].0, 6.5)
+    }
+
+    func testTheRestOfASplitSentenceKeepsItsSmallLetter() async throws {
+        let parts = try await said(long, seconds: 12, splitAfter: 3) { now, words in
+            words.map { $0 == "восемь" && now > 6.5 ? "Восемь" : $0 }
+        }
+        XCTAssertEqual(parts.map(\.1.text).last, "восемь девять десять одиннадцать, двенадцать тринадцать конец.")
+    }
+
+    func testWhereASentenceSplits() {
+        func point(_ text: String, _ after: Double) -> Int? {
+            Sentences.splitPoint(text.split(separator: " ").enumerated().map {
+                TimedWord(String($1), start: Double($0), end: Double($0) + 0.9)
+            }, splitAfter: after)
+        }
+        XCTAssertEqual(point("a b c, d e f, g h i", 2), 2)
+        XCTAssertEqual(point("a b c, d e f, g h i", 4), 5)
+        XCTAssertEqual(point("a b c: «d e f», g h i", 4), 5)
+        XCTAssertNil(point("a b c, d e f, g h", 4), "too little follows")
+        XCTAssertNil(point("a, b c d e f", 0.5), "too little before")
+        XCTAssertNil(point("a b c — d e f g", 2), "a dash is no comma")
+        XCTAssertNil(point("a b c, d e f", 0))
+    }
+
     func testEachSentenceKeepsItsOwnWait() {
         let seen = [("Первое.", 1.0), ("Второе.", 2.0), ("Третье", 3.0)]
         XCTAssertEqual(Sentences.unchangedSince(["Первое.", "Второе.", "Третье."], seen: seen, now: 9), [1, 2, 9])

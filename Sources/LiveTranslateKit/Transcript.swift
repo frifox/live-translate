@@ -17,6 +17,13 @@ import Foundation
 // - nothing new has been heard for `afterSilence` seconds: everything open is
 //   final, end mark or not.
 //
+// A long sentence needn't wait for its end: once it has gone on for `splitAfter`
+// seconds, the next comma in it splits it, as soon as what comes before the
+// comma has been unchanged for `afterUnchanged` seconds. That part is final; the
+// rest stays open, and may be split again, counting from its own first word.
+// Speakers pause in the middle of a phrase and hardly ever at a comma, so a
+// pause doesn't split one.
+//
 // A "sentence" the model starts with a lowercase letter is the rest of the
 // previous one, split by a pause, and is joined back onto it while both are
 // open.
@@ -29,8 +36,12 @@ public struct Sentence: Equatable, Sendable {
     public var end: Double
     /// Ends with a sentence-ending mark.
     public var complete: Bool
+    /// The first part of a sentence split at a comma: the next one goes on
+    /// with it.
+    public var continues: Bool
 
-    public init(_ text: String, start: Double, end: Double, complete: Bool) {
+    public init(_ text: String, start: Double, end: Double, complete: Bool, continues: Bool = false) {
+        self.continues = continues
         self.text = text
         self.start = start
         self.end = end
@@ -140,6 +151,27 @@ public enum Sentences {
         text.first(where: \.isLetter)?.isLowercase ?? false
     }
 
+    /// The fewest words on either side of a comma that splits a sentence.
+    static let fewestSplit = 3
+
+    /// Where to split `words`, those of one open sentence: after the first
+    /// comma, semicolon or colon that comes `splitAfter` or more seconds into
+    /// it, with words enough on both sides. Nil for nowhere yet.
+    static func splitPoint(_ words: [TimedWord], splitAfter: Double) -> Int? {
+        guard splitAfter > 0, let start = words.first?.start else { return nil }
+        let said = words.map { spoken($0.text).count }
+        var before = 0, after = said.reduce(0, +)
+        for (i, word) in words.enumerated() {
+            before += said[i]
+            after -= said[i]
+            if after < fewestSplit { return nil }
+            if before >= fewestSplit, word.end - start >= splitAfter, matches(endsClause, word.text) { return i }
+        }
+        return nil
+    }
+
+    private static let endsClause = try! NSRegularExpression(pattern: #"[,;:]["»”)]*$"#)
+
     /// Two versions of a sentence say the same thing: the same words, with the
     /// same punctuation at the end. A change only in capitalization ("Бог" /
     /// "бог") or in the punctuation before the end ("this is, a test." / "this
@@ -231,6 +263,8 @@ public final class Transcript: @unchecked Sendable {
     public var afterUnchanged: Double
     public var forceAfter: Double
     public var afterSilence: Double
+    /// Seconds into a sentence after which the next comma splits it; 0 for never.
+    public var splitAfter: Double
     public let sampleRate: Int
     /// The recognizer's text cleaning, applied to every sentence it gives.
     public var clean: @Sendable (String) -> String
@@ -245,14 +279,21 @@ public final class Transcript: @unchecked Sendable {
     private var cut = 0.0
     /// (text, unchanged since) of each still-open sentence, as of the last step.
     private var openSeen: [(String, Double)] = []
+    /// The words open at the last step, as said, and since when each is: how
+    /// long what comes before a comma has been unchanged.
+    private var wordsSeen: [(String, Double)] = []
+    /// The first word of the rest of a split sentence, as it was written
+    /// there: heard without what came before, it gets a capital.
+    private var restStart: String?
     private var lastOpen: [Sentence] = []
     private var generation = 0
 
-    public init(afterUnchanged: Double = 3, forceAfter: Double = 0, afterSilence: Double = 7,
+    public init(afterUnchanged: Double = 3, forceAfter: Double = 0, afterSilence: Double = 7, splitAfter: Double = 0,
                 sampleRate: Int = 16_000, clean: @escaping @Sendable (String) -> String = { TextClean.clean($0) }) {
         self.afterUnchanged = afterUnchanged
         self.forceAfter = forceAfter
         self.afterSilence = afterSilence
+        self.splitAfter = splitAfter
         self.sampleRate = sampleRate
         self.clean = clean
     }
@@ -267,6 +308,8 @@ public final class Transcript: @unchecked Sendable {
             offset = 0
             cut = 0
             openSeen = []
+            wordsSeen = []
+            restStart = nil
             lastOpen = []
             generation += 1 // a step running across this drops its result
         }
@@ -291,9 +334,13 @@ public final class Transcript: @unchecked Sendable {
         }
         return lock.withLock {
             guard generation == taken.generation else { return ([], []) }
-            let words = heard
+            var words = heard
                 .map { TimedWord($0.text, start: $0.start + taken.offset, end: $0.end + taken.offset) }
                 .filter { ($0.start + $0.end) / 2 >= taken.cut }
+            if let restStart, let first = words.first, first.text != restStart,
+               Sentences.sameText(first.text, restStart) {
+                words[0].text = restStart
+            }
             let sentences = Sentences.joinContinuations(Sentences.from(words))
             let now = taken.offset + Double(taken.audio.count) / Double(sampleRate)
             let unchangedSince = Sentences.unchangedSince(sentences.map(\.text), seen: openSeen, now: now)
@@ -302,10 +349,24 @@ public final class Transcript: @unchecked Sendable {
             if afterSilence > 0, let last = sentences.last, now - last.end >= afterSilence {
                 locked = sentences.count // nothing new for a while: the speaker has stopped
             }
-            let final = Array(sentences[..<locked])
-            let stillOpen = Array(sentences[locked...])
+            var final = Array(sentences[..<locked])
+            var stillOpen = Array(sentences[locked...])
+            if !final.isEmpty { restStart = nil }
+            let spoken = words.enumerated().flatMap { i, word in Sentences.spoken(word.text).map { ($0, i) } }
+            let since = spoken.enumerated().map { i, word in
+                i < wordsSeen.count && wordsSeen[i].0 == word.0 ? wordsSeen[i].1 : now
+            }
+            if let (part, rest, first) = split(stillOpen.first, of: words, now: now, changed: { last in
+                zip(spoken, since).filter { $0.0.1 <= last }.map(\.1).max() ?? now
+            }) {
+                final.append(part)
+                stillOpen[0] = rest
+                restStart = first
+            }
             openSeen = zip(stillOpen, unchangedSince[locked...]).map { ($0.text, $1) }
             if let last = final.last { cut = last.end }
+            wordsSeen = zip(spoken, since).filter { (words[$0.0.1].start + words[$0.0.1].end) / 2 >= cut }
+                .map { ($0.0.0, $0.1) }
             // Audio before the first still-open word (less the context) is done
             // with: locked, or silence nobody said anything in.
             let keepFrom = (stillOpen.first?.start ?? now) - Self.context
@@ -316,6 +377,27 @@ public final class Transcript: @unchecked Sendable {
             lastOpen = cleaned(stillOpen)
             return (cleaned(final), lastOpen.map(\.text))
         }
+    }
+
+    /// `sentence`, the first still open, split at a comma it is time for: the
+    /// part before, final; the rest; and the rest's first word. `changed`
+    /// tells when the latest of `words` up to one of them last changed.
+    private func split(_ sentence: Sentence?, of words: [TimedWord], now: Double,
+                       changed: (Int) -> Double) -> (Sentence, Sentence, String)? {
+        guard let sentence, splitAfter > 0, afterUnchanged > 0,
+              let from = words.firstIndex(where: { $0.start >= sentence.start }),
+              let to = words.lastIndex(where: { $0.end <= sentence.end }), from <= to else { return nil }
+        // As the sentence has them: without the end marks inside a joined one.
+        let written = sentence.text.split(separator: " ").map(String.init)
+        guard written.count == to - from + 1 else { return nil }
+        let own = zip(words[from ... to], written).map { TimedWord($1, start: $0.start, end: $0.end) }
+        guard let i = Sentences.splitPoint(own, splitAfter: splitAfter),
+              now - changed(from + i) >= afterUnchanged else { return nil }
+        return (Sentence(written[...i].joined(separator: " "), start: own[0].start, end: own[i].end, complete: false,
+                         continues: true),
+                Sentence(written[(i + 1)...].joined(separator: " "), start: own[i + 1].start, end: sentence.end,
+                         complete: sentence.complete),
+                written[i + 1])
     }
 
     /// Whatever was open at the last step, as final sentences, and a clear
@@ -329,7 +411,8 @@ public final class Transcript: @unchecked Sendable {
     private func cleaned(_ sentences: [Sentence]) -> [Sentence] {
         sentences.compactMap { sentence in
             let text = clean(sentence.text)
-            return text.isEmpty ? nil : Sentence(text, start: sentence.start, end: sentence.end, complete: sentence.complete)
+            return text.isEmpty ? nil : Sentence(text, start: sentence.start, end: sentence.end, complete: sentence.complete,
+                                                  continues: sentence.continues)
         }
     }
 }

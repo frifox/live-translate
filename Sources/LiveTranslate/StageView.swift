@@ -147,6 +147,7 @@ private struct EngineSwitchRow: View {
 private struct SentenceOptions: View {
     @AppStorage(SettingKey.lockAfterUnchanged) private var unchanged = 3.0
     @AppStorage(SettingKey.lockAfterSilence) private var silence = 7.0
+    @AppStorage(SettingKey.splitAfter) private var split = SettingKey.standardSplit
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -159,9 +160,15 @@ private struct SentenceOptions: View {
                 SecondsRow(name: "Final after a pause of",
                            detail: "Everything still open is locked when nothing new is heard",
                            value: $silence, range: 3 ... 20)
+                Divider().padding(.leading, 16)
+                SecondsRow(name: "Next comma splits after",
+                           detail: "A sentence longer than this is translated and spoken in parts, split at a comma. "
+                               + "Only with a translator that remembers the sermon, such as Qwen4.",
+                           value: $split, range: 4 ... SettingKey.longestSplit + 1, step: 1,
+                           offAbove: SettingKey.longestSplit)
             }
             .glassCard()
-            SectionFooter("Takes effect the next time Caption starts.")
+            SectionFooter("The first two take effect the next time Caption starts; splitting, at once.")
         }
     }
 }
@@ -187,16 +194,19 @@ private struct SecondsRow: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     var step = 0.5
+    /// Past this, "Off".
+    var offAbove = Double.infinity
 
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(name)
                 Text(detail).font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
             Slider(value: $value, in: range, step: step).frame(width: 160).handCursor()
-            Text("\(value, specifier: "%.1f") s").monospacedDigit().foregroundStyle(.secondary)
+            Text(value > offAbove ? "Off" : String(format: "%.1f s", value)).monospacedDigit().foregroundStyle(.secondary)
                 .frame(width: 48, alignment: .trailing)
         }
         .padding(.horizontal, 16)

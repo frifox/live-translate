@@ -236,13 +236,21 @@ private struct CaptionCard: View {
     @State private var lastChange = Date.distantPast
     private let space = "captions"
 
-    /// A finished sentence and, once ready, its translation.
+    /// A finished sentence and, once ready, its translation: in parts, if it
+    /// was split at a comma as it was spoken.
     private struct Row {
-        var id: UUID?
-        let source: String
-        let translation: String?
+        struct Part {
+            var id: UUID?
+            let source: String
+            let translation: String?
+        }
 
-        var translated: Text { Text(translation ?? "") }
+        var parts: [Part]
+        var source: String { parts.map(\.source).joined(separator: " ") }
+        var translation: String? {
+            let ready = parts.compactMap(\.translation)
+            return ready.isEmpty ? nil : ready.joined(separator: " ")
+        }
     }
 
     /// The gear's popover open on an empty card: sample text (Genesis 1, its
@@ -254,11 +262,17 @@ private struct CaptionCard: View {
 
     private var rows: [Row] {
         guard previewing else {
-            return session.lines.suffix(Self.shownSentences).map {
-                Row(id: $0.id, source: $0.source, translation: $0.translation)
+            var rows: [Row] = [], goesOn = false
+            for line in session.lines.suffix(Self.shownSentences) {
+                let part = Row.Part(id: line.id, source: line.source, translation: line.translation)
+                if goesOn { rows[rows.count - 1].parts.append(part) } else { rows.append(Row(parts: [part])) }
+                goesOn = line.continues
             }
+            return rows
         }
-        return zip(SampleText.sentences, SampleText.english).dropLast(2).map { Row(source: $0, translation: $1) }
+        return zip(SampleText.sentences, SampleText.english).dropLast(2).map {
+            Row(parts: [.init(source: $0, translation: $1)])
+        }
     }
     /// Sentences not final yet, each its own paragraph, under the rule.
     private var pending: [String] { previewing ? Array(SampleText.sentences.suffix(2)) : session.pending }
@@ -278,7 +292,7 @@ private struct CaptionCard: View {
                         VStack(alignment: .leading, spacing: spacing) {
                             if perLine {
                                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                                    pair(spoken(Text(row.source), row), spoken(row.translated, row), captionOn, translateOn)
+                                    pair(said(row), translated(row), captionOn, translateOn)
                                         .offset(y: glide + (index >= liftFrom ? lift : 0))
                                         // Under the pointer: a band across both
                                         // columns, the sentence and its translation.
@@ -293,10 +307,10 @@ private struct CaptionCard: View {
                                 }
                             } else if !rows.isEmpty {
                                 pair(rows.enumerated().reduce(Text("")) { text, item in
-                                         text + Text(item.offset > 0 ? " " : "") + spoken(Text(item.element.source), item.element)
+                                         text + Text(item.offset > 0 ? " " : "") + said(item.element)
                                      },
                                      rows.filter { $0.translation != nil }.enumerated().reduce(Text("")) { text, item in
-                                         text + Text(item.offset > 0 ? " " : "") + spoken(item.element.translated, item.element)
+                                         text + Text(item.offset > 0 ? " " : "") + translated(item.element)
                                      },
                                      captionOn, translateOn)
                             }
@@ -691,8 +705,20 @@ private struct CaptionCard: View {
     }
 
     /// The sentence whose translation is being heard: white, both its sides.
-    private func spoken(_ text: Text, _ row: Row) -> Text {
-        row.id != nil && row.id == session.speaking ? text.foregroundColor(.white) : text
+    private func spoken(_ text: String, _ part: Row.Part) -> Text {
+        part.id != nil && part.id == session.speaking ? Text(text).foregroundColor(.white) : Text(text)
+    }
+
+    private func said(_ row: Row) -> Text {
+        joined(row.parts.map { spoken($0.source, $0) })
+    }
+
+    private func translated(_ row: Row) -> Text {
+        joined(row.parts.compactMap { part in part.translation.map { spoken($0, part) } })
+    }
+
+    private func joined(_ texts: [Text]) -> Text {
+        texts.dropFirst().reduce(texts.first ?? Text("")) { $0 + Text(" ") + $1 }
     }
 
     /// A line of the card: the Russian at the left, the English at the right,

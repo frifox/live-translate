@@ -14,7 +14,8 @@ def parse(locator):
 
 def files(locator):
     """The local paths of the weights' files, from the cache, sorted (a
-    split GGUF's first part first); offline."""
+    split GGUF's first part first); offline. Not "._name": macOS keeps a
+    file's attributes in one beside it on an exFAT disk."""
     import fnmatch
     import os
     from huggingface_hub import snapshot_download
@@ -25,6 +26,8 @@ def files(locator):
     for root, _, names in os.walk(folder):
         for name in names:
             path = os.path.relpath(os.path.join(root, name), folder)
+            if name.startswith("._"):
+                continue
             if patterns is None or any(fnmatch.fnmatch(path, p) for p in patterns):
                 found.append(os.path.join(folder, path))
     return sorted(found)

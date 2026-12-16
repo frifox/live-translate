@@ -263,40 +263,17 @@ private struct StorageSettings: View {
         VStack(alignment: .leading, spacing: 10) {
             SettingsSection(symbol: "internaldrive", title: "Files",
                             footer: engines.busy
-                                ? "Stop and unload every engine, and let any setup finish, to move the files."
-                                : "Each engine's Python and packages. Moving them takes a quick Set Up of each "
-                                    + "engine afterwards. Models stay in Hugging Face's cache, shared with other "
-                                    + "apps; set HF_HUB_CACHE or HF_HOME to keep them elsewhere.") {
-                SettingRow(name: "Saved in") {
-                    Text(engines.store.root.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
-                        .lineLimit(1).truncationMode(.middle)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .help(engines.store.root.path)
-                    Button("Show in Finder") {
-                        try? FileManager.default.createDirectory(at: engines.store.root, withIntermediateDirectories: true)
-                        NSWorkspace.shared.activateFileViewerSelecting([engines.store.root])
-                    }
-                    .glassButton()
-                }
-                RowDivider()
-                SettingRow(name: "Models in", detail: "Hugging Face's cache") {
-                    Text(engines.store.hub.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
-                        .lineLimit(1).truncationMode(.middle)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .help(engines.store.hub.path)
-                    Button("Show in Finder") {
-                        try? FileManager.default.createDirectory(at: engines.store.hub, withIntermediateDirectories: true)
-                        NSWorkspace.shared.activateFileViewerSelecting([engines.store.hub])
-                    }
-                    .glassButton()
-                }
-                RowDivider()
-                SettingRow(name: "Move to", detail: "An empty folder, or one to put a LiveTranslate folder in") {
+                                ? "Stop and unload every engine, and let any setup finish, to change these."
+                                : "Moving the engines takes a quick Set Up of each afterwards. Choosing another "
+                                    + "folder for models moves nothing: it can be on an external disk, with models "
+                                    + "already in it. Keep that disk connected while they run; from a slow one "
+                                    + "they take longer to load.") {
+                SettingRow(name: "Engines", detail: "Their Python and packages") {
                     if engines.moving { ProgressView().controlSize(.small) }
+                    path(engines.store.root)
+                    Button("Show") { show(engines.store.root) }.glassButton().help("Show in Finder")
                     Group {
-                        Button("Choose Folder…") { choose(engines) }.glassButton()
+                        Button("Move…") { choose(engines) }.glassButton()
                         Button("Default") { move(engines, to: EngineStore.defaultRoot) }
                             .glassButton()
                             .disabled(engines.store.root.standardizedFileURL
@@ -304,8 +281,55 @@ private struct StorageSettings: View {
                     }
                     .disabled(engines.busy || engines.moving)
                 }
+                RowDivider()
+                SettingRow(name: "Models",
+                           detail: engines.ownModelsFolder ? "In your folder" : "In Hugging Face's cache, shared with other apps") {
+                    path(engines.store.hub)
+                    Button("Show") { show(engines.store.hub) }.glassButton().help("Show in Finder")
+                        .disabled(engines.modelsAway != nil)
+                    Group {
+                        Button("Choose…") { chooseModels(engines) }.glassButton()
+                        Button("Default") { keepModels(engines, in: nil) }
+                            .glassButton()
+                            .disabled(!engines.ownModelsFolder)
+                            .help("Hugging Face's own cache")
+                    }
+                    .disabled(engines.busy || engines.moving)
+                }
             }
+            if let away = engines.modelsAway { ErrorLabel(away) }
             if let problem { ErrorLabel(problem) }
+        }
+    }
+
+    private func path(_ folder: URL) -> some View {
+        Text(folder.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+            .lineLimit(1).truncationMode(.middle)
+            .foregroundStyle(.secondary)
+            .textSelection(.enabled)
+            .help(folder.path)
+    }
+
+    private func show(_ folder: URL) {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        NSWorkspace.shared.activateFileViewerSelecting([folder])
+    }
+
+    private func chooseModels(_ engines: EngineCenter) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Keep Models Here"
+        panel.message = "Choose a Hugging Face cache, or a folder or disk to keep one in"
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        keepModels(engines, in: folder)
+    }
+
+    private func keepModels(_ engines: EngineCenter, in folder: URL?) {
+        problem = nil
+        do { try engines.keepModels(in: folder) } catch {
+            problem = "Can't keep models there: \(error.localizedDescription)"
         }
     }
 

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import LiveTranslateKit
 import SwiftUI
@@ -112,7 +113,7 @@ final class EngineCenter {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let root = defaults.string(forKey: SettingKey.storage).map { URL(fileURLWithPath: $0, isDirectory: true) }
-        store = EngineStore(root: root ?? EngineStore.defaultRoot)
+        store = EngineStore(root: root ?? EngineStore.defaultRoot, hub: Self.modelsFolder(defaults))
         enabledIDs = Set(EngineCatalog.all.filter { package in
             defaults.object(forKey: Self.enabledKey(package)) as? Bool ?? Self.enabledAtFirst.contains(package.id)
         }.map(\.id))
@@ -123,6 +124,13 @@ final class EngineCenter {
             defaults.string(forKey: Self.weightsKey(package)).map { (package.id, $0) }
         })
         refresh()
+        // A disk with the models connected, renamed or ejected.
+        for change in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification,
+                       NSWorkspace.didRenameVolumeNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: change, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.findModels() }
+            }
+        }
     }
 
     /// On until turned off: one engine for each stage. The other translators
@@ -139,6 +147,7 @@ final class EngineCenter {
 
     /// Looks at the disk again.
     func refresh() {
+        modelsReachable = !store.hubIsAway
         installed = Dictionary(uniqueKeysWithValues: EngineCatalog.all.map { ($0.id, store.installed($0)) })
         downloaded = Set(EngineCatalog.all.flatMap { package in
             package.weights.filter(store.has).map { Self.key(package, $0) }
@@ -646,6 +655,61 @@ final class EngineCenter {
 
     var busy: Bool { !setups.isEmpty || !loading.isEmpty || !loaded.isEmpty || !inUse.isEmpty }
 
+    /// The folder models are kept in: the user's, wherever its disk is now,
+    /// else Hugging Face's own.
+    private static func modelsFolder(_ defaults: UserDefaults) -> URL {
+        guard let path = defaults.string(forKey: SettingKey.models) else { return EngineStore.hubCache() }
+        let folder = URL(fileURLWithPath: path, isDirectory: true)
+        var stale = false
+        if !FileManager.default.fileExists(atPath: path), let bookmark = defaults.data(forKey: SettingKey.modelsBookmark),
+           let found = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting],
+                                bookmarkDataIsStale: &stale),
+           FileManager.default.fileExists(atPath: found.path) {
+            defaults.set(found.path, forKey: SettingKey.models)
+            return found
+        }
+        return folder
+    }
+
+    /// Whether the user picked the models' folder.
+    private(set) var ownModelsFolder = UserDefaults.standard.string(forKey: SettingKey.models) != nil
+
+    /// What to say while the models' disk isn't connected; nil when it is.
+    var modelsAway: String? {
+        guard !modelsReachable else { return nil }
+        let disk = store.hub.standardizedFileURL.pathComponents.dropFirst(2).first ?? ""
+        return "Connect the disk \"\(disk)\": your models are on it"
+    }
+    private var modelsReachable = true
+
+    /// Looks for the models again: their disk may have come, gone, or been
+    /// renamed. A worker that has its model open goes on.
+    private func findModels() {
+        let hub = Self.modelsFolder(defaults)
+        if hub != store.hub { store = EngineStore(root: store.root, hub: hub) }
+        refresh()
+    }
+
+    /// Keeps models in `folder` from now on, or in Hugging Face's own cache
+    /// when nil. Nothing is moved: the models already in it are there to use,
+    /// and the ones in the folder before stay in it. Only while nothing is
+    /// set up, loaded or running.
+    func keepModels(in folder: URL?) throws {
+        guard !busy, !moving else { return }
+        if let folder {
+            let hub = EngineStore.cache(in: folder.standardizedFileURL)
+            try FileManager.default.createDirectory(at: hub, withIntermediateDirectories: true)
+            guard FileManager.default.isWritableFile(atPath: hub.path) else { throw CocoaError(.fileWriteNoPermission) }
+            defaults.set(hub.path, forKey: SettingKey.models)
+            defaults.set(try? hub.bookmarkData(), forKey: SettingKey.modelsBookmark)
+        } else {
+            defaults.removeObject(forKey: SettingKey.models)
+            defaults.removeObject(forKey: SettingKey.modelsBookmark)
+        }
+        ownModelsFolder = folder != nil
+        findModels()
+    }
+
     /// Moves every file to `folder`, which must be empty. Only while nothing is
     /// set up, loaded or running. Each package then needs a quick Set Up again.
     func move(to folder: URL) async throws {
@@ -656,7 +720,7 @@ final class EngineCenter {
         defer { moving = false }
         let store = store
         try await Task.detached { try store.move(to: destination) }.value
-        self.store = EngineStore(root: destination)
+        self.store = EngineStore(root: destination, hub: self.store.hub)
         if destination == EngineStore.defaultRoot.standardizedFileURL {
             defaults.removeObject(forKey: SettingKey.storage)
         } else {

@@ -314,3 +314,49 @@ final class NamedFilesTests: XCTestCase {
         XCTAssertTrue(store.has(q4))
     }
 }
+
+final class ModelsFolderTests: XCTestCase {
+    private func temporary() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return folder
+    }
+
+    func testAFolderPickedIsUsedAsACache() throws {
+        let folder = try temporary()
+        let make = { (path: String) in
+            try FileManager.default.createDirectory(at: folder.appendingPathComponent(path), withIntermediateDirectories: true)
+        }
+        XCTAssertEqual(EngineStore.cache(in: folder).path, folder.path, "empty: becomes one")
+        try make("photos")
+        XCTAssertEqual(EngineStore.cache(in: folder).lastPathComponent, "hub", "others' files: one of its own")
+        try make("hub/models--a--b")
+        XCTAssertEqual(EngineStore.cache(in: folder).path, folder.path + "/hub", "Hugging Face's home")
+        XCTAssertEqual(EngineStore.cache(in: folder.appendingPathComponent("hub")).path, folder.path + "/hub", "the cache itself")
+        XCTAssertEqual(EngineStore.cache(in: URL(fileURLWithPath: "/", isDirectory: true)).path, "/hub", "a whole disk")
+    }
+
+    func testADiskNotConnectedIsAway() {
+        let hub = { EngineStore(root: URL(fileURLWithPath: "/tmp/lt"), hub: URL(fileURLWithPath: $0)).hubIsAway }
+        XCTAssertTrue(hub("/Volumes/No Such Disk \(UUID().uuidString)/hub"))
+        XCTAssertFalse(hub("/tmp/not made yet/hub"))
+    }
+
+    func testAttributeFilesAreNotModels() throws {
+        let hub = try temporary(), store = EngineStore(root: hub.appendingPathComponent("app"), hub: hub)
+        let q4 = try XCTUnwrap(EngineCatalog.qwen4.weights("ud-q4_k_xl"))
+        let folder = store.folder(q4).appendingPathComponent("snapshots/\(try XCTUnwrap(q4.revision))/UD-Q4_K_XL")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for name in ["X-00001-of-00002.gguf", "X-00002-of-00002.gguf"] {
+            for name in [name, "._" + name] { try Data(count: 10).write(to: folder.appendingPathComponent(name)) }
+        }
+        XCTAssertEqual(store.files(q4).count, 2)
+        XCTAssertTrue(store.has(q4))
+        let whole = try XCTUnwrap(EngineCatalog.madlad.weights.first)
+        let snapshots = store.folder(whole).appendingPathComponent("snapshots")
+        try FileManager.default.createDirectory(at: snapshots, withIntermediateDirectories: true)
+        try Data().write(to: snapshots.appendingPathComponent(".DS_Store"))
+        XCTAssertFalse(store.has(whole))
+    }
+}

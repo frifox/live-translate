@@ -522,6 +522,29 @@ public struct EngineStore: Sendable {
             .appendingPathComponent(".cache/huggingface/hub", isDirectory: true)
     }
 
+    /// The models' cache in a folder the user picked: a Hugging Face cache
+    /// itself, or the "hub" in it, where Hugging Face keeps one; an empty
+    /// folder becomes one, and any other gets a "hub" folder of its own.
+    public static func cache(in folder: URL) -> URL {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        let hub = folder.appendingPathComponent("hub", isDirectory: true)
+        if names.contains(where: { $0.hasPrefix("models--") }) { return folder }
+        if names.contains("hub") { return hub }
+        return names.allSatisfy { $0.hasPrefix(".") } && !isDisk(folder) ? folder : hub
+    }
+
+    private static func isDisk(_ folder: URL) -> Bool {
+        (try? folder.resourceValues(forKeys: [.isVolumeKey]))?.isVolume == true
+    }
+
+    /// Whether the models' folder can't be reached: it is on a disk that
+    /// isn't connected. A folder only not made yet isn't away.
+    public var hubIsAway: Bool {
+        let parts = hub.standardizedFileURL.pathComponents
+        guard parts.count > 2, parts[1] == "Volumes" else { return false }
+        return !Self.isDisk(URL(fileURLWithPath: "/Volumes/" + parts[2], isDirectory: true))
+    }
+
     public static var defaultRoot: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("LiveTranslate", isDirectory: true)
@@ -554,7 +577,7 @@ public struct EngineStore: Sendable {
             }
         }
         let snapshots = folder(weights).appendingPathComponent("snapshots")
-        return !((try? FileManager.default.contentsOfDirectory(atPath: snapshots.path)) ?? []).isEmpty
+        return ((try? FileManager.default.contentsOfDirectory(atPath: snapshots.path)) ?? []).contains { !$0.hasPrefix(".") }
     }
 
     /// The files of weights that name theirs, as the cache's snapshot links
@@ -571,7 +594,10 @@ public struct EngineStore: Sendable {
             let snapshot = snapshots.appendingPathComponent(revision)
             guard let items = FileManager.default.enumerator(atPath: snapshot.path) else { continue }
             for case let path as String in items
-            where weights.files.contains(where: { fnmatch($0, path, 0) == 0 }) {
+            // Not "._name": macOS keeps a file's attributes in one beside it
+            // on a disk of another system's format (exFAT).
+            where weights.files.contains(where: { fnmatch($0, path, 0) == 0 })
+                && !(path as NSString).lastPathComponent.hasPrefix("._") {
                 let file = snapshot.appendingPathComponent(path)
                 if FileManager.default.fileExists(atPath: file.resolvingSymlinksInPath().path) { found.append(file) }
             }

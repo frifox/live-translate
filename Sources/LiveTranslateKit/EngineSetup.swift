@@ -48,11 +48,13 @@ public struct EngineSetup: Sendable {
         case unavailable(String)
         case missing(String)
         case failed(Step, String)
+        case away(String)
 
         public var errorDescription: String? {
             switch self {
             case .unavailable(let name): "\(name) can't be set up by this version of the app"
             case .missing(let what): "The app is missing \(what): download it again"
+            case .away(let path): "The disk with the models folder (\(path)) isn't connected"
             case .failed(let step, let why):
                 "\(step.doing) failed. Check the internet connection and try again. (\(why))"
             }
@@ -89,6 +91,7 @@ public struct EngineSetup: Sendable {
         guard let runtime = package.runtime else { throw SetupError.unavailable(package.name) }
         guard FileManager.default.isExecutableFile(atPath: uv.path) else { throw SetupError.missing("uv") }
         guard FileManager.default.fileExists(atPath: worker.path) else { throw SetupError.missing("its worker script") }
+        guard weights == nil || !store.hubIsAway else { throw SetupError.away(store.hub.path) }
         if environment { try await install(package, runtime: runtime, progress: progress, output: output) }
         if let weights {
             progress(Progress(step: .weights, fraction: 0))

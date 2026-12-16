@@ -694,6 +694,7 @@ private struct PackageCard: View {
         VStack(alignment: .leading, spacing: 14) {
             header(engines)
             if !package.weights.isEmpty {
+                if let away = engines.modelsAway { ErrorLabel(away) }
                 Divider()
                 VStack(spacing: 0) {
                     ForEach(Array(package.weights.enumerated()), id: \.element.id) { index, weights in
@@ -952,7 +953,7 @@ private struct WeightsRow: View {
                 } else {
                     Button("Install") { engines.setUp(package, weights: weights) }
                         .glassButton(prominent: true)
-                        .disabled(busy || engines.moving)
+                        .disabled(busy || engines.moving || engines.modelsAway != nil)
                         .help("Downloads \(weights.name) (about \(weights.size))"
                               + (engines.isInstalled(package) == .yes ? "" : ", after Python and the engine"))
                 }

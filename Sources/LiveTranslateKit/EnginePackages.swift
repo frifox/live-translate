@@ -419,11 +419,35 @@ public enum EngineCatalog {
             runtime: .init(python: "3.12", requirements: ["huggingface_hub==2.7.0"], worker: "qwen4",
                            loadSteps: [.init("weights", "Reading the model into memory"),
                                        .init("warmup", "Warming up")],
-                           program: .init(url: URL(string: "https://github.com/ggml-org/llama.cpp/releases/download/"
-                                                       + "b13304/llama-b13304-bin-macos-arm64.tar.gz")!,
-                                          sha256: "6c4d5ed3789979c6fc1849fea865f81e1bb3cc076eda7c2dfeb5b8a00e27f769")),
+                           program: llamaServer),
             developer: false)
     }()
+
+    /// llama.cpp's server, for the models in GGUF files.
+    private static let llamaServer = EnginePackage.Program(
+        url: URL(string: "https://github.com/ggml-org/llama.cpp/releases/download/"
+                     + "b13304/llama-b13304-bin-macos-arm64.tar.gz")!,
+        sha256: "6c4d5ed3789979c6fc1849fea865f81e1bb3cc076eda7c2dfeb5b8a00e27f769")
+
+    /// DeepSeek V4.1 Flash, 748B parameters, run from its files
+    /// (python/engines/deepseek.py): they don't fit in memory. Translates as
+    /// Qwen4 does, told the same; too slowly to follow a speaker from the
+    /// disks tried. Memory: what isn't read from the files as needed.
+    public static let deepSeekLocal = EnginePackage(
+        id: "deepseek-v4.1-flash-gguf", model: .translation, name: "DeepSeek (local)",
+        detail: "V4.1 Flash, run from the disk: 20 seconds or more a sentence", engine: .python,
+        group: .local, acceleration: .metal, setup: 1, license: "MIT",
+        source: URL(string: "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1214-GGUF"),
+        weights: [.init("ud-q4_k_xl", "1214 UD-Q4_K_XL", detail: "4-bit; read from the disk as it runs: the faster, the better",
+                        parameters: "748B", precision: "4-bit",
+                        repository: "unsloth/DeepSeek-V4.1-Flash-1214-GGUF", bytes: 506_851_760_870,
+                        memoryBytes: 12_000_000_000, standard: true,
+                        revision: "d84dcdef7b153330554f89c54070152486b12b8f", files: ["UD-Q4_K_XL/*.gguf"])],
+        runtime: .init(python: "3.12", requirements: ["huggingface_hub==2.7.0"], worker: "deepseek",
+                       loadSteps: [.init("weights", "Reading the model (minutes)"),
+                                   .init("warmup", "Reading the instructions (minutes)")],
+                       program: llamaServer),
+        developer: false)
 
     /// Qwen's Base model converted to MLX, speaking in cloned voices, as the
     /// Python app ran it, on
@@ -484,7 +508,7 @@ public enum EngineCatalog {
     }
 
     /// In the order Settings and the Live page list them.
-    public static let all = [gigaamV4, parakeetV3, testWords, gptLuna, claudeHaiku, deepSeek, qwen4,
+    public static let all = [gigaamV4, parakeetV3, testWords, gptLuna, claudeHaiku, deepSeek, qwen4, deepSeekLocal,
                              madlad, hyMT, translateGemma, qwen3TTS]
     public static let cloudTranslators = all.filter { $0.cloud != nil }
 

@@ -122,7 +122,7 @@ public enum Patches {
         Patch("translation.memory", EngineCatalog.qwen4, "Whole sermon as context",
             "Translates each sentence with everything said before it, until the captions are cleared: "
                 + "who \"she\" is, what a word means here, which terms were used",
-            cause: .model, also: EngineCatalog.cloudTranslators),
+            cause: .model, also: [EngineCatalog.deepSeekLocal] + EngineCatalog.cloudTranslators),
         // GigaAM-v4, and Parakeet v3
         Patch("recognition.words", EngineCatalog.gigaamV4, "Word timing",
             "Turns tokens into words with times", also: [EngineCatalog.parakeetV3]),
@@ -137,8 +137,8 @@ public enum Patches {
     /// The translators other than MADLAD that share its general patches (all
     /// but Verse numbers, which is about MADLAD's training).
     static let translators = [EngineCatalog.translateGemma, EngineCatalog.hyMT]
-    /// The general models told to translate: Qwen4, and the cloud's.
-    static let interpreters = [EngineCatalog.qwen4] + EngineCatalog.cloudTranslators
+    /// The general models told to translate: Qwen4, DeepSeek, and the cloud's.
+    static let interpreters = [EngineCatalog.qwen4, EngineCatalog.deepSeekLocal] + EngineCatalog.cloudTranslators
 
     public static func of(_ package: EnginePackage) -> [Patch] { all.filter { $0.applies(to: package) } }
 

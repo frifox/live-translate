@@ -31,8 +31,6 @@ from engines._qwen4 import MOST_TOKENS, Conversation
 
 # Room for a two-hour sermon: about 75,000 tokens.
 CONTEXT = 131_072
-# The server's checkpoints of the conversation, one a request, to go back to.
-CHECKPOINTS = 4
 # A reply may hold none of these, made again.
 GRAMMAR_NO_BREAK = 'root ::= [^\\n]*'
 GRAMMAR_NO_QUOTES = 'root ::= [^\\n"“”«»„]*'
@@ -52,6 +50,23 @@ class _Connection(http.client.HTTPConnection):
 
 
 class Engine(Conversation):
+    """Qwen4; DeepSeek's (engines/deepseek.py) differs in what is here and in
+    its chat format."""
+
+    # What ends a message.
+    END = "<|im_end|>"
+    # The server's checkpoints of the conversation, one a request, to go back to.
+    CHECKPOINTS = 4
+    # How long a request may take, in seconds.
+    PATIENCE = 600
+
+    def options(self):
+        """The server's options for this model."""
+        return []
+
+    def warm(self):
+        self.generate("Добрый день.", "ru", "en", None, lambda piece: None, lambda: None)
+
     def __init__(self):
         super().__init__()
         self.server = None
@@ -78,7 +93,8 @@ class Engine(Conversation):
         self.folder = tempfile.mkdtemp(prefix="lt-llama-")
         self.socket = os.path.join(self.folder, "server.sock")
         command = [program, "-m", model[0], "-c", str(CONTEXT), "-np", "1", "-ngl", "999", "-fa", "on",
-                   "-ctxcp", str(CHECKPOINTS), "-cms", "0", "--host", self.socket, "--no-webui", "--offline"]
+                   "-ctxcp", str(self.CHECKPOINTS), "-cms", "0", "--host", self.socket, "--no-webui", "--offline",
+                   *self.options()]
         print("$ " + " ".join(command), file=sys.stderr, flush=True)
         guard = ('"$@" & server=$!; '
                  f'while kill -0 {os.getpid()} 2>/dev/null && kill -0 $server 2>/dev/null; do sleep 1; done; '
@@ -99,7 +115,7 @@ class Engine(Conversation):
                 pass
             time.sleep(0.5)
         step("warmup")
-        self.generate("Добрый день.", "ru", "en", None, lambda piece: None, lambda: None)
+        self.warm()
         self.conversation = None
         reply({"type": "progress", "progress": {"phase": "ready", "fraction": 1}})
 
@@ -125,8 +141,8 @@ class Engine(Conversation):
             shutil.rmtree(self.folder, ignore_errors=True)
             self.folder = None
 
-    def request(self, method, path, body, timeout=600):
-        connection = _Connection(self.socket, timeout)
+    def request(self, method, path, body, timeout=None):
+        connection = _Connection(self.socket, timeout or self.PATIENCE)
         try:
             connection.request(method, path, json.dumps(body) if body is not None else None,
                                {"Content-Type": "application/json"})
@@ -148,7 +164,7 @@ class Engine(Conversation):
 
     def reply(self, quotes=True, most=MOST_TOKENS):
         body = {"prompt": self.prompt, "n_predict": most, "temperature": 0, "cache_prompt": True,
-                "stop": ["\n", "<|im_end|>"]}
+                "stop": ["\n", self.END]}
         if most != MOST_TOKENS:
             body["grammar"] = GRAMMAR_NO_BREAK if quotes else GRAMMAR_NO_QUOTES
         written = self.request("POST", "/completion", body)["content"].lstrip()

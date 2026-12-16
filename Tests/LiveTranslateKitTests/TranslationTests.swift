@@ -76,7 +76,7 @@ struct TranslationTests {
             EngineCatalog.of(.translation).filter { $0.group == group }.map(\.tabName)
         }
         #expect(names(.cloud) == ["Luna", "Haiku", "DeepSeek"])
-        #expect(EngineCatalog.of(.translation).filter { $0.group == .local } == [EngineCatalog.qwen4])
+        #expect(EngineCatalog.of(.translation).filter { $0.group == .local } == [EngineCatalog.qwen4, EngineCatalog.deepSeekLocal])
         #expect(EngineCatalog.of(.translation).filter { $0.group == .special }
             == [EngineCatalog.madlad, EngineCatalog.hyMT, EngineCatalog.translateGemma])
         #expect(EngineCatalog.of(.translation).allSatisfy { $0.group != nil })

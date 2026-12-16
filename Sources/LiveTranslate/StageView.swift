@@ -153,7 +153,7 @@ private struct SentenceOptions: View {
             SectionTitle(symbol: "text.line.last.and.arrowtriangle.forward", title: "Sentences")
             VStack(spacing: 0) {
                 SecondsRow(name: "Final when unchanged for",
-                           detail: "A sentence with its end mark is locked once the model stops revising it",
+                           detail: "A sentence with its end mark is locked once the model stops revising its words",
                            value: $unchanged, range: 1 ... 10)
                 Divider().padding(.leading, 16)
                 SecondsRow(name: "Final after a pause of",

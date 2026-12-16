@@ -157,6 +157,42 @@ final class TranscriptTests: XCTestCase {
         XCTAssertEqual(late.final.map(\.text), ["Второе."])
     }
 
+    func testPunctuationInsideASentenceIsNoChange() {
+        let same = [("this is a test.", "this is, a test."), ("this is, a test.", "this is: a test."),
+                    ("Бог есть любовь.", "Бог — есть любовь."), ("Бог — есть любовь.", "бог - есть любовь."),
+                    ("Он сказал: идите.", "Он сказал: \"идите\"."), ("Слово—дело.", "Слово дело.")]
+        for (a, b) in same { XCTAssertTrue(Sentences.sameText(a, b), "\(a) / \(b)") }
+        let changed = [("this is a test.", "this is a test"), ("this is a test.", "this is a test,"),
+                       ("this is a test.", "this is a test?"), ("this is a test.", "this is the test."),
+                       ("Он из-за стола.", "Он из за стола."), ("Было 2.5 часа.", "Было 25 часа."),
+                       ("Около 5% людей.", "Около 5 людей."), ("Было -5 утром.", "Было 5 утром.")]
+        for (a, b) in changed { XCTAssertFalse(Sentences.sameText(a, b), "\(a) / \(b)") }
+    }
+
+    /// Steps at 3, 6 and 8 s, 5 s needed: what each version of the sentence leaves final.
+    private func finals(_ versions: [String]) async throws -> [[String]] {
+        let asr = FakeRecognizer()
+        let t = Transcript(afterUnchanged: 5, afterSilence: 20)
+        var result: [[String]] = []
+        for (text, (from, to)) in zip(versions, [(0.0, 3.0), (3, 6), (6, 8)]) {
+            asr.script = text.split(separator: " ").enumerated().map {
+                (String($0.element), 1 + Double($0.offset) * 0.2, 1.1 + Double($0.offset) * 0.2)
+            }
+            t.add(samples(from, to))
+            result.append(try await t.step(asr.closure).final.map(\.text))
+        }
+        return result
+    }
+
+    func testPunctuationInsideASentenceDoesNotRestartItsWait() async throws {
+        let moved = try await finals(["Это есть проверка.", "Это есть, проверка.", "Это есть: проверка."])
+        XCTAssertEqual(moved, [[], [], ["Это есть: проверка."]], "the latest version is the one locked")
+        let ended = try await finals(["Это есть проверка.", "Это есть проверка,", "Это есть проверка."])
+        XCTAssertEqual(ended, [[], [], []], "its end mark went and came back: the wait starts over")
+        let word = try await finals(["Это есть проверка.", "Это была проверка.", "Это была проверка."])
+        XCTAssertEqual(word, [[], [], []])
+    }
+
     func testSilenceFinalizesAnUnfinishedSentence() async throws {
         let asr = FakeRecognizer([("Аминь", 1, 1.5)])
         let t = Transcript(afterUnchanged: 3, afterSilence: 7)

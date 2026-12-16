@@ -10,7 +10,8 @@ import Foundation
 //
 // - it ends with a sentence-ending mark and its text hasn't changed for
 //   `afterUnchanged` seconds. The wait starts once the mark is there; a change
-//   only in capitalization doesn't restart it;
+//   only in capitalization, or in the punctuation before its end, doesn't
+//   restart it. What locks is the latest version;
 // - `forceAfter` seconds have passed since its first word;
 // - nothing new has been heard for `afterSilence` seconds: everything open is
 //   final, end mark or not.
@@ -138,9 +139,37 @@ public enum Sentences {
         text.first(where: \.isLetter)?.isLowercase ?? false
     }
 
-    /// Two versions of a sentence say the same thing: a change only in
-    /// capitalization ("Бог" / "бог") isn't a new sentence.
-    static func sameText(_ a: String, _ b: String) -> Bool { a.lowercased() == b.lowercased() }
+    /// Two versions of a sentence say the same thing: the same words, with the
+    /// same punctuation at the end. A change only in capitalization ("Бог" /
+    /// "бог") or in the punctuation before the end ("this is, a test." / "this
+    /// is: a test.") isn't a new sentence; another end mark, or none, is.
+    static func sameText(_ a: String, _ b: String) -> Bool {
+        ending(a) == ending(b) && spoken(a) == spoken(b)
+    }
+
+    private static let marks: Set<Character> = [".", ",", ";", ":", "!", "?", "…"]
+    private static let quotes: Set<Character> = ["\"", "“", "”", "„", "«", "»", "(", ")", "[", "]"]
+    private static let punctuation = marks.union(quotes)
+    /// Between words, with or without spaces around them.
+    private static let dashes: Set<Character> = ["—", "–"]
+
+    /// The marks `text` ends with, but for quotes and brackets: "идите." ends
+    /// as "«идите»." does.
+    private static func ending(_ text: String) -> [Character] {
+        text.reversed()
+            .prefix { punctuation.contains($0) || dashes.contains($0) || $0 == "-" || $0.isWhitespace }
+            .filter { !$0.isWhitespace && !quotes.contains($0) }
+    }
+
+    /// `text`'s words, in lowercase, without the punctuation around them. What
+    /// is inside a word or number ("из-за", "2.5") or says something ("-5",
+    /// "5%") stays.
+    private static func spoken(_ text: String) -> [String] {
+        text.lowercased().split { $0.isWhitespace || dashes.contains($0) }.compactMap { word in
+            let bare = word.drop(while: punctuation.contains).reversed().drop(while: punctuation.contains).reversed()
+            return bare.allSatisfy { $0 == "-" } ? nil : String(bare)
+        }
+    }
 
     private static func matches(_ regex: NSRegularExpression, _ text: String) -> Bool {
         regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil

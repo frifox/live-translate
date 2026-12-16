@@ -160,7 +160,8 @@ final class TranscriptTests: XCTestCase {
     func testPunctuationInsideASentenceIsNoChange() {
         let same = [("this is a test.", "this is, a test."), ("this is, a test.", "this is: a test."),
                     ("Бог есть любовь.", "Бог — есть любовь."), ("Бог — есть любовь.", "бог - есть любовь."),
-                    ("Он сказал: идите.", "Он сказал: \"идите\"."), ("Слово—дело.", "Слово дело.")]
+                    ("Он сказал: идите.", "Он сказал: \"идите\"."), ("Слово—дело.", "Слово дело."),
+                    ("This is Vera.", "this is Vera."), ("This is Vera.", "This is vera.")]
         for (a, b) in same { XCTAssertTrue(Sentences.sameText(a, b), "\(a) / \(b)") }
         let changed = [("this is a test.", "this is a test"), ("this is a test.", "this is a test,"),
                        ("this is a test.", "this is a test?"), ("this is a test.", "this is the test."),
@@ -189,8 +190,31 @@ final class TranscriptTests: XCTestCase {
         XCTAssertEqual(moved, [[], [], ["Это есть: проверка."]], "the latest version is the one locked")
         let ended = try await finals(["Это есть проверка.", "Это есть проверка,", "Это есть проверка."])
         XCTAssertEqual(ended, [[], [], []], "its end mark went and came back: the wait starts over")
+        let capitals = try await finals(["Это есть Вера.", "это есть Вера.", "Это есть вера."])
+        XCTAssertEqual(capitals, [[], [], ["Это есть вера."]])
         let word = try await finals(["Это есть проверка.", "Это была проверка.", "Это была проверка."])
         XCTAssertEqual(word, [[], [], []])
+    }
+
+    func testACapitalThatJoinsOrSplitsSentencesDoesNotRestartTheirWait() async throws {
+        let two = "Мы пришли. Это есть Вера.", one = "Мы пришли. это есть Вера."
+        let back = try await finals([two, one, two])
+        XCTAssertEqual(back, [[], [], ["Мы пришли.", "Это есть Вера."]])
+        let joined = try await finals([two, one, one])
+        XCTAssertEqual(joined, [[], [], ["Мы пришли это есть Вера."]])
+        let split = try await finals([one, two, two])
+        XCTAssertEqual(split, [[], [], ["Мы пришли.", "Это есть Вера."]])
+        let more = try await finals([two, "Мы пришли. это есть Вера и", "Мы пришли. это есть Вера и Анна."])
+        XCTAssertEqual(more, [[], [], []], "more was said")
+    }
+
+    func testEachSentenceKeepsItsOwnWait() {
+        let seen = [("Первое.", 1.0), ("Второе.", 2.0), ("Третье", 3.0)]
+        XCTAssertEqual(Sentences.unchangedSince(["Первое.", "Второе.", "Третье."], seen: seen, now: 9), [1, 2, 9])
+        XCTAssertEqual(Sentences.unchangedSince(["Другое.", "Второе."], seen: seen, now: 9), [9, 2])
+        XCTAssertEqual(Sentences.unchangedSince(["Первое второе.", "Третье"], seen: seen, now: 9), [2, 3])
+        XCTAssertEqual(Sentences.unchangedSince(["Первое?", "Второе."], seen: seen, now: 9), [9, 2])
+        XCTAssertEqual(Sentences.unchangedSince(["Новое."], seen: [], now: 9), [9])
     }
 
     func testSilenceFinalizesAnUnfinishedSentence() async throws {

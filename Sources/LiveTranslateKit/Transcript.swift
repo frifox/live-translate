@@ -11,7 +11,8 @@ import Foundation
 // - it ends with a sentence-ending mark and its text hasn't changed for
 //   `afterUnchanged` seconds. The wait starts once the mark is there; a change
 //   only in capitalization, or in the punctuation before its end, doesn't
-//   restart it. What locks is the latest version;
+//   restart it, nor does the same speech split into sentences otherwise. What
+//   locks is the latest version;
 // - `forceAfter` seconds have passed since its first word;
 // - nothing new has been heard for `afterSilence` seconds: everything open is
 //   final, end mark or not.
@@ -147,6 +148,45 @@ public enum Sentences {
         ending(a) == ending(b) && spoken(a) == spoken(b)
     }
 
+    /// Since when each of `new` says what it does, `seen` being the sentences
+    /// of the step before, in order, with theirs; `now` for a changed one. The
+    /// same words may be split into sentences otherwise: "Мы пришли. Это
+    /// Вера." is one sentence once "это" loses its capital, and two again with
+    /// it. That is no change either: they wait on from the latest of those
+    /// they were.
+    static func unchangedSince(_ new: [String], seen: [(String, Double)], now: Double) -> [Double] {
+        var since = [Double](repeating: now, count: new.count)
+        var i = 0, j = 0
+        while i < seen.count, j < new.count {
+            // The fewest sentences on each side with the same words.
+            var endOld = i + 1, endNew = j + 1
+            var old = spoken(seen[i].0), fresh = spoken(new[j])
+            while old.count != fresh.count {
+                if old.count < fresh.count {
+                    guard endOld < seen.count else { break }
+                    old += spoken(seen[endOld].0)
+                    endOld += 1
+                } else {
+                    guard endNew < new.count else { break }
+                    fresh += spoken(new[endNew])
+                    endNew += 1
+                }
+            }
+            guard old == fresh else {
+                i += 1
+                j += 1
+                continue
+            }
+            if ending(seen[endOld - 1].0) == ending(new[endNew - 1]) {
+                let latest = seen[i ..< endOld].map(\.1).max() ?? now
+                for k in j ..< endNew { since[k] = latest }
+            }
+            i = endOld
+            j = endNew
+        }
+        return since
+    }
+
     private static let marks: Set<Character> = [".", ",", ";", ":", "!", "?", "…"]
     private static let quotes: Set<Character> = ["\"", "“", "”", "„", "«", "»", "(", ")", "[", "]"]
     private static let punctuation = marks.union(quotes)
@@ -256,9 +296,7 @@ public final class Transcript: @unchecked Sendable {
                 .filter { ($0.start + $0.end) / 2 >= taken.cut }
             let sentences = Sentences.joinContinuations(Sentences.from(words))
             let now = taken.offset + Double(taken.audio.count) / Double(sampleRate)
-            let unchangedSince = sentences.enumerated().map { i, sentence in
-                i < openSeen.count && Sentences.sameText(openSeen[i].0, sentence.text) ? openSeen[i].1 : now
-            }
+            let unchangedSince = Sentences.unchangedSince(sentences.map(\.text), seen: openSeen, now: now)
             var locked = Sentences.countFinal(sentences, now: now, unchangedSince: unchangedSince,
                                               afterUnchanged: afterUnchanged, forceAfter: forceAfter)
             if afterSilence > 0, let last = sentences.last, now - last.end >= afterSilence {

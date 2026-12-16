@@ -6,8 +6,8 @@ experts (289 GB), of which a word uses a few, stay on the disk, and the
 system keeps in memory those it read last; so does the table of n-grams (209
 GB). Only the rest, 9 GB, is on the GPU. How fast it is comes down to the
 disk: from a USB SSD (0.8 GB/s), on an M5 Max with 128 GB of memory, 5 minutes
-to load, 4 to read the instructions, then 20 to 90 seconds a sentence, the
-longer once the disk had slowed down from minutes of reading.
+to load, 4 to read the instructions, then 20 to 45 seconds a sentence;
+twice that while something else was copying to the disk.
 """
 
 import os

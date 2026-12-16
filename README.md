@@ -49,7 +49,7 @@ The app comes with three default voices. In **Settings → Voice** you can add n
 | Model | Notes |
 |---|---|
 | Qwen4 35B-A3B (unsloth GGUF, 1-bit to BF16) | Translates each sentence with the whole sermon as context (who "she" is, which church terms were used). 23 quantizations, from 21 GB (UD-IQ1_S) to 113 GB (BF16); UD-Q4_K_XL (36 GB) is the standard, needs about 39 GB of memory for itself, so a Mac with 64 GB. |
-| DeepSeek V4.1 Flash 1214 (unsloth GGUF, UD-Q4_K_XL) | 507 GB, run from its files on the disk, as it doesn't fit in memory: too slow to follow a speaker. From a USB SSD on an M5 Max with 128 GB, about 9 minutes to load and 20 to 90 seconds a sentence. |
+| DeepSeek V4.1 Flash 1214 (unsloth GGUF, UD-Q4_K_XL) | 507 GB, run from its files on the disk, as it doesn't fit in memory: too slow to follow a speaker. From a USB SSD on an M5 Max with 128 GB, about 9 minutes to load and 20 to 45 seconds a sentence. |
 
 **Special:** models on your Mac that only translate.
 | Model | Notes |

@@ -208,6 +208,21 @@ final class TranscriptTests: XCTestCase {
         XCTAssertEqual(more, [[], [], []], "more was said")
     }
 
+    func testWhatDoesNotRestartTheWaitIsStillShown() async throws {
+        let asr = FakeRecognizer()
+        let t = Transcript(afterUnchanged: 5, afterSilence: 20)
+        var now = 0.0
+        for text in ["Это есть Вера.", "Это есть, Вера.", "это есть: вера."] {
+            asr.script = text.split(separator: " ").enumerated().map {
+                (String($0.element), 1 + Double($0.offset) * 0.2, 1.1 + Double($0.offset) * 0.2)
+            }
+            t.add(samples(now, now + 2))
+            now += 2
+            let open = try await t.step(asr.closure).open
+            XCTAssertEqual(open, [text])
+        }
+    }
+
     func testEachSentenceKeepsItsOwnWait() {
         let seen = [("Первое.", 1.0), ("Второе.", 2.0), ("Третье", 3.0)]
         XCTAssertEqual(Sentences.unchangedSince(["Первое.", "Второе.", "Третье."], seen: seen, now: 9), [1, 2, 9])

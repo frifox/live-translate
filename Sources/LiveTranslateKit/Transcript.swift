@@ -195,7 +195,7 @@ public enum Sentences {
 
     /// The marks `text` ends with, but for quotes and brackets: "идите." ends
     /// as "«идите»." does.
-    private static func ending(_ text: String) -> [Character] {
+    static func ending(_ text: String) -> [Character] {
         text.reversed()
             .prefix { punctuation.contains($0) || dashes.contains($0) || $0 == "-" || $0.isWhitespace }
             .filter { !$0.isWhitespace && !quotes.contains($0) }
@@ -204,7 +204,7 @@ public enum Sentences {
     /// `text`'s words, in lowercase, without the punctuation around them. What
     /// is inside a word or number ("из-за", "2.5") or says something ("-5",
     /// "5%") stays.
-    private static func spoken(_ text: String) -> [String] {
+    static func spoken(_ text: String) -> [String] {
         text.lowercased().split { $0.isWhitespace || dashes.contains($0) }.compactMap { word in
             let bare = word.drop(while: punctuation.contains).reversed().drop(while: punctuation.contains).reversed()
             return bare.allSatisfy { $0 == "-" } ? nil : String(bare)

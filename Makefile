@@ -1,7 +1,8 @@
-# make app            builds dist/Live Translate.app, signed for this Mac
-# make install        builds it, then puts it in /Applications
-# make app sign       the same, signed with a Developer ID and notarized
-# make install sign   (needs build/signing.env: see build/signing.env.example)
+# make                builds the app, signed for this Mac, and puts it in
+#                     /Applications; none is left in dist/ (also: make install)
+# make app            only builds it: dist/Live Translate.app
+# make install sign   the same, signed with a Developer ID and notarized
+# make app sign       (needs build/signing.env: see build/signing.env.example)
 
 NAME      = Live Translate.app
 BUNDLE_ID = com.frifox.livetranslate
@@ -9,6 +10,7 @@ DEST      = /Applications/$(NAME)
 # "sign" is a word added to the goal, not a step of its own.
 NOTARIZE  = $(if $(filter sign,$(MAKECMDGOALS)),--notarize)
 
+.DEFAULT_GOAL = install
 .PHONY: app install sign can-install
 
 app:
@@ -18,6 +20,7 @@ app:
 install: can-install app
 	@rm -rf "$(DEST)"
 	ditto "dist/$(NAME)" "$(DEST)"
+	@rm -rf "dist/$(NAME)"
 	@echo "installed $(DEST)"
 
 # Only this app is replaced: another app of the same name (the old Python Live
@@ -33,6 +36,10 @@ can-install:
 			echo "Live Translate is running from Applications: quit it first." >&2; \
 			exit 1; \
 		fi; \
+	fi
+	@if pgrep -qf "$(CURDIR)/dist/$(NAME)/Contents/MacOS/"; then \
+		echo "Live Translate is running from dist: quit it first." >&2; \
+		exit 1; \
 	fi
 
 sign:

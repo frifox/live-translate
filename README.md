@@ -68,8 +68,8 @@ Models are saved to the standard Hugging Face cache. A model you already have is
 ## Building from source
 
 ```bash
-make app                        # builds dist/Live Translate.app
-make install                    # builds it and puts it in /Applications
+make                            # builds the app and puts it in /Applications
+make app                        # only builds it: dist/Live Translate.app
 swift test
 ```
 

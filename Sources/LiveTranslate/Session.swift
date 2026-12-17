@@ -364,12 +364,11 @@ final class Session {
         }
         let switches = PatchSwitches(defaults: defaults)
         let cleans = Patches.named("recognition.clean").map { !$0.applies(to: package) || switches.isOn($0) } ?? true
-        let adapter = RecognitionAdapter(engine: recognizer, cleans: cleans,
-                                         dropsInventedEnglish: dropsInventedEnglish(package))
+        let listens = RecognitionAdapter(engine: recognizer, cleans: cleans)
         let transcript = Transcript(afterUnchanged: setting(SettingKey.lockAfterUnchanged, or: 3),
                                     afterSilence: setting(SettingKey.lockAfterSilence, or: 7),
                                     splitAfter: splitAfter,
-                                    clean: adapter.clean)
+                                    clean: listens.clean)
         let capture = AudioCapture()
         let device = defaults.string(forKey: SettingKey.input) ?? ""
         do {
@@ -382,7 +381,11 @@ final class Session {
             while true {
                 try await Task.sleep(for: .milliseconds(500))
                 transcript.splitAfter = splitAfter
-                let heard = try await transcript.step { try await adapter.words($0) }
+                // Read each time: the language can be changed while it listens.
+                var adapter = listens
+                adapter.language = speech.tag
+                adapter.dropsInventedEnglish = dropsInventedEnglish(package)
+                let heard = try await transcript.step { [adapter] in try await adapter.words($0) }
                 finish(heard.final)
                 pending = heard.open
             }
@@ -416,7 +419,7 @@ final class Session {
     }
 
     private func dropsInventedEnglish(_ package: EnginePackage) -> Bool {
-        Patches.named("recognition.foreign").map {
+        speech.tag == "ru" && Patches.named("recognition.foreign").map {
             $0.applies(to: package) && PatchSwitches(defaults: defaults).isOn($0)
         } ?? false
     }
@@ -454,7 +457,8 @@ final class Session {
         let audio = Array(heard.stop().prefix(Int(seconds * rate)))
         // The words as said, disfluencies too: they go with the audio.
         let words = try await RecognitionAdapter(engine: recognizer, cleans: false,
-                                                 dropsInventedEnglish: dropsInventedEnglish(package)).words(audio)
+                                                 dropsInventedEnglish: dropsInventedEnglish(package),
+                                                 language: speech.tag).words(audio)
         guard let voice = HeardVoice.spoken(words, duration: Double(audio.count) / rate),
               voice.seconds >= VoiceClip.shortest
         else { throw TakeError.tooLittle }

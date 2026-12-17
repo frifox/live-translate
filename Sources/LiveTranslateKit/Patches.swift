@@ -123,15 +123,16 @@ public enum Patches {
             "Translates each sentence with everything said before it, until the captions are cleared: "
                 + "who \"she\" is, what a word means here, which terms were used",
             cause: .model, also: [EngineCatalog.deepSeekLocal] + EngineCatalog.cloudTranslators),
-        // GigaAM-v4, and Parakeet v3
+        // GigaAM-v4, and the other recognizers
         Patch("recognition.words", EngineCatalog.gigaamV4, "Word timing",
-            "Turns tokens into words with times", also: [EngineCatalog.parakeetV3]),
+            "Turns tokens into words with times", also: [EngineCatalog.gigaamMultilingual, EngineCatalog.parakeetV3]),
         Patch("recognition.clean", EngineCatalog.gigaamV4, "Text cleaning",
             "Cleaning specific to its output; carried over from v3 only if v4 needs it",
-            also: [EngineCatalog.parakeetV3]),
+            also: [EngineCatalog.gigaamMultilingual, EngineCatalog.parakeetV3]),
         Patch("recognition.foreign", EngineCatalog.gigaamV4, "Invented English",
-            "Drops sentences of 1 to 3 words with no Russian in them: it hears \"Okay.\" in background noise",
-            cause: .model),
+            "Drops sentences of 1 to 3 words with no Russian in them: it hears \"Okay.\" in background noise. "
+                + "Only while Russian is spoken",
+            cause: .model, also: [EngineCatalog.gigaamMultilingual]),
     ]
 
     /// The translators other than MADLAD that share its general patches (all

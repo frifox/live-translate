@@ -222,6 +222,27 @@ public enum EngineCatalog {
                                    .init("warmup", "Warming up")]),
         developer: false)
 
+    /// GigaAM Multilingual v2: the same makers' model for 21 languages, told
+    /// which one is spoken. Better than v4 on two recorded Russian sermons.
+    /// Measured with MLX in fp16: 1,552 MB loaded, 2,119 MB at its peak,
+    /// recognizing a 22 s chunk.
+    public static let gigaamMultilingual = EnginePackage(
+        id: "gigaam-multilingual-v2", model: .recognition, name: "GigaAM Multilingual v2", tabName: "GigaAM Multi",
+        detail: "Speech recognition in 21 languages, RNN-T, on MLX", engine: .python, acceleration: .mlx,
+        languages: ["ru", "en", "ro", "az", "ba", "be", "de", "es", "fr", "hy", "it", "ka", "kk", "ky", "nl", "pl",
+                    "pt", "tg", "tk", "tt", "uz"],
+        setup: 1,
+        license: "MIT", source: URL(string: "https://huggingface.co/ai-sage/GigaAM-Multilingual-v2"),
+        weights: [.init("v2-rnnt", "v2 RNN-T", detail: "The end-to-end RNN-T, converted to MLX",
+                  parameters: "771M", precision: "fp16",
+                        repository: "aystream/GigaAM-Multilingual-v2-mlx", bytes: 1_559_440_000,
+                        memoryBytes: 2_120_000_000, standard: true)],
+        runtime: .init(python: "3.12", requirements: gigaamV4.runtime!.requirements, worker: "gigaam_multilingual",
+                       loadSteps: [.init("import", "Loading MLX"),
+                                   .init("weights", "Reading the model into memory"),
+                                   .init("warmup", "Warming up")]),
+        developer: false)
+
     /// NVIDIA's Parakeet TDT 0.6B v3: speech in 25 European languages,
     /// punctuated and capitalized. The model hears which language it is; the
     /// one chosen tells Translate and Clone Voice what is spoken.
@@ -513,7 +534,7 @@ public enum EngineCatalog {
     }
 
     /// In the order Settings and the Live page list them.
-    public static let all = [gigaamV4, parakeetV3, testWords, gptLuna, claudeHaiku, deepSeek, qwen4, deepSeekLocal,
+    public static let all = [gigaamV4, gigaamMultilingual, parakeetV3, testWords, gptLuna, claudeHaiku, deepSeek, qwen4, deepSeekLocal,
                              madlad, hyMT, translateGemma, qwen3TTS]
     public static let cloudTranslators = all.filter { $0.cloud != nil }
 

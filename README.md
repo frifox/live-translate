@@ -34,7 +34,8 @@ The app comes with three default voices. In **Settings → Voice** you can add n
 ### Caption
 | Model | Notes |
 |---|---|
-| GigaAM-v4 | Best for Russian |
+| GigaAM Multilingual v2 | Best for Russian; also English, Romanian and 18 others |
+| GigaAM-v4 | Russian, with less memory |
 | Parakeet v3 | Weaker but supports more languages |
 
 ### Translate

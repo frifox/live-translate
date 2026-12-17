@@ -359,6 +359,7 @@ final class InventedEnglishTests: XCTestCase {
         let patch = try XCTUnwrap(Patches.named("recognition.foreign"))
         XCTAssertTrue(patch.standard)
         XCTAssertTrue(patch.applies(to: EngineCatalog.gigaamV4))
+        XCTAssertTrue(patch.applies(to: EngineCatalog.gigaamMultilingual))
         XCTAssertFalse(patch.applies(to: EngineCatalog.parakeetV3))
     }
 }

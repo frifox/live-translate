@@ -8,6 +8,7 @@ WorkerProtocol.swift):
     payload            float32 little-endian samples
 
     python worker.py gigaam_v4   GigaAM-v4 RNN-T on MLX (gigaam-mlx)
+    python worker.py gigaam_multilingual   GigaAM Multilingual v2, 21 languages
     python worker.py madlad      MADLAD-400-10B-MT on PyTorch (Metal), bf16
     python worker.py cloud       Claude Haiku, GPT Luna or DeepSeek, over the internet
     python worker.py qwen3_tts   Qwen3-TTS 1.7B CustomVoice on MLX (mlx-audio)

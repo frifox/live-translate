@@ -94,7 +94,9 @@ public struct TimedWord: Equatable, Sendable, Codable {
 /// Audio, 16 kHz mono, → words with times.
 public protocol RecognitionEngine: Engine {
     static var sampleRate: Int { get }
-    func recognize(_ audio: [Float]) -> AsyncThrowingStream<TimedWord, Error>
+    /// `language` is the one spoken (its tag, "ru"), for an engine that
+    /// hears several and is helped by knowing.
+    func recognize(_ audio: [Float], language: String?) -> AsyncThrowingStream<TimedWord, Error>
 }
 
 /// Text → text, in pieces as they are decoded. Joined, the pieces are the

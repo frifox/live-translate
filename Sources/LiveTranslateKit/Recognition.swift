@@ -36,8 +36,8 @@ public final class PythonRecognitionEngine: RecognitionEngine, WorkerEngine, @un
     /// Whether the worker is up: if it died, the model has to be loaded again.
     public var alive: Bool { worker.running }
 
-    public func recognize(_ audio: [Float]) -> AsyncThrowingStream<TimedWord, Error> {
-        let replies = worker.request(.transcribe, audio: audio)
+    public func recognize(_ audio: [Float], language: String?) -> AsyncThrowingStream<TimedWord, Error> {
+        let replies = worker.request(.transcribe, source: language, audio: audio)
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
@@ -64,8 +64,12 @@ public struct RecognitionAdapter: Sendable {
     /// recognition.foreign: short sentences without Russian, heard in noise,
     /// are dropped. Only for a recognizer of Russian alone.
     public var dropsInventedEnglish: Bool
+    /// The language spoken (its tag), or nil for the engine to find out.
+    public var language: String?
 
-    public init(engine: any RecognitionEngine, cleans: Bool = true, dropsInventedEnglish: Bool = false) {
+    public init(engine: any RecognitionEngine, cleans: Bool = true, dropsInventedEnglish: Bool = false,
+                language: String? = nil) {
+        self.language = language
         self.engine = engine
         self.cleans = cleans
         self.dropsInventedEnglish = dropsInventedEnglish
@@ -74,7 +78,7 @@ public struct RecognitionAdapter: Sendable {
     /// Words with times, for a Transcript's step.
     public func words(_ audio: [Float]) async throws -> [TimedWord] {
         var words: [TimedWord] = []
-        for try await word in engine.recognize(audio) { words.append(word) }
+        for try await word in engine.recognize(audio, language: language) { words.append(word) }
         // A cancelled stream just ends: its words are only some of them.
         try Task.checkCancellation()
         return dropsInventedEnglish ? Sentences.withoutInventedEnglish(words) : words

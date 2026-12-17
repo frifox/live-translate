@@ -60,8 +60,8 @@ class Engine(Conversation):
     # How long a request may take, in seconds.
     PATIENCE = 600
 
-    def options(self):
-        """The server's options for this model."""
+    def options(self, model):
+        """The server's options for the model in the file `model`."""
         return []
 
     def warm(self):
@@ -94,7 +94,7 @@ class Engine(Conversation):
         self.socket = os.path.join(self.folder, "server.sock")
         command = [program, "-m", model[0], "-c", str(CONTEXT), "-np", "1", "-ngl", "999", "-fa", "on",
                    "-ctxcp", str(self.CHECKPOINTS), "-cms", "0", "--host", self.socket, "--no-webui", "--offline",
-                   *self.options()]
+                   *self.options(model[0])]
         print("$ " + " ".join(command), file=sys.stderr, flush=True)
         guard = ('"$@" & server=$!; '
                  f'while kill -0 {os.getpid()} 2>/dev/null && kill -0 $server 2>/dev/null; do sleep 1; done; '

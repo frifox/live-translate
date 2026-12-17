@@ -431,17 +431,22 @@ public enum EngineCatalog {
 
     /// DeepSeek V4.1 Flash, 748B parameters, run from its files
     /// (python/engines/deepseek.py): they don't fit in memory. Translates as
-    /// Qwen4 does, told the same. Memory, on a Mac with 128 GB: 64 GB keep the
-    /// experts used last.
+    /// Qwen4 does, told the same. Memory, on a Mac with 128 GB: the engine fits
+    /// the experts it keeps to the Mac's.
     public static let deepSeekLocal = EnginePackage(
         id: "deepseek-v4.1-flash-gguf", model: .translation, name: "DeepSeek (local)",
-        detail: "V4.1 Flash, run from the disk: about 3 seconds a sentence", engine: .python,
+        detail: "V4.1 Flash, with the whole sermon as context, partly run from the disk", engine: .python,
         group: .local, acceleration: .metal, setup: 1, license: "MIT",
         source: URL(string: "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1214-GGUF"),
-        weights: [.init("ud-q4_k_xl", "1214 UD-Q4_K_XL", detail: "4-bit; read from the disk as it runs: keep it on the Mac's own",
+        weights: [.init("ud-iq1_s", "1214 UD-IQ1_S", detail: "1-bit: 1 to 2 seconds a sentence",
+                        parameters: "748B", precision: "1-bit",
+                        repository: "unsloth/DeepSeek-V4.1-Flash-1214-GGUF", bytes: 232_979_612_925,
+                        memoryBytes: 88_000_000_000, standard: true,
+                        revision: "d84dcdef7b153330554f89c54070152486b12b8f", files: ["UD-IQ1_S/*.gguf"]),
+                  .init("ud-q4_k_xl", "1214 UD-Q4_K_XL", detail: "4-bit: read from the disk as it runs, about 3 seconds a sentence",
                         parameters: "748B", precision: "4-bit",
                         repository: "unsloth/DeepSeek-V4.1-Flash-1214-GGUF", bytes: 506_851_760_870,
-                        memoryBytes: 80_000_000_000, standard: true,
+                        memoryBytes: 80_000_000_000,
                         revision: "d84dcdef7b153330554f89c54070152486b12b8f", files: ["UD-Q4_K_XL/*.gguf"])],
         runtime: .init(python: "3.12", requirements: ["huggingface_hub==2.7.0"], worker: "deepseek",
                        loadSteps: [.init("weights", "Reading the model"),

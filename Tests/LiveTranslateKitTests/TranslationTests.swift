@@ -71,6 +71,14 @@ struct TranslationTests {
         #expect(engine.contexts == ["A", nil])
     }
 
+    @Test func deepSeekComesInTwoSizesOfOneRepository() {
+        let weights = EngineCatalog.deepSeekLocal.weights
+        #expect(weights.map(\.id) == ["ud-iq1_s", "ud-q4_k_xl"])
+        #expect(Set(weights.map(\.repository)).count == 1)
+        #expect(weights.allSatisfy { $0.revision?.count == 40 })
+        #expect(EngineCatalog.deepSeekLocal.standardWeights?.id == "ud-iq1_s")
+    }
+
     @Test func translatorsAreGrouped() {
         let names = { (group: EnginePackage.Group) in
             EngineCatalog.of(.translation).filter { $0.group == group }.map(\.tabName)

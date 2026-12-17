@@ -152,7 +152,7 @@ private struct EngineRow: View {
                     // Live page's Stop does.
                     Button("Stop") { session.set(stage, on: false) }
                         .glassButton(prominent: true)
-                        .help(stage == .caption ? "Stop Caption and the stages after it" : "Stop \(stage.rawValue)")
+                        .help("Stop \(stage.rawValue)")
                 } else if LoadButton.shows(package, engines) {
                     LoadButton(package: package, chooses: true)
                 } else if status == .loaded {

@@ -193,31 +193,30 @@ final class Session {
 
     var demo: Bool { defaults.bool(forKey: SettingKey.demo) || CommandLine.arguments.contains("--demo") }
 
-    /// Caption runs whenever any stage does, so it is the one that listens.
+    /// Caption is the stage that listens.
     var listening: Bool { isOn(.caption) }
 
-    /// Starting a stage starts those before it, so it needs a set-up engine
-    /// for each, or the demo. One not loaded yet is loaded on Start.
+    var running: Bool { !stages.isEmpty }
+
+    /// A stage needs its own engine set up, or the demo. One not loaded yet
+    /// is loaded on Start.
     func canStart(_ stage: Stage) -> Bool { demo || whyNot(stage) == nil }
 
-    /// Why `stage` can't start, without the demo; `alone`, without the
-    /// stages before it.
-    func whyNot(_ stage: Stage, alone: Bool = false) -> String? {
-        for earlier in alone ? [stage] : Array(Stage.allCases.prefix(through: Stage.allCases.firstIndex(of: stage)!)) {
-            let model = earlier.model
-            guard let package = engines.chosen(model) else {
-                return engines.packages(model).contains(where: \.available)
-                    ? "Turn on a \(model.role.lowercased()) engine in Settings, \(earlier.rawValue)"
-                    : "\(earlier.rawValue) has no engine in this version yet"
-            }
-            if !engines.isSetUp(package), let weights = engines.weights(package),
-               let away = engines.away(package, weights) { return away }
-            if !engines.isSetUp(package) { return "Set up \(package.name) in Settings, \(earlier.rawValue)" }
-            if earlier == .voice, targetLanguage.voice == nil {
-                return "\(package.name) doesn't speak \(targetLanguage.name)"
-            }
-            if earlier == .voice, engines.voices.voices.isEmpty { return "Add a voice in Settings, Voice" }
+    /// Why `stage` can't start, without the demo.
+    func whyNot(_ stage: Stage) -> String? {
+        let model = stage.model
+        guard let package = engines.chosen(model) else {
+            return engines.packages(model).contains(where: \.available)
+                ? "Turn on a \(model.role.lowercased()) engine in Settings, \(stage.rawValue)"
+                : "\(stage.rawValue) has no engine in this version yet"
         }
+        if !engines.isSetUp(package), let weights = engines.weights(package),
+           let away = engines.away(package, weights) { return away }
+        if !engines.isSetUp(package) { return "Set up \(package.name) in Settings, \(stage.rawValue)" }
+        if stage == .voice, targetLanguage.voice == nil {
+            return "\(package.name) doesn't speak \(targetLanguage.name)"
+        }
+        if stage == .voice, engines.voices.voices.isEmpty { return "Add a voice in Settings, Voice" }
         return nil
     }
 
@@ -235,37 +234,35 @@ final class Session {
 
     private var targetLanguage: Language { Language.named(defaults.string(forKey: SettingKey.target) ?? "en") }
 
-    /// Started, its engine (or one before it) still loading.
+    /// Started, its engine still loading.
     func isStarting(_ stage: Stage) -> Bool {
         guard isOn(stage) else { return false }
         switch stage {
         case .caption: return starting
-        case .translate: return starting || translateStarting
-        // Its own engine: Voice keeps running while Translate restarts.
+        case .translate: return translateStarting
         case .voice: return voiceStarting
         }
     }
 
-    /// Translation needs captions, and the voice needs translation: starting a
-    /// stage starts those before it. Stopping one stops only it: the others
-    /// keep running, Translate to finish what was heard, Voice to say what's
-    /// translated (and to speak again once Translate is back, stopped to
-    /// switch its engine). `alone` starts just `stage`: Translate for typed
-    /// captions, which need no microphone.
-    func set(_ stage: Stage, on: Bool, alone: Bool = false) {
-        if on && !(demo || whyNot(stage, alone: alone) == nil) { return }
-        let all = Stage.allCases
-        let index = all.firstIndex(of: stage)!
+    /// Starts or stops `stage`, and only it: each runs on its own, with what
+    /// the others give it while they run. Translate works on typed text
+    /// without Caption, which then needs no microphone; with Caption stopped
+    /// it finishes what was heard. Voice says what is translated, and speaks
+    /// again once Translate is back, stopped to switch its engine.
+    func set(_ stage: Stage, on: Bool) {
+        if on && !canStart(stage) { return }
         let was = listening
-        let stopped = [stage]
-        if on { stages.formUnion(alone ? [stage] : Array(all[...index])) } else { stages.subtract(stopped) }
+        if on {
+            if !isOn(stage) { problem = nil }
+            stages.insert(stage)
+        } else {
+            stages.remove(stage)
+        }
         if !isOn(.voice) { outputLevel = 0 }
         if !on {
             markInUse()
-            // A stopped stage's engine, if still waiting its turn, isn't loaded.
-            for stage in stopped {
-                if let package = engines.chosen(stage.model) { engines.cancelWaiting(package) }
-            }
+            // Its engine, if still waiting its turn, isn't loaded.
+            if let package = engines.chosen(stage.model) { engines.cancelWaiting(package) }
         }
         if listening && !was { begin() }
         if !listening && was { end() }
@@ -320,7 +317,6 @@ final class Session {
     }
 
     private func begin() {
-        problem = nil
         starting = !demo
         feeding = Task { demo ? await feedDemo() : await caption() }
     }
@@ -332,7 +328,8 @@ final class Session {
         // A captioning run flushes what it heard as it ends.
         if demo { pending = [] }
         inputLevel = 0
-        outputLevel = 0
+        // The demo's voice speaks what its captions say.
+        if demo { outputLevel = 0 }
     }
 
     /// Clears the captions, and Voice's speech with them: what plays now
@@ -485,7 +482,7 @@ final class Session {
     /// or can start on its own.
     var whyNotTyped: String? {
         if demo { return "Typed text isn't translated in Demo mode" }
-        return isOn(.translate) ? nil : whyNot(.translate, alone: true)
+        return isOn(.translate) ? nil : whyNot(.translate)
     }
 
     /// Russian typed in place of speech (the Live page's ⋯ button): each of
@@ -496,7 +493,7 @@ final class Session {
         let sentences = text.split(whereSeparator: \.isNewline)
             .flatMap { TranslationAdapter.sentences(String($0), minWords: 1) }
         guard !sentences.isEmpty, whyNotTyped == nil else { return }
-        if !isOn(.translate) { set(.translate, on: true, alone: true) }
+        if !isOn(.translate) { set(.translate, on: true) }
         finish(sentences.map { Sentence($0, start: 0, end: 0, complete: true) })
     }
 
@@ -610,7 +607,7 @@ final class Session {
 
     /// Loads, one after another, the engine of each stage set to load and
     /// start when the app starts (Settings, General), and starts it once
-    /// loaded (with the stages before it, as its Start does).
+    /// loaded: those stages only.
     func loadAtStart() async {
         guard !demo else { return }
         // All at once: each stage's button shows "Waiting…" until its engine's

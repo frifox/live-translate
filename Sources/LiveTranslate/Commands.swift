@@ -24,7 +24,7 @@ private struct LiveMenu: View {
     var body: some View {
         Button("Stop All") { session.stopAll() }
             .keyboardShortcut(".")
-            .disabled(!session.listening)
+            .disabled(!session.running)
         Button("Clear Captions") { session.clear() }
             .keyboardShortcut("k")
         Divider()

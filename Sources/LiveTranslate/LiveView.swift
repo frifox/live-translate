@@ -743,7 +743,7 @@ private struct CaptionCard: View {
                 PausedOverlay(stage: stage)
             } else if empty {
                 Text(session.listening ? "Listening…" : stage == .caption && typing ? "Typed sentences appear here"
-                     : "Captions appear here once started")
+                     : typing ? "Translations appear here" : "Start Caption, or type text with the ⋯ button")
                     .foregroundStyle(.tertiary)
             } else {
                 Color.clear
@@ -1827,7 +1827,7 @@ private struct DeviceChoice: View {
 }
 
 /// A stage's Start and Stop: green and red, as hidbridge's devices have.
-/// Starting one starts those before it, stopping one stops those after it.
+/// Each stage starts and stops on its own.
 struct StageButton: View {
     @Environment(Session.self) private var session
     // Read so the button follows Demo mode being turned on in Settings.
@@ -1849,11 +1849,9 @@ struct StageButton: View {
         return activity
     }
 
-    /// Started, but waiting on another engine: its own waiting its turn to
-    /// load, or a stage before it still starting.
+    /// Started, but another engine loads first.
     private var waiting: Bool {
-        if let package = session.engines.chosen(stage.model), session.engines.isWaiting(package) { return true }
-        return Stage.allCases.prefix(while: { $0 != stage }).contains { session.isStarting($0) }
+        session.engines.chosen(stage.model).map(session.engines.isWaiting) ?? false
     }
 
     @ViewBuilder
@@ -1889,15 +1887,12 @@ struct StageButton: View {
         } else if session.isOn(stage) {
             Button { session.set(stage, on: false) } label: { Text("Stop").frame(minWidth: 34) }
                 .buttonStyle(FilledButtonStyle(color: .appRed, height: 38))
-                .help(stage == .caption ? "Stop \(stage.rawValue) and the stages after it (\(key))"
-                      : "Stop \(stage.rawValue) (\(key))")
+                .help("Stop \(stage.rawValue) (\(key))")
         } else {
             Button { session.set(stage, on: true) } label: { Text("Start").frame(minWidth: 34) }
                 .buttonStyle(FilledButtonStyle(color: .appGreen, height: 38))
                 .disabled(!session.canStart(stage))
-                .help(!session.canStart(stage) ? session.whyNot(stage) ?? ""
-                      : stage == .caption ? "\(stage.does) (\(key))"
-                      : "\(stage.does), with the stages before it (\(key))")
+                .help(session.canStart(stage) ? "\(stage.does) (\(key))" : session.whyNot(stage) ?? "")
         }
     }
 }

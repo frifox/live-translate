@@ -431,21 +431,21 @@ public enum EngineCatalog {
 
     /// DeepSeek V4.1 Flash, 748B parameters, run from its files
     /// (python/engines/deepseek.py): they don't fit in memory. Translates as
-    /// Qwen4 does, told the same; too slowly to follow a speaker from the
-    /// disks tried. Memory: what isn't read from the files as needed.
+    /// Qwen4 does, told the same. Memory, on a Mac with 128 GB: 64 GB keep the
+    /// experts used last.
     public static let deepSeekLocal = EnginePackage(
         id: "deepseek-v4.1-flash-gguf", model: .translation, name: "DeepSeek (local)",
-        detail: "V4.1 Flash, run from the disk: 20 seconds or more a sentence", engine: .python,
+        detail: "V4.1 Flash, run from the disk: about 3 seconds a sentence", engine: .python,
         group: .local, acceleration: .metal, setup: 1, license: "MIT",
         source: URL(string: "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1214-GGUF"),
-        weights: [.init("ud-q4_k_xl", "1214 UD-Q4_K_XL", detail: "4-bit; read from the disk as it runs: the faster, the better",
+        weights: [.init("ud-q4_k_xl", "1214 UD-Q4_K_XL", detail: "4-bit; read from the disk as it runs: keep it on the Mac's own",
                         parameters: "748B", precision: "4-bit",
                         repository: "unsloth/DeepSeek-V4.1-Flash-1214-GGUF", bytes: 506_851_760_870,
-                        memoryBytes: 12_000_000_000, standard: true,
+                        memoryBytes: 80_000_000_000, standard: true,
                         revision: "d84dcdef7b153330554f89c54070152486b12b8f", files: ["UD-Q4_K_XL/*.gguf"])],
         runtime: .init(python: "3.12", requirements: ["huggingface_hub==2.7.0"], worker: "deepseek",
-                       loadSteps: [.init("weights", "Reading the model (minutes)"),
-                                   .init("warmup", "Reading the instructions (minutes)")],
+                       loadSteps: [.init("weights", "Reading the model"),
+                                   .init("warmup", "Reading the instructions")],
                        program: llamaServer),
         developer: false)
 

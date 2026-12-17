@@ -10,6 +10,7 @@ WorkerProtocol.swift):
     python worker.py gigaam_v4   GigaAM-v4 RNN-T on MLX (gigaam-mlx)
     python worker.py gigaam_multilingual   GigaAM Multilingual v2, 21 languages
     python worker.py madlad      MADLAD-400-10B-MT on PyTorch (Metal), bf16
+    python worker.py cloud_stt   Soniox, ElevenLabs, Gemini or OpenAI captions, over the internet
     python worker.py cloud       Claude Haiku, GPT Luna or DeepSeek, over the internet
     python worker.py qwen3_tts   Qwen3-TTS 1.7B CustomVoice on MLX (mlx-audio)
     python worker.py stand_in    no model: canned words, for testing the app

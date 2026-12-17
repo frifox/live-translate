@@ -74,7 +74,7 @@ public final class PythonWorker: @unchecked Sendable {
     public func request(_ type: WorkerMessage, text: String? = nil, language: String? = nil, source: String? = nil,
                         context: String? = nil, key: String? = nil,
                         voice: VoiceChoice? = nil, sampling: [String: Double]? = nil,
-                        audio: [Float] = []) -> AsyncThrowingStream<WorkerFrame, Error> {
+                        start: Double? = nil, audio: [Float] = []) -> AsyncThrowingStream<WorkerFrame, Error> {
         AsyncThrowingStream { continuation in
             let id: UInt64
             do {
@@ -87,7 +87,7 @@ public final class PythonWorker: @unchecked Sendable {
                 }
                 try send(WorkerFrame(WorkerHeader(id: id, type: type, text: text, language: language, source: source,
                                                   context: context, key: key, voice: voice,
-                                                  sampling: sampling), audio: audio))
+                                                  sampling: sampling, start: start), audio: audio))
             } catch {
                 continuation.finish(throwing: error)
                 return

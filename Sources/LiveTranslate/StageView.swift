@@ -835,7 +835,7 @@ private struct PackageCard: View {
     }
 }
 
-/// A cloud translator's API key: pasted once, kept in the Keychain; and where
+/// A cloud engine's API key: pasted once, kept in the Keychain; and where
 /// what is said goes.
 private struct KeySection: View {
     @Environment(Session.self) private var session
@@ -847,8 +847,12 @@ private struct KeySection: View {
     var body: some View {
         let engines = session.engines
         VStack(alignment: .leading, spacing: 10) {
-            Label("Every sentence captioned while it runs is sent to \(cloud.companyName) over the internet, "
-                  + "names and prayer requests included. \(cloud.companyName) charges your account for it.",
+            Label((package.model == .recognition
+                   ? "Everything heard while Caption runs is sent to \(cloud.companyName) over the internet as audio, "
+                     + "voices, names and prayer requests included, silence too. "
+                   : "Every sentence captioned while it runs is sent to \(cloud.companyName) over the internet, "
+                     + "names and prayer requests included. ")
+                  + "\(cloud.companyName) charges your account for it.",
                   systemImage: "exclamationmark.shield")
                 .font(.callout).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -864,7 +868,7 @@ private struct KeySection: View {
                 } else {
                     Link("Make one at \(cloud.companyName)", destination: cloud.keyPage).font(.callout).handCursor()
                     Spacer(minLength: 8)
-                    SecureField("sk-…", text: $pasted)
+                    SecureField(cloud.keyPrefix.map { $0 + "…" } ?? "Key", text: $pasted)
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 200)
                         .onSubmit(save)
@@ -880,8 +884,9 @@ private struct KeySection: View {
 
     private func save() {
         problem = nil
-        guard let key = APIKeys.cleaned(pasted) else {
-            problem = "That doesn't look like an API key: it starts with sk- and has no spaces"
+        guard let key = APIKeys.cleaned(pasted, prefix: cloud.keyPrefix) else {
+            problem = "That doesn't look like an API key: " + (cloud.keyPrefix.map { "it starts with \($0) and " } ?? "it ")
+                + "has no spaces"
             return
         }
         do {

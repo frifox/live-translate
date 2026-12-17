@@ -71,8 +71,9 @@ final class EngineCenter {
     /// without the token itself, so launching doesn't ask for Keychain access.
     private(set) var tokenHint: String? = HuggingFace.savedHint
     /// The saved API keys, as hints, by company.
-    private var keyHints = Dictionary(uniqueKeysWithValues: EngineCatalog.cloudTranslators.compactMap(\.cloud)
-        .compactMap { cloud in APIKeys.savedHint(cloud.company).map { (cloud.company, $0) } })
+    /// A company's key serves all its engines: OpenAI's, a translator and a captioner.
+    private var keyHints = Dictionary(Set(EngineCatalog.all.compactMap(\.cloud?.company))
+        .compactMap { company in APIKeys.savedHint(company).map { (company, $0) } }, uniquingKeysWith: { first, _ in first })
     /// What the session is running: switched only when stopped.
     var inUse: Set<String> = []
 
@@ -538,7 +539,9 @@ final class EngineCenter {
                                weights: repository, environment: environment, output: output)
         case .recognition:
             PythonRecognitionEngine(python: python, script: tools.worker, engine: runtime.worker,
-                                    weights: repository, environment: environment, output: output)
+                                    weights: package.cloud?.locator ?? repository,
+                                    key: package.cloud.flatMap { APIKeys.key($0.company) }, environment: environment,
+                                    output: output)
         }
         sink.yield(.line("$ python worker.py \(runtime.worker)"))
         console.yield("$ python worker.py \(runtime.worker)")

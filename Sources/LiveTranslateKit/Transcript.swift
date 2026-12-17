@@ -256,7 +256,8 @@ public enum Sentences {
 /// open, so the model hears how the next sentence begins in context; words
 /// from it (centred before the cut) are discarded.
 public final class Transcript: @unchecked Sendable {
-    public typealias Recognize = @Sendable ([Float]) async throws -> [TimedWord]
+    /// The audio, and when it begins: seconds since listening started.
+    public typealias Recognize = @Sendable ([Float], Double) async throws -> [TimedWord]
 
     public static let context = 1.5
 
@@ -326,7 +327,7 @@ public final class Transcript: @unchecked Sendable {
         guard let taken else { return ([], lastOpen.map(\.text)) }
         let heard: [TimedWord]
         do {
-            heard = try await recognize(taken.audio)
+            heard = try await recognize(taken.audio, taken.offset)
         } catch {
             // Put the audio back, so nothing heard is lost to one failed step.
             lock.withLock { if generation == taken.generation { frames.insert(taken.audio, at: 0) } }

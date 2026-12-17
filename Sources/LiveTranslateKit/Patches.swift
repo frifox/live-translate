@@ -128,7 +128,7 @@ public enum Patches {
             "Turns tokens into words with times", also: [EngineCatalog.gigaamMultilingual, EngineCatalog.parakeetV3]),
         Patch("recognition.clean", EngineCatalog.gigaamV4, "Text cleaning",
             "Cleaning specific to its output; carried over from v3 only if v4 needs it",
-            also: [EngineCatalog.gigaamMultilingual, EngineCatalog.parakeetV3]),
+            also: [EngineCatalog.gigaamMultilingual, EngineCatalog.parakeetV3] + EngineCatalog.cloudCaptioners),
         Patch("recognition.foreign", EngineCatalog.gigaamV4, "Invented English",
             "Drops sentences of 1 to 3 words with no Russian in them: it hears \"Okay.\" in background noise. "
                 + "Only while Russian is spoken",

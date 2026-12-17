@@ -47,11 +47,11 @@ public struct EnginePackage: Identifiable, Hashable, Sendable {
     /// Shown only in Development mode.
     public let developer: Bool
 
-    /// The kinds of translators, as Settings groups them.
+    /// The kinds of engines, as Settings groups them.
     public enum Group: String, CaseIterable, Sendable {
         /// Asked over the internet.
         case cloud = "Cloud"
-        /// A general model on this Mac, told to translate.
+        /// On this Mac; for a translator, a general model told to translate.
         case local = "Local"
         /// A model on this Mac that does nothing but translate.
         case special = "Special"
@@ -65,6 +65,9 @@ public struct EnginePackage: Identifiable, Hashable, Sendable {
         public let model: String
         /// Where to make a key.
         public let keyPage: URL
+        /// How its keys begin, to catch something else pasted; nil when it
+        /// doesn't say.
+        public var keyPrefix: String? = "sk-"
 
         /// What the worker is given to load: "anthropic:claude-haiku-5-5".
         public var locator: String { company + ":" + model }
@@ -204,7 +207,7 @@ public enum Acceleration: String, Sendable, Hashable {
 public enum EngineCatalog {
     public static let gigaamV4 = EnginePackage(
         id: "gigaam-v4-mlx", model: .recognition, name: "GigaAM-v4",
-        detail: "Russian speech recognition, RNN-T, on MLX", engine: .python, acceleration: .mlx,
+        detail: "Russian speech recognition, RNN-T, on MLX", engine: .python, group: .local, acceleration: .mlx,
         languages: ["ru"], setup: 1,
         license: "MIT", source: URL(string: "https://github.com/aystream/gigaam-mlx"),
         // Measured with MLX: 946 MB loaded, 1,410 MB at its peak (loading,
@@ -228,7 +231,7 @@ public enum EngineCatalog {
     /// recognizing a 22 s chunk.
     public static let gigaamMultilingual = EnginePackage(
         id: "gigaam-multilingual-v2", model: .recognition, name: "GigaAM Multilingual v2", tabName: "GigaAM Multi",
-        detail: "Speech recognition in 21 languages, RNN-T, on MLX", engine: .python, acceleration: .mlx,
+        detail: "Speech recognition in 21 languages, RNN-T, on MLX", engine: .python, group: .local, acceleration: .mlx,
         languages: ["ru", "en", "ro", "az", "ba", "be", "de", "es", "fr", "hy", "it", "ka", "kk", "ky", "nl", "pl",
                     "pt", "tg", "tk", "tt", "uz"],
         setup: 1,
@@ -248,7 +251,8 @@ public enum EngineCatalog {
     /// one chosen tells Translate and Clone Voice what is spoken.
     public static let parakeetV3 = EnginePackage(
         id: "parakeet-tdt-0.6b-v3", model: .recognition, name: "Parakeet v3",
-        detail: "Speech recognition in 25 European languages, TDT, on MLX", engine: .python, acceleration: .mlx,
+        detail: "Speech recognition in 25 European languages, TDT, on MLX", engine: .python, group: .local,
+        acceleration: .mlx,
         languages: ["en", "es", "ro", "uk", "ru", "bg", "hr", "cs", "da", "nl", "et", "fi", "fr", "de", "el",
                     "hu", "it", "lv", "lt", "mt", "pl", "pt", "sk", "sl", "sv"],
         setup: 1,
@@ -500,11 +504,48 @@ public enum EngineCatalog {
     /// No model: one Russian word per second. For trying setup and switching.
     public static let testWords = EnginePackage(
         id: "test-words", model: .recognition, name: "Test words",
-        detail: "No model: one word per second, for testing", engine: .python, setup: 1,
+        detail: "No model: one word per second, for testing", engine: .python, group: .local, setup: 1,
         license: "—", source: nil, weights: [],
         runtime: .init(python: "3.12", requirements: [], worker: "stand_in",
                        loadSteps: [.init("import", "Pretending to load"), .init("warmup", "Warming up")]),
         developer: true)
+
+    // The cloud captioners (python/engines/cloud_stt.py): what is heard is sent,
+    // as audio, to the company, which sends back the words. Nothing to download
+    // but Python and two libraries; each needs the user's own API key.
+
+    public static let sonioxCaptions = cloudCaptioner(
+        "soniox-captions", "Soniox", detail: "Online, by Soniox, $0.12 an hour",
+        .init(company: "soniox", companyName: "Soniox", model: "stt-rt-v6",
+              keyPage: URL(string: "https://console.soniox.com/")!, keyPrefix: nil))
+
+    public static let elevenLabsCaptions = cloudCaptioner(
+        "elevenlabs-captions", "ElevenLabs", detail: "Online, by ElevenLabs, Scribe v3 Live, $0.22 an hour",
+        .init(company: "elevenlabs", companyName: "ElevenLabs", model: "scribe_v3_live",
+              keyPage: URL(string: "https://elevenlabs.io/app/developers/api-keys")!, keyPrefix: "sk_"))
+
+    public static let geminiCaptions = cloudCaptioner(
+        "gemini-captions", "Gemini", detail: "Online, by Google, Transcribe Live, $0.38 an hour; leaves out singing",
+        .init(company: "gemini", companyName: "Google", model: "gemini-transcribe-live-1",
+              keyPage: URL(string: "https://aistudio.google.com/app/apikey")!, keyPrefix: "AIza"))
+
+    public static let openAICaptions = cloudCaptioner(
+        "openai-captions", "OpenAI", detail: "Online, by OpenAI, Live Transcribe, $1.02 an hour",
+        .init(company: "openai", companyName: "OpenAI", model: "gpt-live-transcribe",
+              keyPage: URL(string: "https://platform.openai.com/api-keys")!))
+
+    /// The languages offered for a cloud captioner: the services hear these and many more.
+    static let cloudLanguages = ["ru", "en", "ro", "uk", "de", "es", "fr", "it", "pl", "pt"]
+
+    private static func cloudCaptioner(_ id: String, _ name: String, detail: String,
+                                       _ cloud: EnginePackage.Cloud) -> EnginePackage {
+        EnginePackage(id: id, model: .recognition, name: name, detail: detail, engine: .python, group: .cloud,
+                      cloud: cloud, languages: cloudLanguages, setup: 1, license: "—", source: nil, weights: [],
+                      runtime: .init(python: "3.12", requirements: ["websockets==17.4", "numpy==2.5.5"],
+                                     worker: "cloud_stt",
+                                     loadSteps: [.init("connect", "Checking the key with \(cloud.companyName)")]),
+                      developer: false)
+    }
 
     // The cloud translators (python/engines/cloud.py). Nothing to download but Python
     // and the company's library; each needs the user's own API key.
@@ -534,9 +575,11 @@ public enum EngineCatalog {
     }
 
     /// In the order Settings and the Live page list them.
-    public static let all = [gigaamV4, gigaamMultilingual, parakeetV3, testWords, gptLuna, claudeHaiku, deepSeek, qwen4, deepSeekLocal,
+    public static let all = [sonioxCaptions, elevenLabsCaptions, geminiCaptions, openAICaptions,
+                             gigaamV4, gigaamMultilingual, parakeetV3, testWords, gptLuna, claudeHaiku, deepSeek, qwen4, deepSeekLocal,
                              madlad, hyMT, translateGemma, qwen3TTS]
-    public static let cloudTranslators = all.filter { $0.cloud != nil }
+    public static let cloudTranslators = all.filter { $0.cloud != nil && $0.model == .translation }
+    public static let cloudCaptioners = all.filter { $0.cloud != nil && $0.model == .recognition }
 
     public static func of(_ model: Model) -> [EnginePackage] { all.filter { $0.model == model } }
 

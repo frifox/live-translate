@@ -385,7 +385,7 @@ final class Session {
                 var adapter = listens
                 adapter.language = speech.tag
                 adapter.dropsInventedEnglish = dropsInventedEnglish(package)
-                let heard = try await transcript.step { [adapter] in try await adapter.words($0) }
+                let heard = try await transcript.step { [adapter] in try await adapter.words($0, start: $1) }
                 finish(heard.final)
                 pending = heard.open
             }
@@ -430,6 +430,8 @@ final class Session {
     var whyNotTakeVoice: String? {
         if demo { return "A voice can't be taken in Demo mode" }
         if !capturing { return "Start Caption first: the voice is taken from what it hears" }
+        // A cloud captioner hears one stream: a clip of it can't be heard again.
+        if engines.chosen(.recognition)?.cloud != nil { return "A voice is taken with a caption engine on this Mac" }
         if takingVoice != nil { return "A voice is being taken" }
         return nil
     }

@@ -95,8 +95,11 @@ public struct TimedWord: Equatable, Sendable, Codable {
 public protocol RecognitionEngine: Engine {
     static var sampleRate: Int { get }
     /// `language` is the one spoken (its tag, "ru"), for an engine that
-    /// hears several and is helped by knowing.
-    func recognize(_ audio: [Float], language: String?) -> AsyncThrowingStream<TimedWord, Error>
+    /// hears several and is helped by knowing. `start`: when the audio
+    /// begins, in seconds since listening started, for an engine that hears
+    /// a stream (a cloud one), which takes only what it hasn't heard; an
+    /// earlier start than the last is a new stream.
+    func recognize(_ audio: [Float], language: String?, start: Double) -> AsyncThrowingStream<TimedWord, Error>
 }
 
 /// Text → text, in pieces as they are decoded. Joined, the pieces are the

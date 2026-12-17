@@ -8,6 +8,7 @@ public final class PythonRecognitionEngine: RecognitionEngine, WorkerEngine, @un
     public let kind = EngineKind.python
     private let worker: PythonWorker
     private let weights: String
+    private let key: String?
 
     /// The MLX conversion of GigaAM-v4's RNN-T (MIT), about 476 MB.
     public static let repository = "aystream/GigaAM-v4-e2e-rnnt-mlx"
@@ -16,8 +17,10 @@ public final class PythonRecognitionEngine: RecognitionEngine, WorkerEngine, @un
     /// `weights` is a Hugging Face repository, already downloaded to the
     /// Hugging Face cache (HF_HUB_CACHE) in `environment`.
     /// `output` gets each line the worker writes to stderr.
-    public init(python: URL, script: URL, engine: String = "gigaam_v4", weights: String = repository,
+    /// `key`: the user's API key, for a cloud captioner.
+    public init(python: URL, script: URL, engine: String = "gigaam_v4", weights: String = repository, key: String? = nil,
                 environment: [String: String] = [:], output: (@Sendable (String) -> Void)? = nil) {
+        self.key = key
         worker = PythonWorker(.init(python: python, script: script, arguments: [engine], environment: environment),
                               name: "recognition")
         worker.output = output
@@ -25,7 +28,7 @@ public final class PythonRecognitionEngine: RecognitionEngine, WorkerEngine, @un
     }
 
     public func load(progress: @escaping @Sendable (LoadProgress) -> Void) async throws {
-        for try await frame in worker.request(.load, text: weights) {
+        for try await frame in worker.request(.load, text: weights, key: key) {
             if let value = frame.header.progress { progress(value) }
         }
         progress(LoadProgress(phase: .ready, fraction: 1))
@@ -36,8 +39,8 @@ public final class PythonRecognitionEngine: RecognitionEngine, WorkerEngine, @un
     /// Whether the worker is up: if it died, the model has to be loaded again.
     public var alive: Bool { worker.running }
 
-    public func recognize(_ audio: [Float], language: String?) -> AsyncThrowingStream<TimedWord, Error> {
-        let replies = worker.request(.transcribe, source: language, audio: audio)
+    public func recognize(_ audio: [Float], language: String?, start: Double) -> AsyncThrowingStream<TimedWord, Error> {
+        let replies = worker.request(.transcribe, source: language, start: start, audio: audio)
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
@@ -75,10 +78,11 @@ public struct RecognitionAdapter: Sendable {
         self.dropsInventedEnglish = dropsInventedEnglish
     }
 
-    /// Words with times, for a Transcript's step.
-    public func words(_ audio: [Float]) async throws -> [TimedWord] {
+    /// Words with times, for a Transcript's step: `start` is when the audio
+    /// begins (Transcript.Recognize).
+    public func words(_ audio: [Float], start: Double = 0) async throws -> [TimedWord] {
         var words: [TimedWord] = []
-        for try await word in engine.recognize(audio, language: language) { words.append(word) }
+        for try await word in engine.recognize(audio, language: language, start: start) { words.append(word) }
         // A cancelled stream just ends: its words are only some of them.
         try Task.checkCancellation()
         return dropsInventedEnglish ? Sentences.withoutInventedEnglish(words) : words

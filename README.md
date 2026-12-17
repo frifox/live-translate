@@ -32,6 +32,15 @@ The app comes with three default voices. In **Settings → Voice** you can add n
 ## Models
 
 ### Caption
+**Cloud:** online, with your own API key from the company. What the microphone hears is sent to it as audio while Caption runs.
+| Model | Notes |
+|---|---|
+| Soniox | $0.12 an hour; the steadiest, and good with singing |
+| ElevenLabs Scribe v3 Live | $0.22 an hour |
+| Gemini Transcribe Live | Google, $0.38 an hour; leaves out singing |
+| OpenAI Live Transcribe | $1.02 an hour; the same key as GPT-6 Luna |
+
+**Local:** on your Mac.
 | Model | Notes |
 |---|---|
 | GigaAM Multilingual v2 | Best for Russian; also English, Romanian and 18 others |

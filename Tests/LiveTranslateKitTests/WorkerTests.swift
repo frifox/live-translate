@@ -104,9 +104,9 @@ final class WorkerTests: XCTestCase {
         let adapter = RecognitionAdapter(engine: engine)
         let transcript = Transcript(afterUnchanged: 1, afterSilence: 0)
         transcript.add([Float](repeating: 0.1, count: 16_000 * 4))
-        _ = try await transcript.step { try await adapter.words($0) }
+        _ = try await transcript.step { try await adapter.words($0, start: $1) }
         transcript.add([Float](repeating: 0.1, count: 16_000 * 2))
-        let result = try await transcript.step { try await adapter.words($0) }
+        let result = try await transcript.step { try await adapter.words($0, start: $1) }
         XCTAssertEqual(result.final.map(\.text), ["Раз два три четыре."])
         await engine.unload()
     }

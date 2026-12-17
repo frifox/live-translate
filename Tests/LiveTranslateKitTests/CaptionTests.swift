@@ -82,7 +82,7 @@ private final class FakeRecognizer: @unchecked Sendable {
             .map { TimedWord($0.0, start: $0.1 - begin, end: $0.2 - begin) }
     }
 
-    var closure: Transcript.Recognize { { [self] in self.recognize($0) } }
+    var closure: Transcript.Recognize { { [self] audio, _ in self.recognize(audio) } }
 }
 
 private func samples(_ from: Double, _ to: Double) -> [Float] {
@@ -326,7 +326,7 @@ final class TranscriptTests: XCTestCase {
         t.add(samples(0, 1))
         struct Boom: Error {}
         do {
-            _ = try await t.step { _ in throw Boom() }
+            _ = try await t.step { _, _ in throw Boom() }
             XCTFail("should throw")
         } catch is Boom {}
         let asr = FakeRecognizer()
@@ -353,6 +353,34 @@ final class InventedEnglishTests: XCTestCase {
         for text in ["Окей.", "Да.", "Посмотрите на YouTube.", "YouTube это сайт.", "10.", "I have a dream."] {
             XCTAssertEqual(kept(text), text)
         }
+    }
+
+    func testCaptionEnginesAreCloudOrLocal() {
+        let engines = EngineCatalog.of(.recognition)
+        XCTAssertEqual(engines.filter { $0.group == .cloud }.map(\.name), ["Soniox", "ElevenLabs", "Gemini", "OpenAI"])
+        XCTAssertEqual(engines.filter { $0.group == .local }.map(\.id),
+                       ["gigaam-v4-mlx", "gigaam-multilingual-v2", "parakeet-tdt-0.6b-v3", "test-words"])
+        XCTAssertTrue(engines.allSatisfy { $0.group != nil })
+        for package in EngineCatalog.cloudCaptioners {
+            XCTAssertEqual(package.runtime?.worker, "cloud_stt")
+            XCTAssertTrue(package.weights.isEmpty && package.languages.first == "ru")
+            XCTAssertEqual(Set(Patches.of(package).map(\.id)), ["recognition.clean"])
+        }
+        XCTAssertEqual(EngineCatalog.sonioxCaptions.cloud?.locator, "soniox:stt-rt-v6")
+        // One key a company: OpenAI's is the one its translator uses.
+        let companies = EngineCatalog.all.compactMap(\.cloud?.company)
+        XCTAssertEqual(Set(companies).count, companies.count - 1, "\(companies)")
+        XCTAssertEqual(EngineCatalog.openAICaptions.cloud?.company, EngineCatalog.gptLuna.cloud?.company)
+        XCTAssertFalse(EngineCatalog.cloudTranslators.contains(EngineCatalog.sonioxCaptions))
+    }
+
+    func testKeysAreCheckedByTheirCompanysBeginning() {
+        XCTAssertEqual(APIKeys.cleaned(" sk_0123456789abcdef0123 ", prefix: "sk_"), "sk_0123456789abcdef0123")
+        XCTAssertNil(APIKeys.cleaned("sk-0123456789abcdef0123", prefix: "sk_"))
+        XCTAssertEqual(APIKeys.cleaned("AIzaSy0123456789abcdef", prefix: "AIza"), "AIzaSy0123456789abcdef")
+        XCTAssertEqual(APIKeys.cleaned("0123456789abcdef0123456789", prefix: nil), "0123456789abcdef0123456789")
+        XCTAssertNil(APIKeys.cleaned("short", prefix: nil))
+        XCTAssertNil(APIKeys.cleaned("0123456789 abcdef0123456789", prefix: nil))
     }
 
     func testOnForGigaAMOnly() throws {

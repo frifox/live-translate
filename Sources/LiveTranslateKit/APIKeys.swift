@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-/// The user's API keys for the cloud translators, one a company: kept in the
+/// The user's API keys for the cloud engines, one a company: kept in the
 /// login Keychain, given only to the worker that asks that company.
 public enum APIKeys {
     private static func query(_ company: String) -> [String: Any] {
@@ -46,10 +46,10 @@ public enum APIKeys {
     public static func remove(_ company: String) { SecItemDelete(query(company) as CFDictionary) }
 
     /// What is pasted, without the spaces and line breaks around it; nil if
-    /// it can't be a key (all three companies' begin with "sk-").
-    public static func cleaned(_ pasted: String) -> String? {
+    /// it can't be a key: one beginning with `prefix`, if its company says.
+    public static func cleaned(_ pasted: String, prefix: String? = "sk-") -> String? {
         let key = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard key.hasPrefix("sk-"), key.count >= 20, !key.contains(where: \.isWhitespace) else { return nil }
+        guard prefix.map(key.hasPrefix) ?? true, key.count >= 20, !key.contains(where: \.isWhitespace) else { return nil }
         return key
     }
 

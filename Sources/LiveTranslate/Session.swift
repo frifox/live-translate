@@ -370,16 +370,25 @@ final class Session {
                                     splitAfter: splitAfter,
                                     clean: listens.clean)
         let capture = AudioCapture()
-        let device = defaults.string(forKey: SettingKey.input) ?? ""
-        do {
+        var device = defaults.string(forKey: SettingKey.input) ?? ""
+        let listen = { [heard] (device: String) in
             try capture.start(deviceUID: device.isEmpty ? nil : device,
                               samples: { [heard] in transcript.add($0); heard.add($0) },
                               level: { level in Task { @MainActor in self.inputLevel = level } })
+        }
+        do {
+            try listen(device)
             capturing = true
             meter()
             starting = false
             while true {
                 try await Task.sleep(for: .milliseconds(500))
+                // The input chosen while it listens: heard from now on.
+                let chosen = defaults.string(forKey: SettingKey.input) ?? ""
+                if chosen != device {
+                    device = chosen
+                    try listen(device)
+                }
                 transcript.splitAfter = splitAfter
                 // Read each time: the language can be changed while it listens.
                 var adapter = listens

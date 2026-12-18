@@ -8,6 +8,12 @@ import Foundation
 ///
 /// AVAudioEngine with only its output side used, pointed at the chosen device
 /// before it starts: its input side is never touched, so no input is opened.
+///
+/// When the output changes under it (AirPods connected become the default
+/// output, a device's format changes), macOS stops the engine: it is started
+/// again, on the default output or the chosen device, and what wasn't heard
+/// plays on from where it stopped. Without that, nothing scheduled was ever
+/// played, so nothing was ever finished, and Voice waited for it for good.
 public final class AudioPlayback: @unchecked Sendable {
     public enum PlaybackError: LocalizedError {
         case noDevice(String)
@@ -43,6 +49,14 @@ public final class AudioPlayback: @unchecked Sendable {
     private var playing: UUID?
     private var onPlaying: (@Sendable (UUID?) -> Void)?
     private var onBusy: (@Sendable (Bool) -> Void)?
+    private var onLevel: (@Sendable (Float) -> Void)?
+    private var deviceUID: String?
+    /// Told when the engine's output changed under it.
+    private var observer: NSObjectProtocol?
+    /// Restarts, one at a time, off the thread that tells of the change.
+    private let restarts = DispatchQueue(label: "AudioPlayback.restart")
+    /// Restarts done: for tests.
+    public private(set) var restartCount = 0
 
     public init() {}
 
@@ -55,27 +69,100 @@ public final class AudioPlayback: @unchecked Sendable {
                       playing: (@Sendable (UUID?) -> Void)? = nil, busy: (@Sendable (Bool) -> Void)? = nil) throws {
         onPlaying = playing
         onBusy = busy
+        onLevel = level
+        self.deviceUID = deviceUID
         guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(sampleRate),
                                          channels: 1, interleaved: false) else { throw PlaybackError.format }
         self.format = format
-        if let uid = deviceUID {
-            var id = try Self.device(uid)
-            guard let unit = engine.outputNode.audioUnit else { throw PlaybackError.format }
-            let status = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
-                                              &id, UInt32(MemoryLayout<AudioDeviceID>.size))
-            guard status == noErr else { throw PlaybackError.deviceNotSet(status) }
-        }
+        if let uid = deviceUID { try point(at: Self.device(uid)) }
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: format)
-        let mixer = engine.mainMixerNode
-        mixer.installTap(onBus: 0, bufferSize: 2048, format: mixer.outputFormat(forBus: 0)) { buffer, _ in
-            guard let channel = buffer.floatChannelData?[0] else { return }
-            let samples = Array(UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
-            level(AudioCapture.level(samples))
-        }
+        meter()
         engine.prepare()
         try engine.start()
         player.play()
+        observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
+                                                          queue: nil) { [weak self] _ in
+            self?.outputChanged()
+        }
+    }
+
+    /// What the engine's change of output calls; tests call it too.
+    func outputChanged() { restarts.async { self.restart() } }
+
+    private func point(at device: AudioDeviceID) throws {
+        var id = device
+        guard let unit = engine.outputNode.audioUnit else { throw PlaybackError.format }
+        let status = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
+                                          &id, UInt32(MemoryLayout<AudioDeviceID>.size))
+        guard status == noErr else { throw PlaybackError.deviceNotSet(status) }
+    }
+
+    /// The level, from what the mixer sends out, in the mixer's format now.
+    private func meter() {
+        let mixer = engine.mainMixerNode
+        let level = onLevel
+        mixer.installTap(onBus: 0, bufferSize: 2048, format: mixer.outputFormat(forBus: 0)) { buffer, _ in
+            guard let channel = buffer.floatChannelData?[0] else { return }
+            let samples = Array(UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
+            level?(AudioCapture.level(samples))
+        }
+    }
+
+    /// The output changed and the engine stopped: started again, with what
+    /// wasn't heard yet scheduled again, the piece cut off from where it was.
+    /// A start that keeps failing (the device a moment from ready) is tried a
+    /// few times; if it never does, what was to play is dropped, so no one
+    /// waits for it.
+    private func restart() {
+        guard let format, observer != nil else { return }
+        let heard = player.lastRenderTime.flatMap { player.playerTime(forNodeTime: $0) }?.sampleTime ?? 0
+        let pieces = lock.withLock { () -> [(UUID?, AVAudioPCMBuffer, AVAudioFramePosition)] in
+            let pieces = (0 ..< tags.count).map { (tags[$0], buffers[$0], starts[$0]) }
+            generation += 1
+            queued = 0
+            tags = []
+            buffers = []
+            starts = []
+            scheduledFrames = 0
+            playing = nil
+            return pieces
+        }
+        player.stop()
+        engine.stop()
+        engine.mainMixerNode.removeTap(onBus: 0)
+        if let uid = deviceUID, let device = try? Self.device(uid) { try? point(at: device) }
+        engine.connect(player, to: engine.mainMixerNode, format: format)
+        meter()
+        var started = false
+        for attempt in 0 ..< 5 {
+            if attempt > 0 { Thread.sleep(forTimeInterval: 0.2) }
+            engine.prepare()
+            if (try? engine.start()) != nil {
+                started = true
+                break
+            }
+        }
+        restartCount += 1
+        guard started else {
+            if !pieces.isEmpty { finishedAll() }
+            return
+        }
+        player.play()
+        for (index, piece) in pieces.enumerated() {
+            var buffer = piece.1
+            if index == 0, heard > piece.2 {
+                let skip = AVAudioFrameCount(min(Int64(buffer.frameLength), heard - piece.2))
+                guard skip < buffer.frameLength,
+                      let rest = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: buffer.frameLength - skip)
+                else { continue }
+                rest.frameLength = buffer.frameLength - skip
+                rest.floatChannelData![0].update(from: buffer.floatChannelData![0] + Int(skip), count: Int(rest.frameLength))
+                buffer = rest
+            }
+            schedule(buffer, tag: piece.0)
+        }
+        if !pieces.isEmpty, lock.withLock({ queued == 0 }) { finishedAll() }
     }
 
     /// Plays `samples` once those before them have played; while they play,
@@ -201,6 +288,8 @@ public final class AudioPlayback: @unchecked Sendable {
     }
 
     public func stop() {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = nil
         player.stop()
         engine.mainMixerNode.removeTap(onBus: 0)
         engine.stop()

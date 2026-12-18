@@ -93,3 +93,37 @@ final class VoiceTests: XCTestCase {
         XCTAssertTrue(again.cloned)
     }
 }
+
+/// The output changing under the voice (AirPods connected becoming the
+/// default): playback starts again and plays what was left, instead of
+/// stopping for good with Voice waiting on it.
+final class PlaybackRestartTests: XCTestCase {
+    func testWhatWasLeftPlaysAfterTheOutputChanges() async throws {
+        let playback = AudioPlayback()
+        do {
+            try playback.start(deviceUID: nil, sampleRate: 24_000, level: { _ in })
+        } catch {
+            throw XCTSkip("No audio output here: \(error.localizedDescription)")
+        }
+        defer { playback.stop() }
+        let tag = UUID()
+        // Two seconds of silence, in two pieces.
+        playback.play([Float](repeating: 0, count: 24_000), tag: tag)
+        playback.play([Float](repeating: 0, count: 24_000), tag: tag)
+        try await Task.sleep(for: .milliseconds(500))
+        playback.outputChanged()
+        let began = Date()
+        let drained = Task { await playback.drained() }
+        let waited = Task {
+            try await Task.sleep(for: .seconds(6))
+            drained.cancel()
+        }
+        await drained.value
+        waited.cancel()
+        let took = Date().timeIntervalSince(began)
+        XCTAssertEqual(playback.restartCount, 1)
+        // The rest, about 1.5 s, played: not dropped, and not stuck.
+        XCTAssertGreaterThan(took, 0.8, "what was left was dropped")
+        XCTAssertLessThan(took, 4, "it didn't play on after the restart")
+    }
+}

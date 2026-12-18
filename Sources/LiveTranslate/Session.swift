@@ -77,7 +77,7 @@ enum SettingKey {
     /// Seconds into a sentence after which the next comma splits it; past
     /// `longestSplit`, never.
     static let splitAfter = "caption.splitAfter"
-    static let standardSplit = 8.0
+    static let standardSplit = 7.0
     static let longestSplit = 30.0
     /// Seconds of quiet between spoken sentences, for every voice.
     static let sentencePause = "voice.sentencePause"

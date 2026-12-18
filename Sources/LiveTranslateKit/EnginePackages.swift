@@ -502,6 +502,29 @@ public enum EngineCatalog {
                                    .init("warmup", "Warming up")]),
         developer: false)
 
+    /// Boson AI's Higgs TTS 3, about 4B, on MLX (mlx-audio), speaking in the
+    /// same cloned voices in 39 of the languages translated into, Romanian
+    /// among them (python/engines/higgs_tts.py). Not streamed: a sentence
+    /// plays once it is all made, in about half the time it takes to say on
+    /// an M5 Max. 11.5 GB at its peak there (docs/voice-models.md). Its weights
+    /// are for research and non-commercial use.
+    public static let higgsTTS = EnginePackage(
+        id: "higgs-tts-3-4b", model: .voice, name: "Higgs TTS 3", tabName: "Higgs",
+        detail: "Voice in 39 languages, cloned voices, on MLX; non-commercial use", engine: .python,
+        acceleration: .mlx, languages: higgsTTSLanguages, setup: 1,
+        license: "Boson Higgs TTS 3 Research and Non-Commercial License",
+        source: URL(string: "https://huggingface.co/bosonai/higgs-tts-3-4b"),
+        weights: [.init("4b", "4B", detail: "Speaks in a voice cloned from a short clip", parameters: "4B", precision: "bf16",
+                        repository: "bosonai/higgs-tts-3-4b", bytes: 9_321_521_482, memoryBytes: 11_500_000_000,
+                        standard: true, revision: "239f63fb7b02b1aa085f98d9efae5e35cc5523e8")],
+        runtime: .init(python: "3.12",
+                       requirements: ["mlx-audio==0.6.12", "mlx==0.32.5", "transformers==5.27.1"],
+                       worker: "higgs_tts",
+                       loadSteps: [.init("import", "Loading MLX"),
+                                   .init("weights", "Reading the model into memory"),
+                                   .init("warmup", "Warming up")]),
+        developer: false)
+
     /// No model: one Russian word per second. For trying setup and switching.
     public static let testWords = EnginePackage(
         id: "test-words", model: .recognition, name: "Test words",
@@ -588,11 +611,15 @@ public enum EngineCatalog {
                                      "cs", "fa", "he", "hi", "id", "kk", "nl", "tr", "vi"]
     /// The ten Qwen3-TTS speaks.
     public static let qwen3TTSLanguages = ["zh", "en", "fr", "de", "it", "ja", "ko", "pt", "ru", "es"]
+    /// Those translated into that Higgs TTS 3 read with under 10% of words
+    /// wrong in Boson's cloning test of 110 languages (Higgs-Multilingual,
+    /// 2026-12-02): all but Hebrew (11%).
+    public static let higgsTTSLanguages = widelyTranslated.filter { $0 != "he" }
 
     /// In the order Settings and the Live page list them.
     public static let all = [sonioxCaptions, elevenLabsCaptions, geminiCaptions, openAICaptions,
                              gigaamV4, gigaamMultilingual, parakeetV3, testWords, gptLuna, claudeHaiku, deepSeek, qwen4, deepSeekLocal,
-                             madlad, hyMT, translateGemma, qwen3TTS]
+                             madlad, hyMT, translateGemma, qwen3TTS, higgsTTS]
     public static let cloudTranslators = all.filter { $0.cloud != nil && $0.model == .translation }
     public static let cloudCaptioners = all.filter { $0.cloud != nil && $0.model == .recognition }
 

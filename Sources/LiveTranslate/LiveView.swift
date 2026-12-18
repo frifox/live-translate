@@ -673,7 +673,7 @@ private struct CaptionCard: View {
                     // after them, and not chosen while Voice runs.
                     let languages = Language.targets(of: translator)
                     let speaks = { (language: Language) in
-                        language.voice != nil && voiceEngine?.languages.contains(language.tag) == true
+                        voiceEngine?.languages.contains(language.tag) == true
                     }
                     let chosen = Binding(get: { Language.target(of: translator, chosen: target).tag },
                                          set: { target = $0 })

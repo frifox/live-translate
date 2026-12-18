@@ -86,12 +86,12 @@ enum SettingKey {
     static let partPause = 0.1
 }
 
-/// A language: its tag, its English name, and the name Qwen3-TTS knows it
-/// by, if it speaks it.
+/// A language: its tag, its English name, and the name the voice engine is
+/// told: Qwen3-TTS's own for those it speaks, the English name for others.
 struct Language: Identifiable, Hashable {
     let tag: String
     let name: String
-    let voice: String?
+    let voice: String
     var id: String { tag }
 
     /// Qwen3-TTS's names for the languages it speaks.
@@ -100,11 +100,11 @@ struct Language: Identifiable, Hashable {
         "ja": "Japanese", "ko": "Korean", "pt": "Portuguese", "ru": "Russian", "es": "Spanish",
     ]
 
-    /// Any language, by its tag: its English name, and Qwen3-TTS's if it
-    /// speaks it.
+    /// Any language, by its tag. Whether a voice engine speaks it is its
+    /// package's `languages`.
     static func any(_ tag: String) -> Language {
-        Language(tag: tag, name: Locale(identifier: "en").localizedString(forLanguageCode: tag) ?? tag,
-                 voice: voiceNames[tag])
+        let name = Locale(identifier: "en").localizedString(forLanguageCode: tag) ?? tag
+        return Language(tag: tag, name: name, voice: voiceNames[tag] ?? name)
     }
 
     /// What `translator` translates into, by name: English alone for none.
@@ -212,7 +212,7 @@ final class Session {
         if !engines.isSetUp(package), let weights = engines.weights(package),
            let away = engines.away(package, weights) { return away }
         if !engines.isSetUp(package) { return "Set up \(package.name) in Settings, \(stage.rawValue)" }
-        if stage == .voice, !package.languages.contains(targetLanguage.tag) || targetLanguage.voice == nil {
+        if stage == .voice, !package.languages.contains(targetLanguage.tag) {
             return "\(package.name) doesn't speak \(targetLanguage.name)"
         }
         if stage == .voice, engines.voices.voices.isEmpty { return "Add a voice in Settings, Voice" }
@@ -727,11 +727,10 @@ final class Session {
                 // adds to it: those are for the eye.
                 guard let index = lines.firstIndex(where: { $0.id == id }),
                       let text = lines[index].translation, !text.isEmpty,
-                      let language = targetLanguage.voice,
                       let voice = engines.voices.chosen(voiceID) else { continue }
                 // The rest of a split sentence follows its first part closely.
                 let follows = index > 0 && lines[index - 1].continues
-                let request = SpeechRequest(text: text, language: language, voice: .cloned(voice.folder.path))
+                let request = SpeechRequest(text: text, language: targetLanguage.voice, voice: .cloned(voice.folder.path))
                 var first = true
                 var changed = false
                 for try await piece in speaker.synthesize(request) {

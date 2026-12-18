@@ -72,6 +72,7 @@ The app comes with three default voices. In **Settings → Voice** you can add n
 | Model | Notes |
 |---|---|
 | Qwen3-TTS 1.7B | Good TTS with support for voice cloning |
+| Higgs TTS 3 (4B) | Voice cloning in 39 languages, Romanian among them; starts each sentence once it is all made; needs about 12 GB of memory. For non-commercial use only ([docs/voice-models.md](docs/voice-models.md)) |
 
 Models are saved to the standard Hugging Face cache. A model you already have isn't downloaded again.
 

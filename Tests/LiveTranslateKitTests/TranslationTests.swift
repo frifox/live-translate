@@ -61,6 +61,9 @@ struct TranslationTests {
             }
         }
         #expect(Set(EngineCatalog.qwen3TTS.languages).isSubset(of: EngineCatalog.widelyTranslated))
+        #expect(Set(["en", "ru", "ro"]).isSubset(of: EngineCatalog.higgsTTS.languages))
+        #expect(EngineCatalog.higgsTTS.languages.count == 39)
+        #expect(EngineCatalog.higgsTTS.standardWeights?.locator == "bosonai/higgs-tts-3-4b@239f63fb7b02b1aa085f98d9efae5e35cc5523e8")
         #expect(!EngineCatalog.hyMT.languages.contains("ro"))
     }
 

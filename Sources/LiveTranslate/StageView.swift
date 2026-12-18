@@ -323,7 +323,7 @@ private struct AddVoiceSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Add Voice").font(.headline)
-                Text(verbatim: "Qwen3-TTS speaks in the voice of a recording: \(Int(VoiceClip.shortest)) to "
+                Text(verbatim: "Voice speaks in the voice of a recording: \(Int(VoiceClip.shortest)) to "
                      + "\(Int(VoiceClip.longest)) s of one person speaking clearly, with no music or noise, "
                      + "and the words they say, exactly.")
                     .font(.callout).foregroundStyle(.secondary)

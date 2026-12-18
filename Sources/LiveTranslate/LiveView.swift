@@ -1898,7 +1898,14 @@ private struct ResetContextButton: View {
 
     var body: some View {
         Button { session.resetContext() } label: {
-            Image(systemName: "arrow.counterclockwise")
+            HStack(spacing: 7) {
+                // How long the context goes back.
+                let since = session.contextSince
+                TimelineView(.periodic(from: since ?? .now, by: 1)) { context in
+                    Text(Self.time(since.map { context.date.timeIntervalSince($0) } ?? 0)).monospacedDigit()
+                }
+                Image(systemName: "arrow.counterclockwise")
+            }
         }
         .buttonStyle(FilledButtonStyle(color: Color(white: 0.42), height: 38))
         .disabled(!session.hasContext)
@@ -1906,6 +1913,13 @@ private struct ResetContextButton: View {
         .help(session.hasContext ? "Reset the context: what is said next is translated without what was said before"
               : "The next sentence is translated without those before it")
         .accessibilityLabel("Reset Context")
+    }
+
+    /// "45s", "1m 2s", "1h 5m".
+    private static func time(_ seconds: TimeInterval) -> String {
+        let seconds = max(0, Int(seconds))
+        let (hours, minutes) = (seconds / 3600, seconds / 60 % 60)
+        return hours > 0 ? "\(hours)h \(minutes)m" : minutes > 0 ? "\(minutes)m \(seconds % 60)s" : "\(seconds)s"
     }
 }
 

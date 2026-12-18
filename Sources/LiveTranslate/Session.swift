@@ -53,6 +53,8 @@ struct CaptionLine: Identifiable, Equatable {
     /// When it was said, in seconds since Caption began listening; nil for
     /// one typed, or heard before Caption last started.
     var heardAt: Double?
+    /// When it began to be said, or was typed.
+    var said = Date()
 }
 
 enum SettingKey {
@@ -188,6 +190,8 @@ final class Session {
     /// yet: the first sentence that does begins it. Zero: the next one,
     /// whenever it was said (Reset Context).
     private(set) var beginning: Double?
+    /// When Caption last began listening: `heardAt` counts from it.
+    private var listeningSince = Date()
     /// Captioning hears the input itself, and gives its level.
     private var capturing = false
     /// Hears the chosen input only for its level, while nothing captions:
@@ -374,6 +378,11 @@ final class Session {
     /// Something was said since the context last started over.
     var hasContext: Bool { beginning == nil && !lines.isEmpty }
 
+    /// When the first sentence of the context was said; nil without one.
+    var contextSince: Date? {
+        hasContext ? (lines.last(where: \.begins) ?? lines.first)?.said : nil
+    }
+
     /// The next sentence is translated without those before it. Those said
     /// already keep theirs.
     func resetContext() {
@@ -469,6 +478,7 @@ final class Session {
         }
         do {
             try listen(device)
+            listeningSince = Date()
             capturing = true
             meter()
             starting = false
@@ -619,6 +629,7 @@ final class Session {
                 conversation = UUID()
             }
             line.conversation = conversation
+            if let heardAt = line.heardAt { line.said = min(listeningSince + heardAt, line.said) }
             lines.append(line)
             translationQueue?.yield(line.id)
         }

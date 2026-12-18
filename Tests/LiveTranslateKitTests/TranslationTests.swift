@@ -48,6 +48,22 @@ private final class Pieces: @unchecked Sendable {
 }
 
 struct TranslationTests {
+    /// Each translator has languages to translate into, English among them,
+    /// and every one the workers' prompts name; Voice speaks only those.
+    @Test func everyTranslatorSaysWhatItTranslatesInto() throws {
+        let names = try String(contentsOf: URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("python/engines/_qwen4.py"), encoding: .utf8)
+        for package in EngineCatalog.all where package.model == .translation {
+            #expect(package.languages.contains("en"), "\(package.name)")
+            for tag in package.languages {
+                #expect(names.contains("\"\(tag)\": \""), "\(package.name): \(tag) has no name in _qwen4.NAMES")
+            }
+        }
+        #expect(Set(EngineCatalog.qwen3TTS.languages).isSubset(of: EngineCatalog.widelyTranslated))
+        #expect(!EngineCatalog.hyMT.languages.contains("ro"))
+    }
+
     @Test func pinnedWeightsNameTheirRevisionAndFiles() throws {
         let weights = try #require(EngineCatalog.qwen4.standardWeights)
         #expect(weights.locator == "unsloth/Qwen4-35B-A3B-GGUF@3260a77d6f04ad2a5b227b1915b6a1d148140fad"

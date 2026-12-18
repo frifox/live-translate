@@ -7,11 +7,8 @@ card's repetition penalty (1.05).
 """
 
 from engines._mlx_lm import Base
-
 # The target languages' English names, as the prompt names them.
-NAMES = {"en": "English", "de": "German", "es": "Spanish", "fr": "French", "it": "Italian",
-         "pt": "Portuguese", "zh": "Chinese", "ja": "Japanese", "ko": "Korean",
-         "ru": "Russian"}
+from engines._qwen4 import NAMES
 
 
 class Engine(Base):

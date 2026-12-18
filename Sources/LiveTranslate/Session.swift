@@ -86,38 +86,37 @@ enum SettingKey {
     static let partPause = 0.1
 }
 
-/// Languages MADLAD translates into that the app offers: its tag, and the name
-/// Qwen3-TTS knows the language by, if it speaks it.
+/// A language: its tag, its English name, and the name Qwen3-TTS knows it
+/// by, if it speaks it.
 struct Language: Identifiable, Hashable {
     let tag: String
     let name: String
     let voice: String?
     var id: String { tag }
 
-    static let targets = [
-        Language(tag: "zh", name: "Chinese", voice: "Chinese"),
-        Language(tag: "en", name: "English", voice: "English"),
-        Language(tag: "fr", name: "French", voice: "French"),
-        Language(tag: "de", name: "German", voice: "German"),
-        Language(tag: "it", name: "Italian", voice: "Italian"),
-        Language(tag: "ja", name: "Japanese", voice: "Japanese"),
-        Language(tag: "ko", name: "Korean", voice: "Korean"),
-        Language(tag: "pt", name: "Portuguese", voice: "Portuguese"),
-        Language(tag: "ru", name: "Russian", voice: "Russian"),
-        Language(tag: "es", name: "Spanish", voice: "Spanish"),
+    /// Qwen3-TTS's names for the languages it speaks.
+    private static let voiceNames = [
+        "zh": "Chinese", "en": "English", "fr": "French", "de": "German", "it": "Italian",
+        "ja": "Japanese", "ko": "Korean", "pt": "Portuguese", "ru": "Russian", "es": "Spanish",
     ]
-
-    /// English when `tag` is none of them.
-    static func named(_ tag: String) -> Language {
-        targets.first { $0.tag == tag } ?? targets.first { $0.tag == "en" }!
-    }
 
     /// Any language, by its tag: its English name, and Qwen3-TTS's if it
     /// speaks it.
     static func any(_ tag: String) -> Language {
-        targets.first { $0.tag == tag }
-            ?? Language(tag: tag, name: Locale(identifier: "en").localizedString(forLanguageCode: tag) ?? tag,
-                        voice: nil)
+        Language(tag: tag, name: Locale(identifier: "en").localizedString(forLanguageCode: tag) ?? tag,
+                 voice: voiceNames[tag])
+    }
+
+    /// What `translator` translates into, by name: English alone for none.
+    static func targets(of translator: EnginePackage?) -> [Language] {
+        let tags = translator?.languages ?? []
+        return (tags.isEmpty ? ["en"] : tags).map(any).sorted { $0.name < $1.name }
+    }
+
+    /// The language translated into: `chosen`, if `translator` translates
+    /// into it, else English. The choice is kept for a translator that does.
+    static func target(of translator: EnginePackage?, chosen: String) -> Language {
+        any(translator?.languages.contains(chosen) == true ? chosen : "en")
     }
 
     /// The language spoken: `chosen`, if Caption's engine `package` hears
@@ -213,7 +212,7 @@ final class Session {
         if !engines.isSetUp(package), let weights = engines.weights(package),
            let away = engines.away(package, weights) { return away }
         if !engines.isSetUp(package) { return "Set up \(package.name) in Settings, \(stage.rawValue)" }
-        if stage == .voice, targetLanguage.voice == nil {
+        if stage == .voice, !package.languages.contains(targetLanguage.tag) || targetLanguage.voice == nil {
             return "\(package.name) doesn't speak \(targetLanguage.name)"
         }
         if stage == .voice, engines.voices.voices.isEmpty { return "Add a voice in Settings, Voice" }
@@ -232,7 +231,10 @@ final class Session {
         Language.spoken(by: engines.chosen(.recognition), chosen: defaults.string(forKey: SettingKey.speech) ?? "")
     }
 
-    private var targetLanguage: Language { Language.named(defaults.string(forKey: SettingKey.target) ?? "en") }
+    /// The language translated into, by the translator chosen now.
+    var targetLanguage: Language {
+        Language.target(of: engines.chosen(.translation), chosen: defaults.string(forKey: SettingKey.target) ?? "en")
+    }
 
     /// Started, its engine still loading.
     func isStarting(_ stage: Stage) -> Bool {
@@ -575,7 +577,7 @@ final class Session {
                 // The lines before it, for the context patch: as many as it
                 // could use.
                 let before = lines[..<index].suffix(adapter.context).map(\.source)
-                let target = Language.named(defaults.string(forKey: SettingKey.target) ?? "en").tag
+                let target = targetLanguage.tag
                 translatingLine = id
                 // Read now, not once: Clear Captions starts a new conversation.
                 var adapter = adapter

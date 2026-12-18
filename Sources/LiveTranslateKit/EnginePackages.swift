@@ -31,8 +31,9 @@ public struct EnginePackage: Identifiable, Hashable, Sendable {
     public var cloud: Cloud? = nil
     /// What runs it on the Mac's GPU, or nil for none (or not known yet).
     public var acceleration: Acceleration? = nil
-    /// The languages a speech recognizer hears, by tag ("ru"), the first
-    /// heard unless another is chosen; none for other kinds.
+    /// Its languages, by tag ("ru"): those a speech recognizer hears, the
+    /// first heard unless another is chosen; those a translator translates
+    /// into; those a voice speaks.
     public var languages: [String] = []
     /// Bumped when what setting it up installs changes; an older setup then
     /// has to be redone.
@@ -277,7 +278,7 @@ public enum EngineCatalog {
     /// are estimated the same way, from their size.
     public static let madlad = EnginePackage(
         id: "madlad-400", model: .translation, name: "MADLAD-400-MT", tabName: "MADLAD",
-        detail: "Translation, bf16, on PyTorch (Metal)", engine: .python, group: .special, acceleration: .metal, setup: 1,
+        detail: "Translation, bf16, on PyTorch (Metal)", engine: .python, group: .special, acceleration: .metal, languages: widelyTranslated, setup: 1,
         license: "Apache-2.0", source: URL(string: "https://huggingface.co/collections/google/madlad-400"),
         weights: [
             .init("3b", "3B", detail: "3 billion parameters: fastest, least accurate",
@@ -308,7 +309,7 @@ public enum EngineCatalog {
     /// 27B 15,586 MB.
     public static let translateGemma = EnginePackage(
         id: "translategemma", model: .translation, name: "TranslateGemma", tabName: "Gemma",
-        detail: "Translation, 4-bit, on MLX", engine: .python, group: .special, acceleration: .mlx, setup: 1,
+        detail: "Translation, 4-bit, on MLX", engine: .python, group: .special, acceleration: .mlx, languages: gemmaTargets, setup: 1,
         license: "Gemma", source: URL(string: "https://huggingface.co/collections/google/translategemma"),
         weights: [
             .init("12b-4bit", "12B", detail: "12 billion parameters, 4-bit",
@@ -335,7 +336,7 @@ public enum EngineCatalog {
     /// 8 GB is well under MADLAD-10B's 21 GB.
     public static let hyMT = EnginePackage(
         id: "hy-mt1.5-7b", model: .translation, name: "HY-MT1.5",
-        detail: "Translation, 7B parameters, on MLX", engine: .python, group: .special, acceleration: .mlx, setup: 1,
+        detail: "Translation, 7B parameters, on MLX", engine: .python, group: .special, acceleration: .mlx, languages: hyMTTargets, setup: 1,
         license: "Tencent HY Community", source: URL(string: "https://huggingface.co/tencent/HY-MT1.5-7B"),
         weights: [
             .init("7b-8bit", "7B 8-bit", detail: "8-bit: as accurate as the original",
@@ -368,7 +369,7 @@ public enum EngineCatalog {
         return EnginePackage(
             id: "qwen4-35b-a3b-gguf", model: .translation, name: "Qwen4",
             detail: "Translation with the whole sermon as context, on llama.cpp", engine: .python,
-            group: .local, acceleration: .metal, setup: 1, license: "Apache-2.0",
+            group: .local, acceleration: .metal, languages: widelyTranslated, setup: 1, license: "Apache-2.0",
             source: URL(string: "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF"),
             weights: [
             .init("ud-iq1_s", "UD-IQ1_S", detail: "1-bit: the smallest, the least accurate (Unsloth Dynamic)", parameters: "35B", precision: "1-bit",
@@ -461,7 +462,7 @@ public enum EngineCatalog {
     public static let deepSeekLocal = EnginePackage(
         id: "deepseek-v4.1-flash-gguf", model: .translation, name: "DeepSeek (local)",
         detail: "V4.1 Flash, with the whole sermon as context, partly run from the disk", engine: .python,
-        group: .local, acceleration: .metal, setup: 1, license: "MIT",
+        group: .local, acceleration: .metal, languages: widelyTranslated, setup: 1, license: "MIT",
         source: URL(string: "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1214-GGUF"),
         weights: [.init("ud-iq1_s", "1214 UD-IQ1_S", detail: "1-bit: 1 to 2 seconds a sentence",
                         parameters: "748B", precision: "1-bit",
@@ -487,7 +488,7 @@ public enum EngineCatalog {
     /// MB at its peak speaking.
     public static let qwen3TTS = EnginePackage(
         id: "qwen3-tts-1.7b", model: .voice, name: "Qwen3-TTS",
-        detail: "Voice, 1.7B parameters, cloned voices, on MLX", engine: .python, acceleration: .mlx, setup: 1,
+        detail: "Voice, 1.7B parameters, cloned voices, on MLX", engine: .python, acceleration: .mlx, languages: qwen3TTSLanguages, setup: 1,
         license: "Apache-2.0", source: URL(string: "https://huggingface.co/collections/Qwen/qwen3-tts"),
         weights: [.init("1.7b-base", "1.7B Base", detail: "Speaks in a voice cloned from a short clip",
                   parameters: "1.7B", precision: "bf16",
@@ -568,11 +569,25 @@ public enum EngineCatalog {
     private static func cloudTranslator(_ id: String, _ name: String, tab: String, detail: String, library: String,
                                         _ cloud: EnginePackage.Cloud) -> EnginePackage {
         EnginePackage(id: id, model: .translation, name: name, tabName: tab, detail: detail, engine: .python, group: .cloud,
-                      cloud: cloud, setup: 1, license: "—", source: nil, weights: [],
+                      cloud: cloud, languages: widelyTranslated, setup: 1, license: "—", source: nil, weights: [],
                       runtime: .init(python: "3.12", requirements: [library], worker: "cloud",
                                      loadSteps: [.init("connect", "Checking the key with \(cloud.companyName)")]),
                       developer: false)
     }
+
+    /// What a general model (and MADLAD, which knows 400) is offered to
+    /// translate into: the languages of Europe and the churches' missions.
+    public static let widelyTranslated = [
+        "en", "ru", "uk", "ro", "de", "es", "fr", "it", "pt", "pl", "zh", "ja", "ko", "ar", "be", "bg", "cs",
+        "da", "el", "et", "fa", "fi", "he", "hi", "hr", "hu", "hy", "id", "ka", "kk", "lt", "lv", "nl", "no",
+        "sk", "sl", "sr", "sv", "tr", "vi"]
+    /// Those of them among TranslateGemma's 55.
+    public static let gemmaTargets = widelyTranslated.filter { !["be", "hy", "ka", "kk"].contains($0) }
+    /// Those of them among HY-MT1.5's 33: no Romanian.
+    public static let hyMTTargets = ["en", "ru", "uk", "de", "es", "fr", "it", "pt", "pl", "zh", "ja", "ko", "ar",
+                                     "cs", "fa", "he", "hi", "id", "kk", "nl", "tr", "vi"]
+    /// The ten Qwen3-TTS speaks.
+    public static let qwen3TTSLanguages = ["zh", "en", "fr", "de", "it", "ja", "ko", "pt", "ru", "es"]
 
     /// In the order Settings and the Live page list them.
     public static let all = [sonioxCaptions, elevenLabsCaptions, geminiCaptions, openAICaptions,

@@ -27,7 +27,12 @@ import re
 # The languages' English names, as the instructions name them.
 NAMES = {"en": "English", "ru": "Russian", "uk": "Ukrainian", "de": "German", "es": "Spanish",
          "fr": "French", "it": "Italian", "pt": "Portuguese", "ro": "Romanian", "pl": "Polish",
-         "zh": "Chinese", "ja": "Japanese", "ko": "Korean"}
+         "zh": "Chinese", "ja": "Japanese", "ko": "Korean", "ar": "Arabic", "be": "Belarusian",
+         "bg": "Bulgarian", "cs": "Czech", "da": "Danish", "el": "Greek", "et": "Estonian", "fa": "Persian",
+         "fi": "Finnish", "he": "Hebrew", "hi": "Hindi", "hr": "Croatian", "hu": "Hungarian",
+         "hy": "Armenian", "id": "Indonesian", "ka": "Georgian", "kk": "Kazakh", "lt": "Lithuanian",
+         "lv": "Latvian", "nl": "Dutch", "no": "Norwegian", "sk": "Slovak", "sl": "Slovenian",
+         "sr": "Serbian", "sv": "Swedish", "tr": "Turkish", "vi": "Vietnamese"}
 
 INSTRUCTIONS = """You are the live interpreter at a {church} service. Each message is the next sentence of one speaker, in {source}, transcribed by speech recognition, which can mishear or add filler words. Reply with the {target} translation of that sentence only: one line, no notes, no quotes around it.
 

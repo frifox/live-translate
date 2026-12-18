@@ -285,7 +285,7 @@ private struct CaptionCard: View {
             VStack(spacing: 10) {
                 HStack(spacing: 0) {
                     header(.caption, spoken.name)
-                    header(.translate, Language.named(target).name)
+                    header(.translate, Language.target(of: translator, chosen: target).name)
                 }
                 ScrollViewReader { reader in
                     ScrollView {
@@ -634,6 +634,11 @@ private struct CaptionCard: View {
 
     /// Caption's engine: the languages it hears.
     private var recognizer: EnginePackage? { session.engines.chosen(.recognition) }
+    /// Translate's engine: the languages it translates into.
+    private var translator: EnginePackage? { session.engines.chosen(.translation) }
+    /// Voice's engine: the languages it speaks.
+    private var voiceEngine: EnginePackage? { session.engines.chosen(.voice) }
+    private var voiceOn: Bool { session.isOn(.voice) }
 
     /// The language spoken: the one chosen, if Caption's engine hears it.
     private var spoken: Language { Language.spoken(by: recognizer, chosen: speech) }
@@ -664,11 +669,38 @@ private struct CaptionCard: View {
                 // The language translated into: a change applies from the next sentence.
                 // A menu, not a pop-up: its title bold like the caption's language.
                 Menu {
-                    Picker("Translate into", selection: $target) {
-                        ForEach(Language.targets) { Text($0.name).tag($0.tag) }
+                    // The translator's languages; those Voice can't speak
+                    // after them, and not chosen while Voice runs.
+                    let languages = Language.targets(of: translator)
+                    let speaks = { (language: Language) in
+                        language.voice != nil && voiceEngine?.languages.contains(language.tag) == true
                     }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
+                    let chosen = Binding(get: { Language.target(of: translator, chosen: target).tag },
+                                         set: { target = $0 })
+                    if let voiceEngine {
+                        Section("\(voiceEngine.name) speaks") {
+                            Picker("Translate into", selection: chosen) {
+                                ForEach(languages.filter(speaks)) { Text($0.name).tag($0.tag) }
+                            }
+                            .pickerStyle(.inline)
+                            .labelsHidden()
+                        }
+                        Section(voiceOn ? "\(voiceEngine.name) doesn't speak: stop Voice to choose"
+                                        : "\(voiceEngine.name) doesn't speak") {
+                            Picker("Translate into, not spoken", selection: chosen) {
+                                ForEach(languages.filter { !speaks($0) }) { Text($0.name).tag($0.tag) }
+                            }
+                            .pickerStyle(.inline)
+                            .labelsHidden()
+                            .disabled(voiceOn)
+                        }
+                    } else {
+                        Picker("Translate into", selection: chosen) {
+                            ForEach(languages) { Text($0.name).tag($0.tag) }
+                        }
+                        .pickerStyle(.inline)
+                        .labelsHidden()
+                    }
                 } label: {
                     // One text: the menu puts a separate image first.
                     (Text(language).font(.headline) + Text(" ")

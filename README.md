@@ -31,50 +31,30 @@ The app comes with three default voices. In **Settings → Voice** you can add n
 
 ## Models
 
-### Caption
-**Cloud:** online, with your own API key from the company. What the microphone hears is sent to it as audio while Caption runs.
-| Model | Notes |
-|---|---|
-| Soniox | $0.12 an hour; the steadiest, and good with singing |
-| ElevenLabs Scribe v3 Live | $0.22 an hour |
-| Gemini Transcribe Live | Google, $0.38 an hour; leaves out singing |
-| OpenAI Live Transcribe | $1.02 an hour; the same key as GPT-6 Luna |
+Start with these:
 
-**Local:** on your Mac.
-| Model | Notes |
-|---|---|
-| GigaAM Multilingual v2 | Best for Russian; also English, Romanian and 18 others |
-| GigaAM-v4 | Russian, with less memory |
-| Parakeet v3 | Weaker but supports more languages |
+| Stage | Recommended | Why |
+|---|---|---|
+| Caption | **GigaAM Multilingual v2** | Best for Russian; also English, Romanian and 18 others. On your Mac |
+| Translate | **GPT-6 Luna** | Fast and accurate, with the whole sermon as context. Online, with your own OpenAI key |
+| Voice | **Qwen3-TTS 1.7B** | Speaks in a cloned voice. On your Mac |
 
-### Translate
-**Cloud:** online, with your own API key from the company. Every captioned sentence is sent to it.
-| Model | Notes |
-|---|---|
-| GPT-6 Luna | OpenAI |
-| Claude Haiku 5.5 | Anthropic |
-| DeepSeek V4.1 Flash | DeepSeek, in China |
+Others, if those don't suit:
 
-**Local:** a general model on your Mac, told to translate.
-| Model | Notes |
-|---|---|
-| Qwen4 35B-A3B (unsloth GGUF, 1-bit to BF16) | Translates each sentence with the whole sermon as context (who "she" is, which church terms were used). 23 quantizations, from 21 GB (UD-IQ1_S) to 113 GB (BF16); UD-Q4_K_XL (36 GB) is the standard, needs about 39 GB of memory for itself, so a Mac with 64 GB. |
-| DeepSeek V4.1 Flash 1214 (unsloth GGUF, 1-bit, 4-bit) | 233 GB (UD-IQ1_S) or 507 GB (UD-Q4_K_XL), run partly from the disk, as it doesn't fit in memory. On an M5 Max with 128 GB, from the Mac's own disk: 1 to 2 seconds a sentence in 1-bit, about 3 in 4-bit. |
+| Stage | Model | Notes |
+|---|---|---|
+| Caption | GigaAM-v4 | Russian only; less memory |
+| Caption | Parakeet v3 | 25 European languages; less accurate |
+| Caption | Soniox, ElevenLabs, Gemini, OpenAI | Online, $0.12 to $1.02 an hour. Soniox is the steadiest, and good with singing |
+| Translate | Claude Haiku 5.5, DeepSeek V4.1 Flash | Online, like Luna |
+| Translate | Qwen4 35B-A3B | On your Mac, with the whole sermon as context. Standard size 36 GB, for a Mac with 64 GB |
+| Translate | DeepSeek V4.1 Flash (local) | On your Mac: 233 GB, run partly from the disk; 1 to 2 seconds a sentence |
+| Translate | MADLAD-400, HY-MT1.5, TranslateGemma | Translation-only models, each sentence on its own |
+| Voice | Higgs TTS 3 | 39 languages, Romanian among them; about 12 GB of memory; non-commercial use only |
 
-**Special:** models on your Mac that only translate.
-| Model | Notes |
-|---|---|
-| MADLAD-400 10B, 7B, 3B | Translates each sentence on its own |
-| HY-MT1.5 7B (8-bit, 4-bit) | Smallest download |
-| TranslateGemma 27B, 12B | Smaller download |
+An online model gets what it works on: the audio for Caption, every sentence for Translate. You pay the company directly. Comparisons: [translators](docs/translators-judged.md), [voices](docs/voice-models.md).
 
-### Voice
-| Model | Notes |
-|---|---|
-| Qwen3-TTS 1.7B | Good TTS with support for voice cloning |
-| Higgs TTS 3 (4B) | Voice cloning in 39 languages, Romanian among them; starts each sentence once it is all made; needs about 12 GB of memory. For non-commercial use only ([docs/voice-models.md](docs/voice-models.md)) |
-
-Models are saved to the standard Hugging Face cache. A model you already have isn't downloaded again.
+Models are saved to the standard Hugging Face cache, or a folder you choose in Settings. A model you already have isn't downloaded again.
 
 ## Building from source
 

@@ -53,7 +53,7 @@ private struct StageGeneral: View {
             case .voice:
                 SpeechOptions()
                 VoicesCard()
-            case .translate: EmptyView()
+            case .translate: ContextOptions()
             }
         }
     }
@@ -169,6 +169,27 @@ private struct SentenceOptions: View {
             }
             .glassCard()
             SectionFooter("Changes take effect at once, while Caption runs.")
+        }
+    }
+}
+
+/// When a translator that is given what was said before starts over.
+private struct ContextOptions: View {
+    @Environment(Session.self) private var session
+    @AppStorage(SettingKey.newContext) private var newContext = true
+
+    var body: some View {
+        let voices = session.engines.isSetUp(EngineCatalog.qwen3TTS)
+        SettingsSection(symbol: "text.badge.star", title: "Context",
+                        footer: voices ? nil : "To notice a new speaker, install Qwen3-TTS in Settings, Voice: "
+                            + "its model tells voices apart.") {
+            SettingRow(name: "Start over for each participation",
+                       detail: "Where a song starts or ends" + (voices ? ", or a new speaker begins after a pause," : "")
+                           + " the translator forgets what was said before. A dashed line marks the place.") {
+                Toggle("Start over for each participation", isOn: $newContext)
+                    .labelsHidden()
+                    .toggleStyle(GreenSwitch())
+            }
         }
     }
 }

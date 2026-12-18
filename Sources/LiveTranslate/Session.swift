@@ -1,5 +1,6 @@
 import AVFoundation
 import LiveTranslateKit
+import os
 import SwiftUI
 
 /// The three switches on the Live page, one per stage of the pipeline.
@@ -44,6 +45,14 @@ struct CaptionLine: Identifiable, Equatable {
     /// The first part of a long sentence, split at a comma: the next line goes
     /// on with it.
     var continues = false
+    /// A new participation (a song, a sermon) begins with it: what came before
+    /// isn't context for it.
+    var begins = false
+    /// The conversation it is translated in (Session's, as it was then).
+    var conversation = UUID()
+    /// When it was said, in seconds since Caption began listening; nil for
+    /// one typed, or heard before Caption last started.
+    var heardAt: Double?
 }
 
 enum SettingKey {
@@ -77,6 +86,9 @@ enum SettingKey {
     /// Seconds into a sentence after which the next comma splits it; past
     /// `longestSplit`, never.
     static let splitAfter = "caption.splitAfter"
+    /// Whether the translator's context starts over where a new participation
+    /// is heard to begin.
+    static let newContext = "translate.newContext"
     static let standardSplit = 7.0
     static let longestSplit = 30.0
     /// Seconds of quiet between spoken sentences, for every voice.
@@ -170,8 +182,12 @@ final class Session {
     /// Where Voice plays, while it runs: Clear stops it.
     private var voicePlayback: AudioPlayback?
     /// The conversation a translator that keeps one (Qwen4) is in: a new one
-    /// when the captions are cleared.
+    /// when the captions are cleared, or a new participation begins.
     private var conversation = UUID()
+    /// A new participation began then, and nothing said since has finished
+    /// yet: the first sentence that does begins it. Zero: the next one,
+    /// whenever it was said (Reset Context).
+    private(set) var beginning: Double?
     /// Captioning hears the input itself, and gives its level.
     private var capturing = false
     /// Hears the chosen input only for its level, while nothing captions:
@@ -340,7 +356,74 @@ final class Session {
         lines = []
         // What Qwen4 heard before is forgotten with them.
         conversation = UUID()
+        beginning = nil
         voicePlayback?.dropAll()
+    }
+
+    // MARK: The translator's context
+
+    /// Whether the translator chosen is given what was said before.
+    var sendsContext: Bool {
+        guard !demo, let package = engines.chosen(.translation) else { return false }
+        let switches = PatchSwitches(defaults: defaults)
+        return ["translation.memory", "translation.context"].compactMap(Patches.named).contains {
+            $0.applies(to: package) && switches.isOn($0)
+        }
+    }
+
+    /// Something was said since the context last started over.
+    var hasContext: Bool { beginning == nil && !lines.isEmpty }
+
+    /// The next sentence is translated without those before it. Those said
+    /// already keep theirs.
+    func resetContext() {
+        if hasContext { beginning = 0 }
+    }
+
+    /// Starts the context over where `start` was heard: with the sentence said
+    /// then, if it has finished, else with the first one that does. Those
+    /// translated already stay as they are.
+    private func begin(_ start: ParticipationStart) {
+        // The classifier hears in steps of 1.5 s.
+        let at = start.at - 1.5
+        guard let index = lines.firstIndex(where: { $0.heardAt.map { $0 >= at } ?? false }) else {
+            if hasContext { beginning = max(at, 0.001) }
+            return
+        }
+        guard index > 0, !lines[index...].contains(where: \.begins) else { return }
+        lines[index].begins = true
+        conversation = UUID()
+        for i in lines.indices[index...] where lines[i].translation == nil && lines[i].id != translatingLine {
+            lines[i].conversation = conversation
+        }
+    }
+
+    /// Listens for new participations while Caption runs: where a song starts
+    /// or ends, and where another voice speaks after a pause, if Qwen3-TTS,
+    /// whose voiceprints tell voices apart, is installed.
+    private func listenForParticipations(_ listener: ParticipationListener) async {
+        var prints: PythonVoiceprints?
+        var failed = false
+        defer { prints?.stop() }
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(500))
+            let wanted = sendsContext && defaults.object(forKey: SettingKey.newContext) as? Bool ?? true
+            if wanted, prints == nil, !failed { prints = engines.voiceprints() }
+            do {
+                let starts = try await listener.starts(voiceprint: wanted ? prints.map { prints in
+                    { try await prints.voiceprint($0) }
+                } : nil)
+                if wanted, !Task.isCancelled { starts.forEach(begin) }
+            } catch {
+                // Songs are still heard without it.
+                guard !Task.isCancelled else { return }
+                Logger(subsystem: "com.frifox.livetranslate", category: "participations")
+                    .error("No voiceprints: \(error.localizedDescription, privacy: .public)")
+                prints?.stop()
+                prints = nil
+                failed = true
+            }
+        }
     }
 
     // MARK: Captions
@@ -371,11 +454,17 @@ final class Session {
                                     afterSilence: setting(SettingKey.lockAfterSilence, or: 7),
                                     splitAfter: splitAfter,
                                     clean: listens.clean)
+        // Times are of this run from now on.
+        for i in lines.indices { lines[i].heardAt = nil }
+        if beginning != nil { beginning = 0 }
+        let participations = ParticipationListener()
+        let listening = Task { await listenForParticipations(participations) }
+        defer { listening.cancel() }
         let capture = AudioCapture()
         var device = defaults.string(forKey: SettingKey.input) ?? ""
         let listen = { [heard] (device: String) in
             try capture.start(deviceUID: device.isEmpty ? nil : device,
-                              samples: { [heard] in transcript.add($0); heard.add($0) },
+                              samples: { [heard] in transcript.add($0); heard.add($0); participations.add($0) },
                               level: { level in Task { @MainActor in self.inputLevel = level } })
         }
         do {
@@ -401,6 +490,7 @@ final class Session {
                 adapter.dropsInventedEnglish = dropsInventedEnglish(package)
                 let heard = try await transcript.step { [adapter] in try await adapter.words($0, start: $1) }
                 finish(heard.final)
+                participations.heard(heard.final)
                 pending = heard.open
             }
         } catch is CancellationError {
@@ -514,13 +604,21 @@ final class Session {
             .flatMap { TranslationAdapter.sentences(String($0), minWords: 1) }
         guard !sentences.isEmpty, whyNotTyped == nil else { return }
         if !isOn(.translate) { set(.translate, on: true) }
-        finish(sentences.map { Sentence($0, start: 0, end: 0, complete: true) })
+        finish(sentences.map { Sentence($0, start: 0, end: 0, complete: true) }, typed: true)
     }
 
     /// Finished sentences join the captions, and Translate's queue.
-    private func finish(_ sentences: [Sentence]) {
+    private func finish(_ sentences: [Sentence], typed: Bool = false) {
         for sentence in sentences {
-            let line = CaptionLine(source: sentence.text, continues: sentence.continues)
+            var line = CaptionLine(source: sentence.text, continues: sentence.continues,
+                                   heardAt: typed ? nil : sentence.start)
+            // Not between the parts of one sentence.
+            if let at = beginning, at == 0 || line.heardAt.map({ $0 >= at }) ?? false, lines.last?.continues != true {
+                beginning = nil
+                line.begins = !lines.isEmpty
+                conversation = UUID()
+            }
+            line.conversation = conversation
             lines.append(line)
             translationQueue?.yield(line.id)
         }
@@ -577,14 +675,14 @@ final class Session {
             for await id in queue {
                 guard let index = lines.firstIndex(where: { $0.id == id }) else { continue }
                 let source = lines[index].source
-                // The lines before it, for the context patch: as many as it
-                // could use.
-                let before = lines[..<index].suffix(adapter.context).map(\.source)
+                // The lines before it in its participation, for the context
+                // patch: as many as it could use.
+                let first = lines[...index].lastIndex(where: \.begins) ?? 0
+                let before = lines[first ..< index].suffix(adapter.context).map(\.source)
                 let target = targetLanguage.tag
                 translatingLine = id
-                // Read now, not once: Clear Captions starts a new conversation.
                 var adapter = adapter
-                adapter.conversation = on("translation.memory") ? conversation.uuidString : nil
+                adapter.conversation = on("translation.memory") ? lines[index].conversation.uuidString : nil
                 let translation: LiveTranslateKit.Translation
                 do {
                     translation = try await adapter.translate(source, from: speech.tag, to: target,

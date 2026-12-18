@@ -120,7 +120,7 @@ public enum Patches {
                           range: 1 ... 5, standard: 1), also: translators),
         // Qwen4
         Patch("translation.memory", EngineCatalog.qwen4, "Whole sermon as context",
-            "Translates each sentence with everything said before it, until the captions are cleared: "
+            "Translates each sentence with everything said before it in the same participation: "
                 + "who \"she\" is, what a word means here, which terms were used",
             cause: .model, also: [EngineCatalog.deepSeekLocal] + EngineCatalog.cloudTranslators),
         // GigaAM-v4, and the other recognizers

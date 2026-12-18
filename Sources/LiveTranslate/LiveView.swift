@@ -84,7 +84,12 @@ private struct StageCard: View {
         CardTitle(symbol: stage.symbol, title: stage.rawValue, state: session.state(stage),
                   subtitle: EngineMenu(model: stage.model, stage: stage), level: level,
                   titleAccessory: device) {
-            StageButton(stage: stage)
+            HStack(spacing: 8) {
+                if stage == .translate, session.isOn(.translate), !session.isStarting(.translate), session.sendsContext {
+                    ResetContextButton()
+                }
+                StageButton(stage: stage)
+            }
         }
         .onAppear { reveal() }
         .onChange(of: deviceName) { reveal() }
@@ -246,6 +251,8 @@ private struct CaptionCard: View {
         }
 
         var parts: [Part]
+        /// The first of a new participation: a line over it.
+        var begins = false
         var source: String { parts.map(\.source).joined(separator: " ") }
         var translation: String? {
             let ready = parts.compactMap(\.translation)
@@ -265,7 +272,7 @@ private struct CaptionCard: View {
             var rows: [Row] = [], goesOn = false
             for line in session.lines.suffix(Self.shownSentences) {
                 let part = Row.Part(id: line.id, source: line.source, translation: line.translation)
-                if goesOn { rows[rows.count - 1].parts.append(part) } else { rows.append(Row(parts: [part])) }
+                if goesOn { rows[rows.count - 1].parts.append(part) } else { rows.append(Row(parts: [part], begins: line.begins && !rows.isEmpty)) }
                 goesOn = line.continues
             }
             return rows
@@ -293,6 +300,10 @@ private struct CaptionCard: View {
                             if perLine {
                                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                                     pair(said(row), translated(row), captionOn, translateOn)
+                                        // In the space between the rows: it takes none.
+                                        .overlay(alignment: .top) {
+                                            if row.begins { NewContextRule().offset(y: -spacing / 2) }
+                                        }
                                         .offset(y: glide + (index >= liftFrom ? lift : 0))
                                         // Under the pointer: a band across both
                                         // columns, the sentence and its translation.
@@ -307,10 +318,10 @@ private struct CaptionCard: View {
                                 }
                             } else if !rows.isEmpty {
                                 pair(rows.enumerated().reduce(Text("")) { text, item in
-                                         text + Text(item.offset > 0 ? " " : "") + said(item.element)
+                                         text + Text(gap(item.element, first: item.offset == 0)) + said(item.element)
                                      },
                                      rows.filter { $0.translation != nil }.enumerated().reduce(Text("")) { text, item in
-                                         text + Text(item.offset > 0 ? " " : "") + translated(item.element)
+                                         text + Text(gap(item.element, first: item.offset == 0)) + translated(item.element)
                                      },
                                      captionOn, translateOn)
                             }
@@ -740,6 +751,9 @@ private struct CaptionCard: View {
     private func spoken(_ text: String, _ part: Row.Part) -> Text {
         part.id != nil && part.id == session.speaking ? Text(text).foregroundColor(.white) : Text(text)
     }
+
+    /// Before a row in flowing text: a new participation is a new paragraph.
+    private func gap(_ row: Row, first: Bool) -> String { first ? "" : row.begins ? "\n\n" : " " }
 
     private func said(_ row: Row) -> Text {
         joined(row.parts.map { spoken($0.source, $0) })
@@ -1855,6 +1869,46 @@ private struct DeviceChoice: View {
         .onHover { hovered = $0 }
         .handCursor()
         .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}
+
+/// Over the first sentence of a new participation: the translator's context
+/// started over there.
+private struct NewContextRule: View {
+    var body: some View {
+        Line()
+            .stroke(.tertiary, style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+            .frame(height: 1)
+            .padding(.horizontal, 16)
+            .help("The translator's context started over here")
+            .accessibilityLabel("New context")
+    }
+
+    private struct Line: Shape {
+        func path(in rect: CGRect) -> Path {
+            Path { $0.move(to: CGPoint(x: rect.minX, y: rect.midY)); $0.addLine(to: CGPoint(x: rect.maxX, y: rect.midY)) }
+        }
+    }
+}
+
+/// Beside Translate's Stop, for a translator given what was said before: the
+/// next sentence starts without it.
+private struct ResetContextButton: View {
+    @Environment(Session.self) private var session
+
+    var body: some View {
+        Button { session.resetContext() } label: {
+            HStack(spacing: 5) {
+                Text("Context")
+                Image(systemName: "arrow.counterclockwise").imageScale(.small)
+            }
+        }
+        .buttonStyle(FilledButtonStyle(color: Color(white: 0.42), height: 38))
+        .disabled(!session.hasContext)
+        .fixedSize()
+        .help(session.hasContext ? "Reset the context: what is said next is translated without what was said before"
+              : "The next sentence is translated without those before it")
+        .accessibilityLabel("Reset Context")
     }
 }
 

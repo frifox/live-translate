@@ -566,6 +566,15 @@ final class EngineCenter {
         return failure == nil
     }
 
+    /// Tells voices apart, with the encoder in Qwen3-TTS's weights: nil when
+    /// that engine isn't installed. Its worker starts with the first voice.
+    func voiceprints() -> PythonVoiceprints? {
+        let package = EngineCatalog.qwen3TTS
+        guard isSetUp(package), let weights = weights(package) else { return nil }
+        return PythonVoiceprints(python: store.python(package), script: tools.worker, weights: weights.locator,
+                                 environment: store.environment(weights, offline: true))
+    }
+
     func unload(_ package: EnginePackage) async {
         guard !inUse.contains(package.id), let engine = loaded.removeValue(forKey: package.id) else { return }
         loadedWeights[package.id] = nil

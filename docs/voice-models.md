@@ -49,6 +49,15 @@ Caveats:
 - **Fish Drama 3:** 35B, too big for a voice beside a translator. **Fish S2 Pro:** weak in Romanian.
 - **Voxtral TTS:** no Romanian on mlx-audio, and no cloning there.
 
-## Next step
+## Tried on this Mac
 
-Before building it into the app: make the same sentences in OmniVoice and Qwen3-TTS, with the app's own voices, in English, Russian and Romanian, and listen to them side by side. Also time OmniVoice per sentence on this Mac. Its lack of streaming only matters if a sentence takes more than about a second to make.
+On 2026-12-17, on the M5 Max: four English sentences, two Russian and two Romanian, each in the app's default voice (Default 1.15). Qwen3-TTS ran as the app runs it; OmniVoice (`mlx-community/OmniVoice-bf16`) and Higgs TTS 3 (`bosonai/higgs-tts-3-4b`) with mlx-audio 0.6.12's defaults. The samples are in `docs/voice-samples/index.html`, not in the repository.
+
+| | Qwen3-TTS | OmniVoice | Higgs TTS 3 |
+|---|---|---|---|
+| English sentence, made in | 1.7–3.3 s | 0.5–0.9 s | 0.9–3.8 s |
+| First sound after | 0.8–1.4 s (streamed) | the whole sentence: 0.5–0.9 s | the whole sentence: 0.9–3.8 s |
+| Russian / Romanian sentence | 3.7–4.4 s / none | 1.0–1.1 s / 1.5–1.7 s | 3.4–4.0 s / 3.1–4.9 s |
+| Memory at its peak | 8.1 GB | 3.5 GB | 11.5 GB |
+
+Whisper (large-v3-turbo) heard every sample say its sentence. Its one slip: OmniVoice's second Romanian sentence, where "piară" was heard as "piar". Which sounds best is for the ear: these numbers say only that all three are clear, and that OmniVoice is fast enough not to need streaming.

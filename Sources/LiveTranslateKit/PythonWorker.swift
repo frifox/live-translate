@@ -30,7 +30,9 @@ public final class PythonWorker: @unchecked Sendable {
 
         public var errorDescription: String? {
             switch self {
-            case .failed(let message): message
+            // The workers raise RuntimeError with words meant for the user.
+            case .failed(let message):
+                message.hasPrefix("RuntimeError: ") ? String(message.dropFirst("RuntimeError: ".count)) : message
             case .exited(let why): "The worker stopped: \(why)"
             }
         }

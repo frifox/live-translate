@@ -79,6 +79,15 @@ final class PatchTests: XCTestCase {
         defaults.removePersistentDomain(forName: "patch-migration-tests")
     }
 
+    func testAWorkersOwnWordsShowWithoutTheirErrorsName() {
+        typealias Failure = PythonWorker.WorkerError
+        XCTAssertEqual(Failure.failed("RuntimeError: No internet connection: OpenAI can't be reached").errorDescription,
+                       "No internet connection: OpenAI can't be reached")
+        XCTAssertEqual(Failure.failed("KeyError: 'x'").errorDescription, "KeyError: 'x'")
+        XCTAssertEqual(Failure.failed("Skipped: No internet connection: a sentence was left out").skipped,
+                       "No internet connection: a sentence was left out")
+    }
+
     func testEveryRealPackageHasPatches() {
         // A new package starts with none, until it is found to need one.
         let new = [EngineCatalog.higgsTTS.id]

@@ -18,7 +18,9 @@ words (Gemini, OpenAI), or only once final (ElevenLabs): the words of a piece
 are spread over the audio it covers, as long as each is to say.
 
 A dropped connection opens a new one, from the audio after it; a key that
-isn't accepted, or an account without credit, stops Caption with that said.
+isn't accepted, an account without credit, or no internet at all
+(engines/_online.py, checked before starting and at each drop) stops Caption
+with that said.
 Gemini ends a stream after 10 minutes: a new one begins at a quiet moment
 before that.
 """
@@ -33,6 +35,8 @@ import sys
 import threading
 import time
 import urllib.parse
+
+from engines import _online
 
 RATE = 16_000
 # Seconds of audio a message.
@@ -173,6 +177,7 @@ def refusal(name, status, said):
 
 class Soniox(Stream):
     NAME = "Soniox"
+    URL = "wss://stt-rt.soniox.com"
 
     async def run(self):
         async with connect(address("soniox", "wss://stt-rt.soniox.com/transcribe-websocket"),
@@ -224,6 +229,7 @@ class Soniox(Stream):
 
 class ElevenLabs(Stream):
     NAME = "ElevenLabs"
+    URL = "wss://api.elevenlabs.io"
 
     async def run(self):
         # Its words' times come late, once a piece is final, and moved the words
@@ -262,6 +268,7 @@ GEMINI_CODES = {"ru": "ru-RU", "en": "en-US", "ro": "ro-RO", "uk": "uk-UA", "de"
 
 class Gemini(Stream):
     NAME = "Google"
+    URL = "wss://generativelanguage.googleapis.com"
 
     async def run(self):
         url = address("gemini", "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta."
@@ -298,6 +305,7 @@ class Gemini(Stream):
 
 class OpenAI(Stream):
     NAME = "OpenAI"
+    URL = "wss://api.openai.com"
 
     async def run(self):
         import numpy as np
@@ -440,6 +448,8 @@ class Engine:
         self.key = (header.get("key") or "").strip()
         if not self.key:
             raise RuntimeError("There is no API key: add it in Settings")
+        if not _online.reachable(self.url):
+            raise RuntimeError(_online.offline(f"{self.NAME} can't be reached"))
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, daemon=True).start()
         self.call(self.open("ru"))
@@ -456,6 +466,10 @@ class Engine:
         self.origin, self.final = self.sent, []
         self.streams[-1].final, self.streams[-1].partial, self.streams[-1].begun = [], [], self.sent
         reply({"type": "progress", "progress": {"phase": "ready", "fraction": 1}})
+
+    @property
+    def url(self):
+        return os.environ.get("LT_STT_URL") or self.kind.URL
 
     def call(self, coroutine):
         return asyncio.run_coroutine_threadsafe(coroutine, self.loop).result()
@@ -481,6 +495,8 @@ class Engine:
             if time.monotonic() - self.failed_at > 120:
                 self.retries = 0
             self.failed_at = time.monotonic()
+            if failure is None and not await asyncio.to_thread(_online.reachable, self.url):
+                failure = Refused(_online.offline(f"{self.NAME} can't be reached"))
             if failure is not None or self.retries >= MOST_RETRIES:
                 self.failure = failure or Refused(f"{self.NAME} can't be reached")
                 return

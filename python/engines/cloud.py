@@ -9,9 +9,11 @@ conversation for the sermon, the same checks, but for added quotation marks,
 which these models put around speech, rightly.
 Thinking is off: it would add seconds to every sentence.
 
-A sentence that can't be had (no internet, a busy service, a refusal) is
-tried once more, then left out: `Skipped`, which the app shows and goes on
-from. The libraries' own retries are off: they could hold up the sermon for
+A sentence that can't be had (a busy service, a refusal) is tried once more,
+then left out: `Skipped`, which the app shows and goes on from. With no
+internet at all (engines/_online.py), starting stops at once and says so, and
+a sentence is left out without waiting on timeouts, until the service
+answers again. The libraries' own retries are off: they could hold up the sermon for
 minutes. A key that isn't accepted, or an account without credit, stops it.
 """
 
@@ -19,6 +21,7 @@ import os
 import sys
 import time
 
+from engines import _online
 from engines._mlx_lm import LABEL
 from engines._qwen4 import MOST_TOKENS, NAMES, Conversation, wrong
 
@@ -32,7 +35,12 @@ AGAIN = "Reply with only the {target} translation of this sentence, on one line:
 
 class Skipped(Exception):
     """This sentence can't be translated; the next may be. The app knows it
-    by its name."""
+    by its name. `why`: the reason alone, for starting, when no sentence was
+    left out."""
+
+    def __init__(self, why):
+        super().__init__(f"{why}: a sentence was left out")
+        self.why = why
 
 
 def options(key, path=""):
@@ -44,6 +52,7 @@ def options(key, path=""):
 
 class Anthropic:
     NAME = "Anthropic"
+    URL = "https://api.anthropic.com"
 
     def __init__(self, key):
         import anthropic
@@ -64,6 +73,7 @@ class Anthropic:
 
 class OpenAI:
     NAME = "OpenAI"
+    URL = "https://api.openai.com"
 
     def __init__(self, key):
         import openai
@@ -81,6 +91,7 @@ class OpenAI:
 
 class DeepSeek:
     NAME = "DeepSeek"
+    URL = "https://api.deepseek.com"
 
     def __init__(self, key):
         import openai
@@ -111,6 +122,8 @@ class Engine(Conversation):
         self.target = "en"
         self.asked = False
         self.first = ""
+        # The service couldn't be reached last time: checked before asking.
+        self.down = False
 
     def load(self, header, audio, reply, check):
         """Asks for one short translation: a wrong key shows now, not at the
@@ -124,12 +137,15 @@ class Engine(Conversation):
             raise RuntimeError("There is no API key: add it in Settings")
         self.company, self.model = COMPANIES[company](key), model
         self.NAME = self.company.NAME
+        if not _online.reachable(self.url):
+            self.company = None
+            raise RuntimeError(_online.offline(f"{self.NAME} can't be reached"))
         try:
             self.generate("Добрый день.", "ru", "en", None, lambda piece: None, lambda: None)
         except Exception as error:
             self.company = None
             # Not loaded, whatever it was: said as it is, not as a sentence left out.
-            raise RuntimeError(str(error)) from None
+            raise RuntimeError(error.why if isinstance(error, Skipped) else str(error)) from None
         self.conversation = None
         reply({"type": "progress", "progress": {"phase": "ready", "fraction": 1}})
 
@@ -159,7 +175,7 @@ class Engine(Conversation):
             written, declined = self.ask([*self.messages, message])
             print(f"{self.model}: {time.perf_counter() - began:.2f} s", file=sys.stderr, flush=True)
             if declined:
-                raise Skipped(f"{self.NAME} declined to translate a sentence: it was left out")
+                raise Skipped(f"{self.NAME} declined")
         except Skipped:
             # Asked again and not answered: the reply before is better than none.
             if again and self.first:
@@ -175,9 +191,17 @@ class Engine(Conversation):
     def length(self, text):
         return len(text)  # only for `most`, which a hosted model isn't held to
 
+    @property
+    def url(self):
+        return os.environ.get("LT_CLOUD_URL") or self.company.URL
+
     def ask(self, messages):
-        """The service's reply, asked once more if it is lost."""
+        """The service's reply, asked once more if it is lost. With no
+        internet, none: the sentence is left out at once."""
         library = self.company.library
+        if self.down and not _online.reachable(self.url):
+            raise Skipped("No internet connection")
+        self.down = False
         why = None
         for attempt in (0, 1):
             wait = 0
@@ -185,6 +209,9 @@ class Engine(Conversation):
                 return self.company.ask(self.model, self.system, messages)
             except library.APIConnectionError as error:  # a timeout too
                 print(f"{self.NAME}: {type(error).__name__}", file=sys.stderr, flush=True)
+                if not _online.reachable(self.url):
+                    self.down = True
+                    raise Skipped("No internet connection") from None
                 why = f"{self.NAME} can't be reached"
             except library.APIStatusError as error:
                 status, said = error.status_code, str(error)[:300]
@@ -204,4 +231,4 @@ class Engine(Conversation):
                     wait = 0.5
             if attempt == 0:
                 time.sleep(min(max(wait, 0), MOST_WAIT))
-        raise Skipped(f"{why}: a sentence was left out")
+        raise Skipped(why)

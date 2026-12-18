@@ -359,7 +359,7 @@ final class InventedEnglishTests: XCTestCase {
         let engines = EngineCatalog.of(.recognition)
         XCTAssertEqual(engines.filter { $0.group == .cloud }.map(\.name), ["Soniox", "ElevenLabs", "Gemini", "OpenAI"])
         XCTAssertEqual(engines.filter { $0.group == .local }.map(\.id),
-                       ["gigaam-v4-mlx", "gigaam-multilingual-v2", "parakeet-tdt-0.6b-v3", "test-words"])
+                       ["gigaam-multilingual-v2", "gigaam-v4-mlx", "parakeet-tdt-0.6b-v3", "test-words"])
         XCTAssertTrue(engines.allSatisfy { $0.group != nil })
         for package in EngineCatalog.cloudCaptioners {
             XCTAssertEqual(package.runtime?.worker, "cloud_stt")

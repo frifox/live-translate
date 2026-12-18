@@ -618,7 +618,7 @@ public enum EngineCatalog {
 
     /// In the order Settings and the Live page list them.
     public static let all = [sonioxCaptions, elevenLabsCaptions, geminiCaptions, openAICaptions,
-                             gigaamV4, gigaamMultilingual, parakeetV3, testWords, gptLuna, claudeHaiku, deepSeek, qwen4, deepSeekLocal,
+                             gigaamMultilingual, gigaamV4, parakeetV3, testWords, gptLuna, claudeHaiku, deepSeek, qwen4, deepSeekLocal,
                              madlad, hyMT, translateGemma, qwen3TTS, higgsTTS]
     public static let cloudTranslators = all.filter { $0.cloud != nil && $0.model == .translation }
     public static let cloudCaptioners = all.filter { $0.cloud != nil && $0.model == .recognition }

@@ -1895,20 +1895,26 @@ private struct NewContextRule: View {
 /// next sentence starts without it.
 private struct ResetContextButton: View {
     @Environment(Session.self) private var session
+    @State private var hovering = false
 
     var body: some View {
         Button { session.resetContext() } label: {
-            HStack(spacing: 7) {
-                // How long the context goes back.
-                let since = session.contextSince
+            // How long the context goes back; under the pointer, what a click
+            // does, in the same place, so the button keeps its width.
+            let since = session.contextSince
+            let resets = hovering && session.hasContext
+            ZStack {
                 TimelineView(.periodic(from: since ?? .now, by: 1)) { context in
                     Text(Self.time(since.map { context.date.timeIntervalSince($0) } ?? 0)).monospacedDigit()
                 }
-                Image(systemName: "arrow.counterclockwise")
+                .opacity(resets ? 0 : 1)
+                Image(systemName: "arrow.counterclockwise").opacity(resets ? 1 : 0)
             }
+            .frame(minWidth: 34)
         }
         .buttonStyle(FilledButtonStyle(color: Color(white: 0.42), height: 38))
         .disabled(!session.hasContext)
+        .onHover { hovering = $0 }
         .fixedSize()
         .help(session.hasContext ? "Reset the context: what is said next is translated without what was said before"
               : "The next sentence is translated without those before it")

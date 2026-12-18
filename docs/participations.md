@@ -4,7 +4,7 @@ What was said in a poem or a song is poor context for translating the sermon aft
 
 1. **A song starts or ends:** macOS's own sound classifier (SoundAnalysis), in 3 s windows; 6 of the last 7 windows must agree.
 2. **Another voice after a pause:** a pause of 2 s or more, and a voiceprint of the 11 s after it less than 0.975 alike (cosine) to the 30 s before. The voiceprint is the speaker encoder inside Qwen3-TTS's weights, so this needs that engine installed. A voice that changes without a pause changes nothing: a poem said by a group is one participation.
-3. **Context ↺**, the button beside Translate's Stop: by hand.
+3. **↺**, the button beside Translate's Stop: by hand.
 
 Tested on 2026-12-18 on an M5 Max, on one whole Thanksgiving service of 2 h 4 min, through the app's own listener. Where its participations begin was read from the transcript, not listened to. The recording isn't in the repository.
 

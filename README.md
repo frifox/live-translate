@@ -20,7 +20,7 @@ Live Translate translates Russian to English and plays translated audio live. Bu
 ## Using it
 - **Start and Stop:** load and start Caption, Translate, Voice engines, each on its own: Translate alone works on typed text, without the microphone.
 - **Audio Devices:** point at the Caption or Voice card to show its device's name next to the title, and click the name to select the input/output device.
-- **Context:** a translator that remembers what was said before (GPT-6 Luna, Qwen4) starts over where a song starts or ends, and where a new speaker begins after a pause (that needs Qwen3-TTS installed). A dashed line marks the place. **Context ↺**, beside Translate's Stop, does it by hand; Settings → Translate turns the rest off.
+- **Context:** a translator that remembers what was said before (GPT-6 Luna, Qwen4) starts over where a song starts or ends, and where a new speaker begins after a pause (that needs Qwen3-TTS installed). A dashed line marks the place. **↺**, beside Translate's Stop, does it by hand; Settings → Translate turns the rest off.
 - **Type instead of speaking:** point at the bottom of the Russian pane and click the **⋯** that shows there, to open a text box under it. Type Russian and click **Translate** (⌘↩): it is translated, and spoken if Voice is running. Translate starts on its own if needed; the microphone isn't. **⋯** again or **Esc** closes the box.
 
 ## Voices

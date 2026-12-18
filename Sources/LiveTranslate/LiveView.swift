@@ -1898,10 +1898,7 @@ private struct ResetContextButton: View {
 
     var body: some View {
         Button { session.resetContext() } label: {
-            HStack(spacing: 5) {
-                Text("Context")
-                Image(systemName: "arrow.counterclockwise").imageScale(.small)
-            }
+            Image(systemName: "arrow.counterclockwise")
         }
         .buttonStyle(FilledButtonStyle(color: Color(white: 0.42), height: 38))
         .disabled(!session.hasContext)

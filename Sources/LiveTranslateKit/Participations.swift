@@ -66,8 +66,10 @@ public final class ParticipationListener: @unchecked Sendable {
     static let before = 30.0
     /// Less than this before the pause is too little to know a voice by.
     static let least = 5.0
-    /// Voiceprints less alike than this (cosine) are two people's.
-    static let alike: Float = 0.975
+    /// Voiceprints less alike than this (cosine) are two people's. In two
+    /// services and two sermons one preacher's were 0.990 alike or more, and
+    /// two people's 0.984 at most (docs/participations.md).
+    static let alike: Float = 0.987
     /// Seconds of audio kept, for the voices on both sides of a pause.
     static let kept = 90.0
 

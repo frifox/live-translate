@@ -48,6 +48,8 @@ struct CaptionLine: Identifiable, Equatable {
     /// A new participation (a song, a sermon) begins with it: what came before
     /// isn't context for it.
     var begins = false
+    /// What begins with it, if known: for the first sentence of a context.
+    var kind: ParticipationKind?
     /// The conversation it is translated in (Session's, as it was then).
     var conversation = UUID()
     /// When it was said, in seconds since Caption began listening; nil for
@@ -190,6 +192,10 @@ final class Session {
     /// yet: the first sentence that does begins it. Zero: the next one,
     /// whenever it was said (Reset Context).
     private(set) var beginning: Double?
+    /// What begins then, if known.
+    private var beginningKind: ParticipationKind?
+    /// What Caption hears now, if it runs and knows.
+    @ObservationIgnored private var hearing: ParticipationKind?
     /// When Caption last began listening: `heardAt` counts from it.
     private var listeningSince = Date()
     /// Captioning hears the input itself, and gives its level.
@@ -386,7 +392,9 @@ final class Session {
     /// The next sentence is translated without those before it. Those said
     /// already keep theirs.
     func resetContext() {
-        if hasContext { beginning = 0 }
+        guard hasContext else { return }
+        beginning = 0
+        beginningKind = hearing
     }
 
     /// Starts the context over where `start` was heard: with the sentence said
@@ -397,9 +405,16 @@ final class Session {
         let at = start.at - 1.5
         guard let index = lines.firstIndex(where: { $0.heardAt.map { $0 >= at } ?? false }) else {
             if hasContext { beginning = max(at, 0.001) }
+            beginningKind = start.kind
             return
         }
-        guard index > 0, !lines[index...].contains(where: \.begins) else { return }
+        // Begun there already, as by a new voice just before a song.
+        if let begun = lines[index...].lastIndex(where: \.begins) {
+            lines[begun].kind = start.kind
+            return
+        }
+        lines[index].kind = start.kind
+        guard index > 0 else { return }
         lines[index].begins = true
         conversation = UUID()
         for i in lines.indices[index...] where lines[i].translation == nil && lines[i].id != translatingLine {
@@ -413,9 +428,18 @@ final class Session {
     private func listenForParticipations(_ listener: ParticipationListener) async {
         var prints: PythonVoiceprints?
         var failed = false
-        defer { prints?.stop() }
+        defer {
+            prints?.stop()
+            hearing = nil
+        }
         while !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(500))
+            hearing = listener.kind
+            // The context's first sentence came before that was known.
+            let first = lines.lastIndex(where: \.begins) ?? 0
+            if let hearing, lines.indices.contains(first), lines[first].kind == nil, lines[first].heardAt != nil {
+                lines[first].kind = hearing
+            }
             let wanted = sendsContext && defaults.object(forKey: SettingKey.newContext) as? Bool ?? true
             if wanted, prints == nil, !failed { prints = engines.voiceprints() }
             do {
@@ -626,8 +650,10 @@ final class Session {
             if let at = beginning, at == 0 || line.heardAt.map({ $0 >= at }) ?? false, lines.last?.continues != true {
                 beginning = nil
                 line.begins = !lines.isEmpty
+                line.kind = typed ? nil : beginningKind
                 conversation = UUID()
             }
+            if lines.isEmpty, !typed { line.kind = hearing }
             line.conversation = conversation
             if let heardAt = line.heardAt { line.said = min(listeningSince + heardAt, line.said) }
             lines.append(line)

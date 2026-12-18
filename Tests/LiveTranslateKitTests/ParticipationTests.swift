@@ -10,6 +10,8 @@ final class ParticipationTests: XCTestCase {
             if let start = tracker.add(at: Double(i) * 1.5, speech: song ? 0.1 : 0.9, song: song ? 0.8 : 0.1) { starts.append(start) }
         }
         XCTAssertEqual(starts, [.init(.song, at: 30), .init(.speech, at: 60)])
+        XCTAssertEqual(starts.map(\.kind), [.song, .speech])
+        XCTAssertEqual(ParticipationStart(.voice, at: 0).kind, .speech)
     }
 
     func testAShortHumOrAPauseChangesNothing() {

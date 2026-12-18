@@ -253,6 +253,9 @@ private struct CaptionCard: View {
         var parts: [Part]
         /// The first of a new participation: a line over it.
         var begins = false
+        /// What the context that starts with it is: an icon at the Caption
+        /// side's right.
+        var kind: ParticipationKind?
         var source: String { parts.map(\.source).joined(separator: " ") }
         var translation: String? {
             let ready = parts.compactMap(\.translation)
@@ -272,7 +275,8 @@ private struct CaptionCard: View {
             var rows: [Row] = [], goesOn = false
             for line in session.lines.suffix(Self.shownSentences) {
                 let part = Row.Part(id: line.id, source: line.source, translation: line.translation)
-                if goesOn { rows[rows.count - 1].parts.append(part) } else { rows.append(Row(parts: [part], begins: line.begins && !rows.isEmpty)) }
+                if goesOn { rows[rows.count - 1].parts.append(part) } else { rows.append(Row(parts: [part], begins: line.begins && !rows.isEmpty,
+                                                            kind: line.kind)) }
                 goesOn = line.continues
             }
             return rows
@@ -299,7 +303,16 @@ private struct CaptionCard: View {
                         VStack(alignment: .leading, spacing: spacing) {
                             if perLine {
                                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                                    pair(said(row), translated(row), captionOn, translateOn)
+                                    pair(HStack(alignment: .top, spacing: 8) {
+                                             said(row).frame(maxWidth: .infinity, alignment: .leading)
+                                             if let kind = row.kind {
+                                                 Image(systemName: kind.symbol)
+                                                     .font(.system(size: 13))
+                                                     .padding(.top, 2)
+                                                     .help(kind.name)
+                                                     .accessibilityLabel(kind.name)
+                                             }
+                                         }, translated(row), captionOn, translateOn)
                                         // In the space between the rows: it takes none.
                                         .overlay(alignment: .top) {
                                             if row.begins { NewContextRule().offset(y: -spacing / 2) }
@@ -318,7 +331,9 @@ private struct CaptionCard: View {
                                 }
                             } else if !rows.isEmpty {
                                 pair(rows.enumerated().reduce(Text("")) { text, item in
-                                         text + Text(gap(item.element, first: item.offset == 0)) + said(item.element)
+                                         text + Text(gap(item.element, first: item.offset == 0))
+                                             + (item.element.kind.map { Text(Image(systemName: $0.symbol)) + Text(" ") } ?? Text(""))
+                                             + said(item.element)
                                      },
                                      rows.filter { $0.translation != nil }.enumerated().reduce(Text("")) { text, item in
                                          text + Text(gap(item.element, first: item.offset == 0)) + translated(item.element)
@@ -1870,6 +1885,11 @@ private struct DeviceChoice: View {
         .handCursor()
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
+}
+
+private extension ParticipationKind {
+    var symbol: String { self == .song ? "music.note" : "person.wave.2" }
+    var name: String { self == .song ? "Song" : "Speech" }
 }
 
 /// Over the first sentence of a new participation: the translator's context

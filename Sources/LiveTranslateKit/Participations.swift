@@ -8,11 +8,15 @@ import SoundAnalysis
 // where, after a pause, another voice speaks (a voiceprint). Tried on a whole
 // service of two hours: docs/participations.md.
 
+public enum ParticipationKind: Sendable { case song, speech }
+
 /// Where a new participation began, in seconds since listening started.
 public struct ParticipationStart: Equatable, Sendable {
     public enum Cause: String, Sendable { case song, speech, voice }
     public let cause: Cause
     public let at: Double
+    /// What begins: a song, or speech (a new voice is only looked for in it).
+    public var kind: ParticipationKind { cause == .song ? .song : .speech }
 
     public init(_ cause: Cause, at: Double) {
         self.cause = cause
@@ -168,6 +172,9 @@ public final class ParticipationListener: @unchecked Sendable {
         }
         return starts
     }
+
+    /// What is heard now; nil until known.
+    public var kind: ParticipationKind? { lock.withLock { tracker.song.map { $0 ? .song : .speech } } }
 
     /// Waits until all the audio given so far is classified.
     func settle() { queue.sync {} }

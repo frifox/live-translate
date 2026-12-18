@@ -168,7 +168,7 @@ private struct SentenceOptions: View {
                            offAbove: SettingKey.longestSplit)
             }
             .glassCard()
-            SectionFooter("The first two take effect the next time Caption starts; splitting, at once.")
+            SectionFooter("Changes take effect at once, while Caption runs.")
         }
     }
 }

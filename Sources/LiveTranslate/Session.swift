@@ -391,6 +391,9 @@ final class Session {
                     device = chosen
                     try listen(device)
                 }
+                // Settings, Caption, Sentences: as set now, while it listens.
+                transcript.afterUnchanged = setting(SettingKey.lockAfterUnchanged, or: 3)
+                transcript.afterSilence = setting(SettingKey.lockAfterSilence, or: 7)
                 transcript.splitAfter = splitAfter
                 // Read each time: the language can be changed while it listens.
                 var adapter = listens

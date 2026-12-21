@@ -18,6 +18,7 @@ struct LiveTranslateApp: App {
                 .environment(session)
                 .environment(navigation)
                 .environment(devices)
+                .environment(updates)
                 .frame(minWidth: 760, minHeight: 520)
                 .onAppear {
                     devices.watch()

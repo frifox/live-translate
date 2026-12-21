@@ -5,6 +5,8 @@ import SwiftUI
 /// The operator's page: the three stages and the two caption panes.
 struct LiveView: View {
     @Environment(Session.self) private var session
+    @Environment(Navigation.self) private var navigation
+    @Environment(UpdateCenter.self) private var updates
     @Environment(\.openWindow) private var openWindow
     @AppStorage(SettingKey.target) private var target = "en"
     // Read so the page follows Demo mode being turned on in Settings.
@@ -43,6 +45,21 @@ struct LiveView: View {
         // window's sides.
         .padding(.top, 0)
         .toolbar {
+            // A newer release found: a click opens Settings at Updates.
+            if updates.newer, let latest = updates.latest {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        navigation.page = .updates
+                        SettingsWindow.open(openWindow)
+                    } label: {
+                        Label("Update", systemImage: "arrow.down.circle.fill").labelStyle(.titleAndIcon)
+                    }
+                    // Filled: it keeps its colour while the window is in the background.
+                    .buttonStyle(FilledButtonStyle(color: .appGreen))
+                    .fixedSize()
+                    .help("Version \(latest.tag) is available: open Updates in Settings")
+                }
+            }
             ToolbarItemGroup(placement: .primaryAction) {
                 Button("Clear Captions", systemImage: "eraser") { session.clear() }
                     .disabled(session.lines.isEmpty)

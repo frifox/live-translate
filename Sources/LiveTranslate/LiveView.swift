@@ -16,15 +16,20 @@ struct LiveView: View {
     /// Russian typed in place of speech: the ⋯ button on the Caption pane
     /// opens a box for it under the pane, and closes it.
     @State private var typing = false
+    /// The window too narrow for the stage buttons' words: icons, and less
+    /// room around them, so the three cards don't run into each other.
+    @State private var narrow = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 16) {
                 ForEach(Stage.allCases) { StageCard(stage: $0) }
             }
+            .environment(\.narrowStages, narrow)
             // As tall as the tallest card's content, all three alike: the
             // panes below take the rest of the window.
             .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: Bool.self) { $0.size.width < StageCard.narrowBelow } action: { narrow = $0 }
             if let problem = session.problem { ErrorLabel(problem) }
             ForEach(session.engines.failedActivities) { ActivityCard(activity: $0) }
             CaptionCard(configuring: $configuring, trying: $trying, typing: $typing)
@@ -78,13 +83,16 @@ private struct StageCard: View {
     @State private var revealed = false
     /// Counts reveals: each starts the few seconds again.
     @State private var reveals = 0
+    @Environment(\.narrowStages) private var narrow
     let stage: Stage
+    /// The width of the three cards together under which they go narrow.
+    static let narrowBelow: CGFloat = 1060
 
     var body: some View {
         CardTitle(symbol: stage.symbol, title: stage.rawValue, state: session.state(stage),
                   subtitle: EngineMenu(model: stage.model, stage: stage), level: level,
                   titleAccessory: device) {
-            HStack(spacing: 8) {
+            HStack(spacing: narrow ? 4 : 8) {
                 if stage == .translate, session.isOn(.translate), !session.isStarting(.translate), session.sendsContext {
                     ResetContextButton()
                 }
@@ -100,7 +108,7 @@ private struct StageCard: View {
         }
         // The input's level shows even before Start: it works.
         .onChange(of: input, initial: true) { if stage == .caption { session.meter() } }
-        .padding(12)
+        .padding(narrow ? 10 : 12)
         // No minimum from the content: the three cards always split the row
         // evenly, whatever the device or engine names (those truncate).
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -257,6 +265,8 @@ private struct CaptionCard: View {
         /// side's right.
         var kind: ParticipationKind?
         var source: String { parts.map(\.source).joined(separator: " ") }
+        /// Who it is: its first sentence (the sample's, by its text).
+        var key: String { parts.first.map { $0.id?.uuidString ?? $0.source } ?? "" }
         var translation: String? {
             let ready = parts.compactMap(\.translation)
             return ready.isEmpty ? nil : ready.joined(separator: " ")
@@ -298,163 +308,171 @@ private struct CaptionCard: View {
                     header(.caption, spoken.name)
                     header(.translate, Language.target(of: translator, chosen: target).name)
                 }
-                ScrollViewReader { reader in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: spacing) {
-                            if perLine {
-                                ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                                    pair(HStack(alignment: .top, spacing: 8) {
-                                             said(row).frame(maxWidth: .infinity, alignment: .leading)
-                                             if let kind = row.kind {
-                                                 Image(systemName: kind.symbol)
-                                                     .font(.system(size: 13))
-                                                     .padding(.top, 2)
-                                                     .help(kind.name)
-                                                     .accessibilityLabel(kind.name)
-                                             }
-                                         }, translated(row), captionOn, translateOn)
-                                        // In the space between the rows: it takes none.
-                                        .overlay(alignment: .top) {
-                                            if row.begins { NewContextRule().offset(y: -spacing / 2) }
-                                        }
-                                        .offset(y: glide + (index >= liftFrom ? lift : 0))
-                                        // Under the pointer: a band across both
-                                        // columns, the sentence and its translation.
-                                        .background {
-                                            if hovered == index {
-                                                Color.primary.opacity(0.07).padding(.vertical, -3)
+                // Takes the space it's offered without measuring the text in
+                // it: the window asks the size of its content on every
+                // update, and measuring up to 100 sentences each time kept
+                // the main thread busy (and the translations late) on an M1.
+                FillSpace {
+                    ScrollViewReader { reader in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: spacing) {
+                                if perLine {
+                                    // Each row by its first sentence: once the oldest leave, the
+                                    // others keep theirs, and aren't measured again.
+                                    ForEach(Array(rows.enumerated()), id: \.element.key) { index, row in
+                                        pair(HStack(alignment: .top, spacing: 8) {
+                                                 said(row).frame(maxWidth: .infinity, alignment: .leading)
+                                                 if let kind = row.kind {
+                                                     Image(systemName: kind.symbol)
+                                                         .font(.system(size: 13))
+                                                         .padding(.top, 2)
+                                                         .help(kind.name)
+                                                         .accessibilityLabel(kind.name)
+                                                 }
+                                             }, translated(row), captionOn, translateOn)
+                                            // In the space between the rows: it takes none.
+                                            .overlay(alignment: .top) {
+                                                if row.begins { NewContextRule().offset(y: -spacing / 2) }
                                             }
-                                        }
-                                        .onHover { inside in
-                                            if inside { hovered = index } else if hovered == index { hovered = nil }
-                                        }
+                                            .offset(y: glide + (index >= liftFrom ? lift : 0))
+                                            // Under the pointer: a band across both
+                                            // columns, the sentence and its translation.
+                                            .background {
+                                                if hovered == index {
+                                                    Color.primary.opacity(0.07).padding(.vertical, -3)
+                                                }
+                                            }
+                                            .onHover { inside in
+                                                if inside { hovered = index } else if hovered == index { hovered = nil }
+                                            }
+                                    }
+                                } else if !rows.isEmpty {
+                                    pair(rows.enumerated().reduce(Text("")) { text, item in
+                                             text + Text(gap(item.element, first: item.offset == 0))
+                                                 + (item.element.kind.map { Text(Image(systemName: $0.symbol)) + Text(" ") } ?? Text(""))
+                                                 + said(item.element)
+                                         },
+                                         rows.filter { $0.translation != nil }.enumerated().reduce(Text("")) { text, item in
+                                             text + Text(gap(item.element, first: item.offset == 0)) + translated(item.element)
+                                         },
+                                         captionOn, translateOn)
                                 }
-                            } else if !rows.isEmpty {
-                                pair(rows.enumerated().reduce(Text("")) { text, item in
-                                         text + Text(gap(item.element, first: item.offset == 0))
-                                             + (item.element.kind.map { Text(Image(systemName: $0.symbol)) + Text(" ") } ?? Text(""))
-                                             + said(item.element)
-                                     },
-                                     rows.filter { $0.translation != nil }.enumerated().reduce(Text("")) { text, item in
-                                         text + Text(gap(item.element, first: item.offset == 0)) + translated(item.element)
-                                     },
-                                     captionOn, translateOn)
-                            }
-                            // The rule closes the final captions, when unfinished ones show.
-                            if showPending && !rows.isEmpty {
-                                // A line drawn, not a Divider: in the row's HStack that stands upright.
-                                pair(Rectangle().fill(.separator).frame(height: 1),
-                                     Rectangle().fill(.separator).frame(height: 1),
-                                     captionOn, translateOn)
-                                    .offset(y: glide + ruleGlide)
-                                    .opacity(ruleOpacity)
-                            }
-                            if showPending {
-                                // The bottom quarter is the unfinished text's,
-                                // even while there's less of it: it grows there
-                                // without moving the text above, and at the end
-                                // the rule rests at three quarters down.
-                                // Redrawn while a highlight fades, still otherwise.
-                                TimelineView(.animation(paused: !glowing)) { timeline in
-                                    VStack(alignment: .leading, spacing: spacing) {
-                                        if perLine {
-                                            let starts = wordStarts(pending)
-                                            ForEach(Array(pending.enumerated()), id: \.offset) { index, text in
-                                                // An empty cell of no height: a bare Color.clear
-                                                // would stretch into the reserved quarter.
-                                                pair(unfinished(text, from: starts[index], at: timeline.date),
-                                                     Color.clear.frame(height: 0), captionOn, translateOn)
-                                                    .background {
-                                                        GeometryReader {
-                                                            Color.clear.preference(key: PendingHeights.self,
-                                                                                   value: [text: $0.size.height])
+                                // The rule closes the final captions, when unfinished ones show.
+                                if showPending && !rows.isEmpty {
+                                    // A line drawn, not a Divider: in the row's HStack that stands upright.
+                                    pair(Rectangle().fill(.separator).frame(height: 1),
+                                         Rectangle().fill(.separator).frame(height: 1),
+                                         captionOn, translateOn)
+                                        .offset(y: glide + ruleGlide)
+                                        .opacity(ruleOpacity)
+                                }
+                                if showPending {
+                                    // The bottom quarter is the unfinished text's,
+                                    // even while there's less of it: it grows there
+                                    // without moving the text above, and at the end
+                                    // the rule rests at three quarters down.
+                                    // Redrawn while a highlight fades, still otherwise.
+                                    TimelineView(.animation(paused: !glowing)) { timeline in
+                                        VStack(alignment: .leading, spacing: spacing) {
+                                            if perLine {
+                                                let starts = wordStarts(pending)
+                                                ForEach(Array(pending.enumerated()), id: \.offset) { index, text in
+                                                    // An empty cell of no height: a bare Color.clear
+                                                    // would stretch into the reserved quarter.
+                                                    pair(unfinished(text, from: starts[index], at: timeline.date),
+                                                         Color.clear.frame(height: 0), captionOn, translateOn)
+                                                        .background {
+                                                            GeometryReader {
+                                                                Color.clear.preference(key: PendingHeights.self,
+                                                                                       value: [text: $0.size.height])
+                                                            }
                                                         }
-                                                    }
+                                                }
+                                            } else if !pending.isEmpty {
+                                                pair(unfinished(pending.joined(separator: " "), from: 0, at: timeline.date),
+                                                     Color.clear.frame(height: 0), captionOn, translateOn)
                                             }
-                                        } else if !pending.isEmpty {
-                                            pair(unfinished(pending.joined(separator: " "), from: 0, at: timeline.date),
-                                                 Color.clear.frame(height: 0), captionOn, translateOn)
                                         }
                                     }
+                                    .frame(minHeight: reserved, alignment: .top)
+                                    .offset(y: glide + pendingGlide)
                                 }
-                                .frame(minHeight: reserved, alignment: .top)
-                                .offset(y: glide + pendingGlide)
+                                Color.clear.frame(height: 1).id("end")
                             }
-                            Color.clear.frame(height: 1).id("end")
+                            .font(PaneFont.font(trying ?? font, size: size))
+                            // All of it faded, finished or not: the sentence being
+                            // spoken will be the bright one.
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background {
+                                GeometryReader { content in
+                                    Color.clear.preference(key: ScrollPlace.self,
+                                                           value: content.frame(in: .named(space)))
+                                }
+                            }
+                            .background(SmallScroller())
                         }
-                        .font(PaneFont.font(trying ?? font, size: size))
-                        // All of it faded, finished or not: the sentence being
-                        // spoken will be the bright one.
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background {
-                            GeometryReader { content in
-                                Color.clear.preference(key: ScrollPlace.self,
-                                                       value: content.frame(in: .named(space)))
+                        .coordinateSpace(name: space)
+                        .background { GeometryReader { Color.clear.preference(key: ViewportHeight.self, value: $0.size.height) } }
+                        .onPreferenceChange(ViewportHeight.self) { viewport = $0 }
+                        .onPreferenceChange(PendingHeights.self) { heights in
+                            if pendingHeights.count > 40 { pendingHeights = [:] }
+                            pendingHeights.merge(heights) { $1 }
+                        }
+                        .onPreferenceChange(ScrollPlace.self) { place in
+                            contentHeight = place.height
+                            // Only a scroll (the user's, or ours to the end) moves the
+                            // top of the text: new text alone doesn't change whether
+                            // the card follows.
+                            if place.minY != top {
+                                top = place.minY
+                                following = place.maxY <= viewport + 24
                             }
                         }
-                        .background(SmallScroller())
-                    }
-                    .coordinateSpace(name: space)
-                    .background { GeometryReader { Color.clear.preference(key: ViewportHeight.self, value: $0.size.height) } }
-                    .onPreferenceChange(ViewportHeight.self) { viewport = $0 }
-                    .onPreferenceChange(PendingHeights.self) { heights in
-                        if pendingHeights.count > 40 { pendingHeights = [:] }
-                        pendingHeights.merge(heights) { $1 }
-                    }
-                    .onPreferenceChange(ScrollPlace.self) { place in
-                        contentHeight = place.height
-                        // Only a scroll (the user's, or ours to the end) moves the
-                        // top of the text: new text alone doesn't change whether
-                        // the card follows.
-                        if place.minY != top {
-                            top = place.minY
-                            following = place.maxY <= viewport + 24
+                        // All the sentences, not those shown: once the cap is
+                        // reached, each new one still glides in (the oldest leaves).
+                        .onChange(of: TextShape(rows: previewing ? rows.count : session.lines.count, pending: pending)) { old, new in
+                            // A new session (cleared text) follows again.
+                            if new.rows == 0 { following = true }
+                            guard following else { return }
+                            let added = min(new.rows - old.rows, rows.count)
+                            if added > 0 { glideUp(finished: Array(rows.suffix(added)), of: rows.count - added) }
+                            reader.scrollTo("end", anchor: .bottom)
                         }
-                    }
-                    // All the sentences, not those shown: once the cap is
-                    // reached, each new one still glides in (the oldest leaves).
-                    .onChange(of: TextShape(rows: previewing ? rows.count : session.lines.count, pending: pending)) { old, new in
-                        // A new session (cleared text) follows again.
-                        if new.rows == 0 { following = true }
-                        guard following else { return }
-                        let added = min(new.rows - old.rows, rows.count)
-                        if added > 0 { glideUp(finished: Array(rows.suffix(added)), of: rows.count - added) }
-                        reader.scrollTo("end", anchor: .bottom)
-                    }
-                    .onChange(of: pending) { _, now in
-                        let at = Date()
-                        marks.update(now, at: at)
-                        lastChange = at
-                    }
-                    // Still again once the last highlight has faded.
-                    .task(id: lastChange) {
-                        try? await Task.sleep(for: .seconds(ChangeGlow.lasts + 0.1))
-                        if Date().timeIntervalSince(lastChange) >= ChangeGlow.lasts { lastChange = .distantPast }
-                    }
-                    .onChange(of: rows.last?.translation) { if following { reader.scrollTo("end", anchor: .bottom) } }
-                    // The sample opens at its end, the unfinished sentences in
-                    // view: a fresh scroll view, anchored at the bottom.
-                    .defaultScrollAnchor(previewing ? .bottom : nil)
-                    .id(previewing)
-                    .onChange(of: previewing) { following = true }
-                    .overlay(alignment: .bottomTrailing) {
-                        if !following && !rows.isEmpty {
-                            Button {
-                                following = true
-                                withAnimation(.snappy) { reader.scrollTo("end", anchor: .bottom) }
-                            } label: {
-                                Label("Latest", systemImage: "arrow.down")
+                        .onChange(of: pending) { _, now in
+                            let at = Date()
+                            marks.update(now, at: at)
+                            lastChange = at
+                        }
+                        // Still again once the last highlight has faded.
+                        .task(id: lastChange) {
+                            try? await Task.sleep(for: .seconds(ChangeGlow.lasts + 0.1))
+                            if Date().timeIntervalSince(lastChange) >= ChangeGlow.lasts { lastChange = .distantPast }
+                        }
+                        .onChange(of: rows.last?.translation) { if following { reader.scrollTo("end", anchor: .bottom) } }
+                        // The sample opens at its end, the unfinished sentences in
+                        // view: a fresh scroll view, anchored at the bottom.
+                        .defaultScrollAnchor(previewing ? .bottom : nil)
+                        .id(previewing)
+                        .onChange(of: previewing) { following = true }
+                        .overlay(alignment: .bottomTrailing) {
+                            if !following && !rows.isEmpty {
+                                Button {
+                                    following = true
+                                    withAnimation(.snappy) { reader.scrollTo("end", anchor: .bottom) }
+                                } label: {
+                                    Label("Latest", systemImage: "arrow.down")
+                                }
+                                .glassButton()
+                                .handCursor()
+                                .help("Go to the newest text, and follow it again")
+                                .padding(.trailing, 16)
+                                .padding(4)
+                                .transition(.opacity)
                             }
-                            .glassButton()
-                            .handCursor()
-                            .help("Go to the newest text, and follow it again")
-                            .padding(.trailing, 16)
-                            .padding(4)
-                            .transition(.opacity)
                         }
+                        .animation(.snappy, value: following)
                     }
-                    .animation(.snappy, value: following)
                 }
             }
             .padding(.top, 16)
@@ -1915,6 +1933,7 @@ private struct NewContextRule: View {
 /// next sentence starts without it.
 private struct ResetContextButton: View {
     @Environment(Session.self) private var session
+    @Environment(\.narrowStages) private var narrow
     @State private var hovering = false
 
     var body: some View {
@@ -1930,9 +1949,9 @@ private struct ResetContextButton: View {
                 .opacity(resets ? 0 : 1)
                 Image(systemName: "arrow.counterclockwise").opacity(resets ? 1 : 0)
             }
-            .frame(minWidth: 34)
+            .frame(minWidth: narrow ? 24 : 34)
         }
-        .buttonStyle(FilledButtonStyle(color: Color(white: 0.42), height: 38))
+        .buttonStyle(FilledButtonStyle(color: Color(white: 0.42), height: 38, compact: narrow))
         .disabled(!session.hasContext)
         .onHover { hovering = $0 }
         .fixedSize()
@@ -1953,6 +1972,7 @@ private struct ResetContextButton: View {
 /// Each stage starts and stops on its own.
 struct StageButton: View {
     @Environment(Session.self) private var session
+    @Environment(\.narrowStages) private var narrow
     // Read so the button follows Demo mode being turned on in Settings.
     @AppStorage(SettingKey.demo) private var demo = false
     let stage: Stage
@@ -1977,6 +1997,16 @@ struct StageButton: View {
         session.engines.chosen(stage.model).map(session.engines.isWaiting) ?? false
     }
 
+    /// Its word, or in a narrow window its icon (the word still read out).
+    @ViewBuilder
+    private func label(_ word: String, icon: String) -> some View {
+        if narrow {
+            Image(systemName: icon).frame(minWidth: 24).accessibilityLabel(word)
+        } else {
+            Text(word).frame(minWidth: 34)
+        }
+    }
+
     @ViewBuilder
     private func button(_ key: String) -> some View {
         if session.isStarting(stage) {
@@ -1994,9 +2024,9 @@ struct StageButton: View {
                             ProgressView().controlSize(.small).tint(.white)
                         }
                     }
-                    .frame(minWidth: 34)
+                    .frame(minWidth: narrow ? 24 : 34)
                 }
-                .buttonStyle(FilledButtonStyle(color: .appAmber, height: 38))
+                .buttonStyle(FilledButtonStyle(color: .appAmber, height: 38, compact: narrow))
                 .accessibilityLabel("Starting, stop")
             }
             .help(loading.map { "Loading \($0.package.name): \($0.current?.title ?? "starting"). Click to stop." }
@@ -2004,18 +2034,44 @@ struct StageButton: View {
                       : "Starting: waiting for the microphone. Click to stop."))
         } else if stage == .voice && session.voiceEnding {
             // Paused: the sentence being spoken finishes, then Voice stops.
-            Button { session.set(stage, on: false) } label: { Text("Pausing").frame(minWidth: 34) }
-                .buttonStyle(FilledButtonStyle(color: .appAmber, height: 38))
+            Button { session.set(stage, on: false) } label: { label("Pausing", icon: "pause.fill") }
+                .buttonStyle(FilledButtonStyle(color: .appAmber, height: 38, compact: narrow))
                 .help("Stops once the sentence being spoken has played. Click to stop now.")
         } else if session.isOn(stage) {
-            Button { session.set(stage, on: false) } label: { Text("Stop").frame(minWidth: 34) }
-                .buttonStyle(FilledButtonStyle(color: .appRed, height: 38))
+            Button { session.set(stage, on: false) } label: { label("Stop", icon: "stop.fill") }
+                .buttonStyle(FilledButtonStyle(color: .appRed, height: 38, compact: narrow))
                 .help("Stop \(stage.rawValue) (\(key))")
         } else {
-            Button { session.set(stage, on: true) } label: { Text("Start").frame(minWidth: 34) }
-                .buttonStyle(FilledButtonStyle(color: .appGreen, height: 38))
+            Button { session.set(stage, on: true) } label: { label("Start", icon: "play.fill") }
+                .buttonStyle(FilledButtonStyle(color: .appGreen, height: 38, compact: narrow))
                 .disabled(!session.canStart(stage))
                 .help(session.canStart(stage) ? "\(stage.does) (\(key))" : session.whyNot(stage) ?? "")
         }
     }
+}
+
+/// All the space offered, its view laid out in it: the view isn't asked its
+/// own size, so a question about the window's size doesn't measure it.
+struct FillSpace: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions(by: CGSize(width: 10, height: 10))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for subview in subviews {
+            subview.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+        }
+    }
+
+    // No alignment guides of its view's: asking for them would lay it out.
+    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+                           subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+                           subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+}
+
+extension EnvironmentValues {
+    /// The window is too narrow for the stage buttons' words (LiveView).
+    @Entry var narrowStages = false
 }

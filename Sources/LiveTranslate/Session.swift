@@ -282,6 +282,8 @@ final class Session {
         let was = listening
         if on {
             if !isOn(stage) { problem = nil }
+            // The engine it starts with is the one its menu names.
+            engines.hold(stage.model)
             stages.insert(stage)
         } else {
             stages.remove(stage)

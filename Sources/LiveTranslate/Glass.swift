@@ -146,12 +146,14 @@ struct FilledButtonStyle: ButtonStyle {
     let color: Color
     /// A set height (a card's tile), in place of the usual small one.
     var height: CGFloat?
+    /// Narrower sides, for a narrow window.
+    var compact = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .fontWeight(.semibold)
             .foregroundStyle(.white)
-            .padding(.horizontal, height == nil ? 14 : 18)
+            .padding(.horizontal, compact ? 8 : height == nil ? 14 : 18)
             .padding(.vertical, height == nil ? 5 : 0)
             .frame(height: height)
             .background { raised }

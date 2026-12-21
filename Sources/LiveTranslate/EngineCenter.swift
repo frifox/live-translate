@@ -263,6 +263,14 @@ final class EngineCenter {
     /// Switching is for a stopped stage; the engine before is unloaded.
     func canChoose(_ model: Model) -> Bool { inUse.isDisjoint(with: EngineCatalog.of(model).map(\.id)) }
 
+    /// Keeps the stage's engine what it is now while the stage runs: one
+    /// fallen back to (none chosen) would otherwise change once another,
+    /// earlier in the list, is ready, and the menu would name an engine
+    /// other than the one translating. Not saved: it's still the fallback.
+    func hold(_ model: Model) {
+        if chosen[model] == nil, let package = chosen(model) { chosen[model] = package.id }
+    }
+
     func choose(_ package: EnginePackage) {
         guard canChoose(package.model), isEnabled(package) else { return }
         let before = chosen(package.model)
